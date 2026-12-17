@@ -17,7 +17,7 @@ function twse_screener_sources() {
     return [
         'twse-api' => [
             'host'  => 'https://openapi.twse.com.tw',
-            'paths' => '#^/v1/(opendata/t187ap14_L|exchangeReport/(STOCK_DAY_ALL|FMTQIK))(\?[A-Za-z0-9=&_.%-]*)?$#',
+            'paths' => '#^/v1/(opendata/(t187ap14_L|t187ap03_L)|exchangeReport/(STOCK_DAY_ALL|FMTQIK))(\?[A-Za-z0-9=&_.%-]*)?$#',
         ],
         'twse-data' => [
             'host'  => 'https://www.twse.com.tw',
