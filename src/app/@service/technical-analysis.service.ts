@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { firstValueFrom, Observable } from 'rxjs';
 import { TwseDailyQuote, TwseService } from './twse.service';
+import { runBacktest, TradeRecord } from './backtest';
 
 export type SignalRating = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'NEUTRAL' | 'DEATH_CROSS';
 
@@ -96,9 +97,13 @@ export const TRIPLE_SIGNAL_CONFIG = {
 
 export interface StockHistory {
   closes: number[];
+  opens: number[];
   highs: number[];
   lows: number[];
   dates: string[];
+  fullDates: string[]; // YYYY/MM/DD，回測用
+  volumes: number[]; // 每日成交量（股）
+  isFallback?: boolean; // true = 備援假資料，不能拿來回測
   latestClose?: number;
   latestChange?: number;
   latestChangePercent?: number;
@@ -119,8 +124,8 @@ export interface ScanProgress {
 
 export type ScanScope = 'HOT_50' | 'HOT_100' | 'TOP_300' | 'ALL_MARKET' | 'WATCHLIST';
 
-const WATCHLIST_STORAGE_KEY = 'stockie_tech_watchlist_v2';
-const DEFAULT_WATCHLIST_CODES = ['2330', '2317', '2454', '3037', '2409', '3481'];
+// v2：改成隔天開盤買進、扣成本，舊版紀錄格式不同所以換新的 key
+const TRADE_STORAGE_KEY = 'stockie_triple_trades_v2';
 
 @Injectable({
   providedIn: 'root'
@@ -322,7 +327,7 @@ export class TechnicalAnalysisService {
 
     // 1. 嘗試由 Yahoo Finance Proxy 抓取真實歷史日 K 線 (含今日最新收盤)
     try {
-      const url = `/yahoo-api/v8/finance/chart/${code}.TW?interval=1d&range=3mo`;
+      const url = `/yahoo-api/v8/finance/chart/${code}.TW?interval=1d&range=6mo`;
       const res = await firstValueFrom(this.http.get<any>(url));
       if (res?.chart?.result?.[0]?.indicators?.quote?.[0]?.close) {
         const timestamps: number[] = res.chart.result[0].timestamp || [];
@@ -330,6 +335,8 @@ export class TechnicalAnalysisService {
         const rawCloses: (number | null)[] = q.close;
         const rawHighs: (number | null)[] = q.high || [];
         const rawLows: (number | null)[] = q.low || [];
+        const rawVolumes: (number | null)[] = q.volume || [];
+        const rawOpens: (number | null)[] = q.open || [];
 
         const validPairs = timestamps
           .map((ts, idx) => ({
@@ -338,14 +345,20 @@ export class TechnicalAnalysisService {
             // 缺高低價時用收盤價代替
             high: rawHighs[idx] ?? rawCloses[idx],
             low: rawLows[idx] ?? rawCloses[idx],
+            volume: rawVolumes[idx] ?? 0,
+            // 缺開盤價時用收盤價代替
+            open: rawOpens[idx] ?? rawCloses[idx],
           }))
-          .filter(p => p.close !== null && Number.isFinite(p.close)) as { date: Date; close: number; high: number; low: number }[];
+          .filter(p => p.close !== null && Number.isFinite(p.close)) as { date: Date; close: number; open: number; high: number; low: number; volume: number }[];
 
         if (validPairs.length >= 30) {
           const closes = validPairs.map(p => p.close);
+          const opens = validPairs.map(p => p.open);
           const highs = validPairs.map(p => p.high);
           const lows = validPairs.map(p => p.low);
           const dates = validPairs.map(p => `${p.date.getMonth() + 1}/${p.date.getDate()}`);
+          const fullDates = validPairs.map(p => this.formatFullDate(p.date));
+          const volumes = validPairs.map(p => p.volume);
 
           const lastPair = validPairs[validPairs.length - 1];
           const prevPair = validPairs[validPairs.length - 2];
@@ -354,13 +367,16 @@ export class TechnicalAnalysisService {
           const latestChangePercent = prevPair && prevPair.close > 0
             ? Number(((latestChange / prevPair.close) * 100).toFixed(2))
             : 0;
-          const latestDate = `${lastPair.date.getFullYear()}/${String(lastPair.date.getMonth() + 1).padStart(2, '0')}/${String(lastPair.date.getDate()).padStart(2, '0')}`;
+          const latestDate = this.formatFullDate(lastPair.date);
 
           const result = {
             closes,
+            opens,
             highs,
             lows,
             dates,
+            fullDates,
+            volumes,
             latestClose,
             latestChange,
             latestChangePercent,
@@ -381,6 +397,7 @@ export class TechnicalAnalysisService {
     const isUp = change > 0;
     const closes: number[] = [];
     const dates: string[] = [];
+    const fullDates: string[] = [];
 
     let p = basePrice * (1 - (change / basePrice) * 1.5);
     const now = new Date();
@@ -389,6 +406,7 @@ export class TechnicalAnalysisService {
       d.setDate(d.getDate() - i * 1.4);
       if (d.getDay() !== 0 && d.getDay() !== 6) {
         dates.push(`${d.getMonth() + 1}/${d.getDate()}`);
+        fullDates.push(this.formatFullDate(d));
         const noise = (Math.sin(i * 0.4) * 0.015 + (isUp ? 0.003 : -0.002)) * basePrice;
         p += noise;
         closes.push(Number(Math.max(p, 1).toFixed(2)));
@@ -399,7 +417,17 @@ export class TechnicalAnalysisService {
     }
 
     // 備援資料沒有高低價，用收盤價代替
-    const fallbackResult = { closes, highs: [...closes], lows: [...closes], dates, timestamp: Date.now() };
+    const fallbackResult = {
+      closes,
+      opens: [...closes],
+      highs: [...closes],
+      lows: [...closes],
+      dates,
+      fullDates,
+      volumes: closes.map(() => currentQuote?.tradeVolume ?? 0),
+      isFallback: true,
+      timestamp: Date.now(),
+    };
     this.historyCache.set(code, fallbackResult as any);
     return fallbackResult;
   }
@@ -555,55 +583,94 @@ export class TechnicalAnalysisService {
     }
   }
 
-  // ==========================================
-  // 觀察名單 (Watchlist) 儲存與管理
-  // ==========================================
-
-  getStoredWatchlistCodes(): string[] {
-    try {
-      const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return DEFAULT_WATCHLIST_CODES;
+  /** Date → YYYY/MM/DD */
+  private formatFullDate(d: Date): string {
+    return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  saveWatchlistCodes(codes: string[]): void {
+  // ==========================================
+  // 三條件回測
+  // ==========================================
+
+  /** 找出歷史中每一天是否符合三條件，回傳符合的 index */
+  findTripleSignalIndexes(history: StockHistory): number[] {
+    const { closes, highs, lows, volumes } = history;
+    const weighted = closes.map((c, i) => (highs[i] + lows[i] + 2 * c) / 4);
+    const result: number[] = [];
+    for (let i = 1; i < closes.length; i++) {
+      // 用「到第 i 天為止」的資料判斷，跟當天實際看到的一樣，不會偷看未來
+      const signal = this.calcTripleSignal(closes.slice(0, i + 1), weighted.slice(0, i + 1), volumes[i] ?? 0);
+      if (signal?.isAllMet) result.push(i);
+    }
+    return result;
+  }
+
+  /** 對單檔股票跑回測；備援假資料不回測 */
+  async backtestStock(code: string, name: string): Promise<TradeRecord[]> {
+    const history = await this.getStockHistory(code);
+    if (history.isFallback) return [];
+    const bars = {
+      dates: history.fullDates,
+      opens: history.opens,
+      closes: history.closes,
+      highs: history.highs,
+      lows: history.lows,
+    };
+    return runBacktest(code, name, bars, this.findTripleSignalIndexes(history));
+  }
+
+  // ==========================================
+  // 觀察名單 = 三條件入選紀錄（存在 localStorage）
+  // ==========================================
+
+  getStoredTrades(): TradeRecord[] {
     try {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(codes));
+      const raw = localStorage.getItem(TRADE_STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
     } catch {}
+    return [];
+  }
+
+  saveTrades(trades: TradeRecord[]): void {
+    try {
+      localStorage.setItem(TRADE_STORAGE_KEY, JSON.stringify(trades));
+    } catch {}
+  }
+
+  /**
+   * 用新的回測結果更新紀錄：同一檔同一天的訊號會被覆蓋，
+   * 已經超出歷史資料範圍的舊紀錄保留原本結果
+   */
+  /** 清空全部入選紀錄（全部重新回測前用） */
+  clearTrades(): void {
+    this.saveTrades([]);
+  }
+
+  mergeTrades(code: string, latest: TradeRecord[]): TradeRecord[] {
+    const key = (t: TradeRecord) => `${t.code}@${t.signalDate}`;
+    const map = new Map(this.getStoredTrades().map((t) => [key(t), t]));
+    // 這檔股票的舊紀錄：若最新回測沒有它，但日期在新資料範圍內，代表已失效，移除
+    const earliest = latest.length > 0 ? latest[0].signalDate : null;
+    for (const [k, t] of map) {
+      if (t.code === code && earliest && t.signalDate >= earliest) map.delete(k);
+    }
+    latest.forEach((t) => map.set(key(t), t));
+    const merged = Array.from(map.values()).sort((a, b) =>
+      b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code),
+    );
+    this.saveTrades(merged);
+    return merged;
+  }
+
+  getStoredWatchlistCodes(): string[] {
+    return Array.from(new Set(this.getStoredTrades().map((t) => t.code)));
   }
 
   isStockInWatchlist(code: string): boolean {
     return this.getStoredWatchlistCodes().includes(code);
   }
 
-  addToWatchlist(code: string): void {
-    const list = this.getStoredWatchlistCodes();
-    if (!list.includes(code)) {
-      list.unshift(code);
-      this.saveWatchlistCodes(list);
-    }
-  }
-
   removeFromWatchlist(code: string): void {
-    const list = this.getStoredWatchlistCodes().filter(c => c !== code);
-    this.saveWatchlistCodes(list);
-  }
-
-  /**
-   * 一鍵將多檔股票批次加入觀察名單
-   * @returns 成功新增的檔數
-   */
-  addAllToWatchlist(codes: string[]): number {
-    const current = new Set(this.getStoredWatchlistCodes());
-    let addedCount = 0;
-    for (const c of codes) {
-      if (!current.has(c)) {
-        current.add(c);
-        addedCount++;
-      }
-    }
-    this.saveWatchlistCodes(Array.from(current));
-    return addedCount;
+    this.saveTrades(this.getStoredTrades().filter((t) => t.code !== code));
   }
 }
