@@ -33,6 +33,19 @@ export interface MarketOverviewData {
   date?: string;
 }
 
+/** 上市公司基本資料（只取用到的欄位） */
+interface CompanyProfileRow {
+  公司代號?: string;
+  產業別?: string;
+}
+
+/**
+ * 電子相關產業別代碼（證交所分類）
+ * 24 半導體、25 電腦及週邊設備、26 光電、27 通信網路、
+ * 28 電子零組件、29 電子通路、30 資訊服務、31 其他電子
+ */
+export const ELECTRONICS_INDUSTRY_CODES = ['24', '25', '26', '27', '28', '29', '30', '31'];
+
 interface FmtqikRow {
   Date?: string;
   TradeVolume?: string;
@@ -46,6 +59,7 @@ interface FmtqikRow {
 export class TwseService {
   private readonly stockDayAllUrl = '/twse-api/v1/exchangeReport/STOCK_DAY_ALL';
   private readonly fmtqikUrl = '/twse-api/v1/exchangeReport/FMTQIK';
+  private readonly companyProfileUrl = '/twse-api/v1/opendata/t187ap03_L';
 
   /** 快取全市場資料，避免重複呼叫 API */
   private allQuotes$: Observable<TwseDailyQuote[]> | null = null;
@@ -89,6 +103,19 @@ export class TwseService {
       );
     }
     return this.allQuotes$;
+  }
+
+  /** 取得電子相關產業的上市股票代號 */
+  getElectronicsCodes(): Observable<Set<string>> {
+    return this.http.get<CompanyProfileRow[]>(this.companyProfileUrl).pipe(
+      map((rows) =>
+        new Set(
+          rows
+            .filter((r) => r.公司代號 && ELECTRONICS_INDUSTRY_CODES.includes(r.產業別 ?? ''))
+            .map((r) => r.公司代號!.trim()),
+        ),
+      ),
+    );
   }
 
   /** 依代碼清單取得每日收盤報價 */

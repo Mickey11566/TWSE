@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import {
   ScanProgress,
   ScanScope,
@@ -11,6 +11,11 @@ import {
 } from './@service/technical-analysis.service';
 import { TwseDailyQuote, TwseService } from './@service/twse.service';
 import {
+  DEFAULT_BACKTEST_CONFIG,
+  summarizeTrades,
+  TradeRecord,
+} from './@service/backtest';
+import {
   InstitutionalFlow,
   QuarterlyEps,
   StockMetricsService,
@@ -19,6 +24,7 @@ import {
 type ActiveTab = 'WATCHLIST' | 'SCANNER';
 type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'ALL';
 type PriceDirection = 'UP' | 'DOWN' | 'FLAT';
+type TradeStatusFilter = 'ALL' | 'HOLDING' | 'TAKE_PROFIT' | 'STOP_LOSS';
 
 interface MarketOverview {
   index: number;
@@ -63,7 +69,7 @@ export class AppComponent implements OnInit, OnDestroy {
   activeTab = signal<ActiveTab>('WATCHLIST');
   filterType = signal<FilterType>('DOUBLE_GOLD');
   scanScope = signal<ScanScope>('HOT_100');
-  searchKeyword = '';
+  searchKeyword = signal('');
   filterByMa5Bias = signal<boolean>(true); // 預設開啟：股價不偏離 MA5 超過 5%
 
   toggleMa5BiasFilter(): void {
@@ -98,6 +104,8 @@ export class AppComponent implements OnInit, OnDestroy {
   // 全市場股票清單快取
   // =========================
   allTwseStocks: TwseDailyQuote[] = [];
+  /** 電子相關股票代號；null 代表產業資料載入失敗，不做過濾 */
+  private electronicsCodes: Set<string> | null = null;
   isLoadingTwse = false;
 
   // =========================
@@ -105,6 +113,29 @@ export class AppComponent implements OnInit, OnDestroy {
   // =========================
   watchlist = signal<TechnicalIndicators[]>([]);
   isLoadingWatchlist = false;
+
+  // 三條件入選紀錄與回測結果
+  trades = signal<TradeRecord[]>([]);
+  readonly backtestConfig = DEFAULT_BACKTEST_CONFIG;
+  tradeSummary = computed(() => summarizeTrades(this.filteredTrades()));
+  /** 入選紀錄的狀態篩選 */
+  tradeStatusFilter = signal<TradeStatusFilter>('ALL');
+  readonly tradeStatusOptions: { key: TradeStatusFilter; label: string }[] = [
+    { key: 'ALL', label: '全部' },
+    { key: 'HOLDING', label: '持有中' },
+    { key: 'TAKE_PROFIT', label: '停利' },
+    { key: 'STOP_LOSS', label: '停損' },
+  ];
+  /** 目前點選的紀錄（代號 + 入選日），用來標示選取的那一列 */
+  selectedTradeKey = signal<string | null>(null);
+  /** 扣成本後的損益兩平勝率 %：停損 + 成本 / (停利 + 停損) */
+  readonly breakEvenWinRate = (() => {
+    const c = DEFAULT_BACKTEST_CONFIG;
+    const cost = c.feePercent * 2 + c.taxPercent;
+    return Math.round(((c.stopLossPercent + cost) / (c.takeProfitPercent + c.stopLossPercent)) * 100);
+  })();
+  /** 全部電子股回測進度；null = 沒在跑 */
+  fullBacktestProgress = signal<{ done: number; total: number } | null>(null);
 
   // =========================
   // 掃描器 (Scanner)
@@ -150,6 +181,8 @@ export class AppComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    // 先把上次存的入選紀錄顯示出來，不用等網路
+    this.trades.set(this.techService.getStoredTrades());
     this.loadInitialMarketData();
   }
 
@@ -182,12 +215,24 @@ export class AppComponent implements OnInit, OnDestroy {
     });
 
     this.isLoadingTwse = true;
-    this.twseService.getAllStocks().subscribe({
-      next: (quotes) => {
+    forkJoin({
+      quotes: this.twseService.getAllStocks(),
+      // 產業資料失敗時回傳 null，畫面仍可使用（只是不過濾）
+      electronics: this.twseService.getElectronicsCodes().pipe(
+        catchError((err) => {
+          console.warn('[TWSE] Failed to load industry data:', err);
+          this.showToast('無法取得產業別資料，暫時顯示全部股票');
+          return of(null);
+        }),
+      ),
+    }).subscribe({
+      next: ({ quotes, electronics }) => {
         this.isLoadingTwse = false;
-        // 篩選出 4 位數標準普通股，並依成交量由大到小排序
+        this.electronicsCodes = electronics;
+        // 篩選出 4 位數標準普通股、只留電子相關股票，並依成交量由大到小排序
         this.allTwseStocks = quotes
           .filter((q) => /^\d{4}$/.test(q.code))
+          .filter((q) => this.isElectronics(q.code))
           .sort((a, b) => b.tradeVolume - a.tradeVolume);
 
         // 載入儲存的觀察名單
@@ -199,6 +244,11 @@ export class AppComponent implements OnInit, OnDestroy {
         this.showToast('無法取得證交所股票清單，請確認網路連線');
       },
     });
+  }
+
+  /** 是否為電子相關股票（產業資料未載入時一律視為是） */
+  private isElectronics(code: string): boolean {
+    return this.electronicsCodes === null || this.electronicsCodes.has(code);
   }
 
   private loadFundamentalAndInstitutionalData(): void {
@@ -238,43 +288,72 @@ export class AppComponent implements OnInit, OnDestroy {
    * 重新計算並載入觀察名單中的所有個股
    */
   async refreshWatchlist(): Promise<void> {
-    const codes = this.techService.getStoredWatchlistCodes();
+    // 觀察名單 = 三條件入選紀錄，也只列出電子相關股票
+    const codes = this.techService
+      .getStoredWatchlistCodes()
+      .filter((code) => this.isElectronics(code));
+    this.trades.set(this.techService.getStoredTrades());
     if (codes.length === 0) {
       this.watchlist.set([]);
       return;
     }
 
     this.isLoadingWatchlist = true;
-    const quoteMap = new Map(this.allTwseStocks.map((q) => [q.code, q]));
-    const results: TechnicalIndicators[] = [];
+    // 目前選的那檔排第一個，使用者馬上看得到
+    const selected = this.selectedStockCode();
+    const queue = [...codes].sort((x, y) => Number(y === selected) - Number(x === selected));
 
-    for (const code of codes) {
-      let quote = quoteMap.get(code);
-      if (!quote) {
-        quote = {
-          code,
-          name: code,
-          tradeVolume: 0,
-          open: 0,
-          high: 0,
-          low: 0,
-          close: 0,
-          change: 0,
-          previousClose: 0,
-        };
+    // 5 檔同時跑；每檔做完就更新畫面（不用等全部做完）
+    let next = 0;
+    const worker = async () => {
+      while (next < queue.length) {
+        const code = queue[next++];
+        await this.loadStockDetail(code, true);
       }
-      const indicators = await this.techService.analyzeStock(quote);
-      if (indicators) {
-        results.push(indicators);
-      }
-    }
-
-    this.watchlist.set(results);
+    };
+    await Promise.all(Array.from({ length: 5 }, () => worker()));
     this.isLoadingWatchlist = false;
 
     // 若當前選取的股票不在清單中，預設選取第一檔
-    if (results.length > 0 && !results.some((s) => s.code === this.selectedStockCode())) {
-      this.selectedStockCode.set(results[0].code);
+    const list = this.watchlist();
+    if (list.length > 0 && !list.some((x) => x.code === this.selectedStockCode())) {
+      this.selectedStockCode.set(list[0].code);
+    }
+  }
+
+  /** 正在載入右側詳細資料的股票代號 */
+  loadingDetailCodes = signal<Set<string>>(new Set());
+
+  /**
+   * 載入單檔的技術指標（右側面板用），載完立刻放進清單
+   * @param withBacktest 是否順便用最新價格重新回測（歷史價格有快取，不會多抓一次）
+   */
+  private async loadStockDetail(code: string, withBacktest = false): Promise<void> {
+    if (this.loadingDetailCodes().has(code)) return;
+    this.loadingDetailCodes.update((set) => new Set(set).add(code));
+    try {
+      const quote: TwseDailyQuote = this.allTwseStocks.find((q) => q.code === code) ?? {
+        code,
+        name: this.trades().find((t) => t.code === code)?.name ?? code,
+        tradeVolume: 0,
+        open: 0,
+        high: 0,
+        low: 0,
+        close: 0,
+        change: 0,
+        previousClose: 0,
+      };
+      if (withBacktest) await this.recordBacktest(code, quote.name);
+      const indicators = await this.techService.analyzeStock(quote);
+      if (indicators) {
+        this.watchlist.update((list) => [...list.filter((x) => x.code !== code), indicators]);
+      }
+    } finally {
+      this.loadingDetailCodes.update((set) => {
+        const copy = new Set(set);
+        copy.delete(code);
+        return copy;
+      });
     }
   }
 
@@ -319,6 +398,7 @@ export class AppComponent implements OnInit, OnDestroy {
     let rsiGoldCount = 0;
     let macdGoldCount = 0;
     let tripleCount = 0;
+    let recordedCount = 0; // 本次掃描找到的入選紀錄筆數
 
     this.scanProgress.set({
       scanned: 0,
@@ -345,6 +425,8 @@ export class AppComponent implements OnInit, OnDestroy {
           const indicators = await this.techService.analyzeStock(stock);
           if (indicators) {
             accumulated.push(indicators);
+            // 近半年內每一天只要符合三條件 → 以那天為入選日期加入紀錄並回測
+            recordedCount += await this.recordBacktest(stock.code, stock.name);
             if (indicators.isDoubleGoldenCross) doubleGoldCount++;
             if (indicators.isRsiGoldenCross) rsiGoldCount++;
             if (indicators.isMacdGoldenCross) macdGoldCount++;
@@ -382,7 +464,10 @@ export class AppComponent implements OnInit, OnDestroy {
       isCompleted: true,
     }));
 
-    this.showToast(`掃描完成！共分析 ${scanned} 檔股票，發現 ${doubleGoldCount} 檔雙黃金交叉標的！`);
+    this.showToast(
+      `掃描完成！共分析 ${scanned} 檔，今天 ${tripleCount} 檔符合三條件；近半年共 ${recordedCount} 筆入選紀錄已回測`,
+    );
+    if (recordedCount > 0) this.refreshWatchlist();
   }
 
   stopScan(): void {
@@ -394,52 +479,57 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
-  // 一鍵將所有符合「雙黃金交叉」的股票加入觀察名單
+  // 三條件入選紀錄操作
   // ==========================================
-  addAllDoubleGoldToWatchlist(): void {
-    let doubleGoldStocks = this.scannedStocks().filter((s) => s.isDoubleGoldenCross);
-    if (this.filterByMa5Bias()) {
-      doubleGoldStocks = doubleGoldStocks.filter((s) => s.isWithinMa5Bias);
-    }
-    if (doubleGoldStocks.length === 0) {
-      this.showToast('目前掃描結果中無符合條件 (雙金叉 且 偏離MA5≤5%) 的股票');
-      return;
-    }
 
-    const codes = doubleGoldStocks.map((s) => s.code);
-    const addedCount = this.techService.addAllToWatchlist(codes);
-
-    // 重新載入觀察名單
-    this.refreshWatchlist();
-    this.showToast(`已成功將 ${addedCount} 檔【雙金叉且未偏離MA5超過5%】標的加入觀察名單！`);
-
-    // 自動切換到觀察名單分頁
-    this.activeTab.set('WATCHLIST');
-    if (doubleGoldStocks.length > 0) {
-      this.selectedStockCode.set(doubleGoldStocks[0].code);
+  /** 回測單檔並把結果存進入選紀錄；回傳這檔的交易筆數 */
+  private async recordBacktest(code: string, name: string): Promise<number> {
+    try {
+      const result = await this.techService.backtestStock(code, name);
+      this.trades.set(this.techService.mergeTrades(code, result));
+      return result.length;
+    } catch (err) {
+      console.warn(`[Backtest] ${code} failed:`, err);
+      return 0;
     }
   }
 
-  // ==========================================
-  // 觀察名單單檔操作
-  // ==========================================
-  toggleWatchlist(stock: TechnicalIndicators, event?: Event): void {
-    event?.stopPropagation();
-    const code = stock.code;
-    if (this.techService.isStockInWatchlist(code)) {
-      this.techService.removeFromWatchlist(code);
-      this.showToast(`已從觀察名單移除 ${stock.name} (${code})`);
-    } else {
-      this.techService.addToWatchlist(code);
-      this.showToast(`已加入觀察名單 ${stock.name} (${code})`);
+  /**
+   * 對全部電子股重新回測（不受「今天成交量排名」影響，避免選股偏差）
+   * 會先清空舊紀錄
+   */
+  async runFullBacktest(): Promise<void> {
+    if (this.fullBacktestProgress() || this.allTwseStocks.length === 0) return;
+    const existing = this.trades().length;
+    if (existing > 0 && !confirm(`會清空目前 ${existing} 筆紀錄，重新回測全部電子股（約 20 秒）。確定嗎？`)) {
+      return;
     }
+    const stocks = [...this.allTwseStocks];
+    this.techService.clearTrades();
+    this.trades.set([]);
+    this.fullBacktestProgress.set({ done: 0, total: stocks.length });
+
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < stocks.length) {
+        const s = stocks[next++];
+        await this.recordBacktest(s.code, s.name);
+        done++;
+        this.fullBacktestProgress.set({ done, total: stocks.length });
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, () => worker()));
+
+    this.fullBacktestProgress.set(null);
+    this.showToast(`全部電子股回測完成：${stocks.length} 檔，共 ${this.trades().length} 筆紀錄`);
     this.refreshWatchlist();
   }
 
   removeStockFromWatchlist(code: string, event?: Event): void {
     event?.stopPropagation();
     this.techService.removeFromWatchlist(code);
-    this.showToast(`已移除股票代號 ${code}`);
+    this.showToast(`已移除股票代號 ${code} 的入選紀錄`);
     this.refreshWatchlist();
   }
 
@@ -461,7 +551,11 @@ export class AppComponent implements OnInit, OnDestroy {
     // 若沒找到，在另一列表中尋找
     const otherList =
       this.activeTab() === 'WATCHLIST' ? this.scannedStocks() : this.watchlist();
-    return otherList.find((s) => s.code === code) ?? activeList[0] ?? otherList[0] ?? null;
+    const other = otherList.find((s) => s.code === code);
+    if (other) return other;
+    // 選的那檔正在載入 → 回傳 null 讓面板顯示「載入中」，不要顯示別檔
+    if (this.loadingDetailCodes().has(code)) return null;
+    return activeList[0] ?? otherList[0] ?? null;
   });
 
   selectedStockMetrics = computed<SelectedStockMetrics | null>(() => {
@@ -518,14 +612,87 @@ export class AppComponent implements OnInit, OnDestroy {
 
   selectStock(code: string): void {
     this.selectedStockCode.set(code);
+    // 還沒載入過 → 立刻單獨載入這一檔，不用排隊等背景更新
+    const loaded = [...this.watchlist(), ...this.scannedStocks()].some((x) => x.code === code);
+    if (!loaded) this.loadStockDetail(code);
   }
+
+  /** 右側面板：選到的股票還在載入中 */
+  isSelectedLoading = computed(() => {
+    const code = this.selectedStockCode();
+    return this.loadingDetailCodes().has(code) && !this.selectedStock();
+  });
+
+  /** 右側面板載入中時要顯示的名稱 */
+  selectedStockName = computed(() => {
+    const code = this.selectedStockCode();
+    return (
+      this.trades().find((t) => t.code === code)?.name ??
+      this.allTwseStocks.find((q) => q.code === code)?.name ??
+      code
+    );
+  });
 
   // ==========================================
   // 清單篩選與過濾
   // ==========================================
+  /** 入選紀錄（套用搜尋關鍵字、只留電子股） */
+  filteredTrades = computed(() => {
+    const kw = this.searchKeyword().trim();
+    return this.trades().filter(
+      (t) => this.isElectronics(t.code) && (!kw || t.code.includes(kw) || t.name.includes(kw)),
+    );
+  });
+
+  /** 各狀態筆數（篩選按鈕上的數字） */
+  tradeCounts = computed(() => {
+    const list = this.filteredTrades();
+    return {
+      ALL: list.length,
+      HOLDING: list.filter((t) => !this.isClosedTrade(t)).length,
+      TAKE_PROFIT: list.filter((t) => t.status === 'TAKE_PROFIT').length,
+      STOP_LOSS: list.filter((t) => t.status === 'STOP_LOSS').length,
+    };
+  });
+
+  /**
+   * 依狀態篩選後分組：
+   * - 「全部」：持有中 / 待進場在上，已停利停損在下（依達成日期由新到舊）
+   * - 其他：只顯示那一種，不加分組標題
+   */
+  tradeGroups = computed(() => {
+    const list = this.filteredTrades();
+    const holding = list.filter((t) => !this.isClosedTrade(t));
+    const closed = list
+      .filter((t) => this.isClosedTrade(t))
+      .sort((a, b) => (b.exitDate ?? '').localeCompare(a.exitDate ?? ''));
+    const filter = this.tradeStatusFilter();
+    if (filter === 'HOLDING') return this.nonEmptyGroups([{ key: 'H', title: '', trades: holding }]);
+    if (filter === 'TAKE_PROFIT' || filter === 'STOP_LOSS') {
+      return this.nonEmptyGroups([{ key: filter, title: '', trades: closed.filter((t) => t.status === filter) }]);
+    }
+    return this.nonEmptyGroups([
+      { key: 'H', title: '尚未停利停損（持有中 / 待進場）', trades: holding },
+      { key: 'C', title: '已達成停利 / 停損', trades: closed },
+    ]);
+  });
+
+  private nonEmptyGroups<T extends { trades: TradeRecord[] }>(groups: T[]): T[] {
+    return groups.filter((g) => g.trades.length > 0);
+  }
+
+  private isClosedTrade(t: TradeRecord): boolean {
+    return t.status === 'TAKE_PROFIT' || t.status === 'STOP_LOSS';
+  }
+
+  selectTrade(t: TradeRecord): void {
+    this.selectedTradeKey.set(t.code + t.signalDate);
+    this.selectStock(t.code);
+  }
+
   filteredWatchlist = computed(() => {
     const list = this.watchlist();
-    const kw = this.searchKeyword.trim();
+    const kw = this.searchKeyword().trim();
     return list.filter((s) => {
       const matchKw = !kw || s.code.includes(kw) || s.name.includes(kw);
       if (!matchKw) return false;
@@ -535,7 +702,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   filteredScannedStocks = computed(() => {
     const list = this.scannedStocks();
-    const kw = this.searchKeyword.trim();
+    const kw = this.searchKeyword().trim();
     return list.filter((s) => {
       const matchKw = !kw || s.code.includes(kw) || s.name.includes(kw);
       if (!matchKw) return false;
@@ -605,7 +772,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const quote = this.allTwseStocks.find((q) => q.code === code);
     if (!quote) {
       this.isSearchingManual = false;
-      this.manualSearchError = `找不到股票代號「${code}」，請確認是否為台股上市股票`;
+      this.manualSearchError = `找不到股票代號「${code}」，請確認是否為台股上市的電子相關股票`;
       return;
     }
 
@@ -623,14 +790,19 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  confirmAddManualStock(): void {
+  async confirmAddManualStock(): Promise<void> {
     if (!this.manualSearchResult) return;
-    const code = this.manualSearchResult.code;
-    this.techService.addToWatchlist(code);
-    this.refreshWatchlist();
-    this.selectedStockCode.set(code);
+    const { code, name } = this.manualSearchResult;
     this.closeAddDialog();
-    this.showToast(`已將 ${this.manualSearchResult.name} (${code}) 加入觀察名單`);
+    const count = await this.recordBacktest(code, name);
+    if (count === 0) {
+      this.showToast(`${name} (${code}) 近半年沒有符合三條件的日子`);
+      return;
+    }
+    await this.refreshWatchlist();
+    this.selectedStockCode.set(code);
+    this.activeTab.set('WATCHLIST');
+    this.showToast(`${name} (${code}) 回測完成，共 ${count} 筆入選紀錄`);
   }
 
   // ==========================================

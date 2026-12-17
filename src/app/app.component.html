@@ -43,6 +43,51 @@
   </header>
 
   <main class="mx-auto max-w-7xl px-4 sm:px-6 py-6 space-y-6">
+    <!-- 入選紀錄分頁：回測 KPI 卡片 -->
+    @if (activeTab() === "WATCHLIST") {
+      @let sum = tradeSummary();
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">已進場交易</p>
+          <p class="mt-2 text-3xl font-extrabold text-[#241c1c] font-mono">{{ sum.totalTrades }}</p>
+          <p class="mt-2 text-xs text-[#8c7a77]">
+            <span class="price-up font-semibold">停利 {{ sum.takeProfitCount }}</span> ·
+            <span class="price-down font-semibold">停損 {{ sum.stopLossCount }}</span> ·
+            持有 {{ sum.openCount }}
+            @if (sum.pendingCount > 0) { · 待進場 {{ sum.pendingCount }} }
+          </p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">勝率（已出場）</p>
+          <p class="mt-2 text-3xl font-extrabold font-mono text-[#241c1c]">
+            {{ sum.winRate === null ? "—" : sum.winRate + "%" }}
+          </p>
+          <p class="mt-2 text-xs text-[#8c7a77]">
+            扣成本後約需 {{ breakEvenWinRate }}% 才不賠
+          </p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">已實現報酬加總</p>
+          <p class="mt-2 text-3xl font-extrabold font-mono" [class]="getDirectionClass(sum.closedReturnPercent)">
+            {{ sum.closedReturnPercent > 0 ? "+" : "" }}{{ sum.closedReturnPercent | number: "1.0-1" }}%
+          </p>
+          <p class="mt-2 text-xs text-[#8c7a77]">
+            持有中未實現
+            <b [class]="getDirectionClass(sum.openReturnPercent)">{{ sum.openReturnPercent > 0 ? "+" : "" }}{{ sum.openReturnPercent }}%</b>
+            · 成本吃掉 {{ sum.costPercent | number: "1.0-1" }}%
+          </p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">平均每筆報酬</p>
+          <p class="mt-2 text-3xl font-extrabold font-mono" [class]="getDirectionClass(sum.averageReturnPercent ?? 0)">
+            @if (sum.averageReturnPercent === null) { — } @else {
+              {{ sum.averageReturnPercent > 0 ? "+" : "" }}{{ sum.averageReturnPercent }}%
+            }
+          </p>
+          <p class="mt-2 text-xs text-[#8c7a77]">每筆投入相同金額，已扣成本</p>
+        </article>
+      </section>
+    } @else {
     <!-- 指標統計總覽卡片 (4 大指標) -->
     <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <!-- 雙黃金交叉 (核心主角) -->
@@ -160,6 +205,7 @@
         </p>
       </article>
     </section>
+    }
 
     <!-- 工作區主體：左側清單 / 掃描 + 右側即時深度技術圖表 -->
     <div class="grid gap-6 lg:grid-cols-12">
@@ -181,14 +227,14 @@
                 [class.text-[#635050]]="activeTab() !== 'WATCHLIST'"
                 class="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
               >
-                <span>我的追蹤觀察名單</span>
+                <span>三條件入選紀錄</span>
                 <span
                   [class.bg-white]="activeTab() === 'WATCHLIST'"
                   [class.text-[#4a1c1c]]="activeTab() === 'WATCHLIST'"
                   [class.bg-[#ded1cf]]="activeTab() !== 'WATCHLIST'"
                   class="rounded-full px-1.5 py-0.2 text-[10px]"
                 >
-                  {{ watchlist().length }}
+                  {{ trades().length }}
                 </span>
               </button>
 
@@ -211,7 +257,8 @@
             <!-- 右側功能按鈕 -->
             <div class="flex items-center gap-2">
               <input
-                [(ngModel)]="searchKeyword"
+                [ngModel]="searchKeyword()"
+                (ngModelChange)="searchKeyword.set($event)"
                 placeholder="搜尋代碼、名稱…"
                 class="w-36 sm:w-44 rounded-md border border-[#e0d4d2] px-3 py-1.5 text-xs outline-none focus:border-[#4a1c1c] bg-[#faf6f5]"
               />
@@ -246,7 +293,7 @@
                     <option value="HOT_50">前 50 大活躍權值股</option>
                     <option value="TOP_300">權值中大型股 (前 300 大)</option>
                     <option value="ALL_MARKET">
-                      全市場上市股票 (全 1,000+ 檔)
+                      全部上市電子股 (約 450 檔)
                     </option>
                     <option value="WATCHLIST">我的自選觀察名單</option>
                   </select>
@@ -269,22 +316,6 @@
                     </button>
                   }
 
-                  <!-- 一鍵加入觀察名單按鈕 -->
-                  <button
-                    (click)="addAllDoubleGoldToWatchlist()"
-                    [disabled]="scanProgress().doubleGoldCount === 0"
-                    class="rounded-md bg-[#8f2d1e] hover:bg-[#a63423] disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-all flex items-center gap-1.5"
-                    title="將所有符合雙黃金交叉的股票加入觀察名單"
-                  >
-                    <span>整批加入觀察名單</span>
-                    @if (scanProgress().doubleGoldCount > 0) {
-                      <span
-                        class="rounded bg-white/20 px-1.5 py-0.2 text-[10px] font-bold"
-                      >
-                        {{ scanProgress().doubleGoldCount }}
-                      </span>
-                    }
-                  </button>
                 </div>
               </div>
 
@@ -328,7 +359,8 @@
             </div>
           }
 
-          <!-- 篩選條件過濾標籤 -->
+          <!-- 篩選條件過濾標籤（只在掃描器分頁顯示） -->
+          @if (activeTab() === "SCANNER") {
           <div
             class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#ede4e3]"
           >
@@ -414,8 +446,182 @@
               </span>
             </button>
           </div>
+          }
         </div>
 
+        <!-- 三條件入選紀錄 + 回測（觀察名單分頁） -->
+        @if (activeTab() === "WATCHLIST") {
+          <article
+            class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs"
+          >
+            <!-- 工具列：狀態篩選 + 回測按鈕 -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e8dedd] px-4 py-3">
+              <div class="inline-flex rounded-lg bg-[#f5efee] p-1 border border-[#e4d8d6]" role="tablist">
+                @for (opt of tradeStatusOptions; track opt.key) {
+                  <button
+                    (click)="tradeStatusFilter.set(opt.key)"
+                    [class.bg-white]="tradeStatusFilter() === opt.key"
+                    [class.shadow-xs]="tradeStatusFilter() === opt.key"
+                    [class.text-[#4a1c1c]]="tradeStatusFilter() === opt.key"
+                    [class.text-[#705e5e]]="tradeStatusFilter() !== opt.key"
+                    class="rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
+                  >
+                    {{ opt.label }}
+                    <span class="ml-1 font-mono text-[11px] opacity-80">{{ tradeCounts()[opt.key] }}</span>
+                  </button>
+                }
+              </div>
+              <div class="flex items-center gap-2">
+                <button
+                  (click)="refreshWatchlist()"
+                  [disabled]="isLoadingWatchlist || fullBacktestProgress() !== null"
+                  class="rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c] disabled:opacity-40"
+                  title="用最新股價更新目前紀錄的結果"
+                >
+                  更新結果
+                </button>
+                <button
+                  (click)="runFullBacktest()"
+                  [disabled]="fullBacktestProgress() !== null || isScanning"
+                  class="rounded-md bg-[#4a1c1c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#662222] disabled:opacity-40"
+                  title="清空紀錄後，對全部上市電子股重新回測近半年"
+                >
+                  回測全部電子股
+                </button>
+              </div>
+            </div>
+
+            <!-- 回測進度 -->
+            @if (fullBacktestProgress(); as prog) {
+              <div class="border-b border-[#e8dedd] px-4 py-2.5 space-y-1.5">
+                <div class="flex justify-between text-xs font-semibold text-[#543b35]">
+                  <span>回測全部電子股中…</span>
+                  <span class="font-mono">{{ prog.done }} / {{ prog.total }}</span>
+                </div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#ebdcd5]">
+                  <div
+                    class="h-full bg-[#8f2d1e] transition-all"
+                    [style.width.%]="prog.total ? (prog.done / prog.total) * 100 : 0"
+                  ></div>
+                </div>
+              </div>
+            }
+
+            <!-- 表頭 -->
+            <div
+              class="grid grid-cols-[1.5fr_1fr_1fr_1.3fr_40px] items-center gap-3 border-b border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-xs font-semibold text-[#705e5e]"
+            >
+              <span>股票 / 入選日</span>
+              <span class="text-right" title="訊號隔天的開盤價">買進價</span>
+              <span class="text-right">報酬（扣成本）</span>
+              <span class="text-right">結果 / 達成日</span>
+              <span></span>
+            </div>
+
+            <div class="divide-y divide-[#f2e9e8] max-h-[620px] overflow-y-auto">
+              @for (g of tradeGroups(); track g.key) {
+                @if (g.title) {
+                  <!-- 分組標題（只在「全部」時出現） -->
+                  <div
+                    class="sticky top-0 z-10 flex items-center justify-between bg-[#f3ebe9] px-4 py-2 text-xs font-bold text-[#4a1c1c]"
+                  >
+                    <span>{{ g.title }}</span>
+                    <span class="font-mono">{{ g.trades.length }} 筆</span>
+                  </div>
+                }
+                @for (t of g.trades; track t.code + t.signalDate) {
+                  <div
+                    (click)="selectTrade(t)"
+                    [class.bg-[#fcf5f4]]="selectedTradeKey() === t.code + t.signalDate"
+                    [class.border-l-4]="selectedTradeKey() === t.code + t.signalDate"
+                    [class.border-l-[#8f2d1e]]="selectedTradeKey() === t.code + t.signalDate"
+                    class="group grid grid-cols-[1.5fr_1fr_1fr_1.3fr_40px] items-center gap-3 px-4 py-3 text-xs hover:bg-[#faf4f3] cursor-pointer"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex items-baseline gap-1.5">
+                        <span class="truncate text-sm font-bold text-[#241c1c]">{{ t.name }}</span>
+                        <span class="font-mono text-xs text-[#705e5e]">{{ t.code }}</span>
+                      </div>
+                      <p class="mt-0.5 font-mono text-[11px] text-[#705e5e]">{{ t.signalDate }}</p>
+                    </div>
+                    <div class="text-right font-mono">
+                      @if (t.status === "PENDING") {
+                        <span class="text-[#9e8f8e]">明天開盤</span>
+                      } @else {
+                        <p class="font-semibold text-[#241c1c]">{{ t.entryPrice | number: "1.0-2" }}</p>
+                        <p class="text-[10px] text-[#9e8f8e]">{{ t.entryDate }}</p>
+                      }
+                    </div>
+                    <div class="text-right font-mono">
+                      @if (t.status === "PENDING") {
+                        <span class="text-[#9e8f8e]">—</span>
+                      } @else {
+                        <p class="text-sm font-bold" [class]="getDirectionClass(t.returnPercent)">
+                          {{ t.returnPercent > 0 ? "+" : "" }}{{ t.returnPercent | number: "1.2-2" }}%
+                        </p>
+                        <p class="text-[10px] text-[#9e8f8e]">
+                          {{ t.exitPrice !== null ? "賣" : "現" }} {{ t.exitPrice ?? t.lastPrice | number: "1.0-2" }}
+                        </p>
+                      }
+                    </div>
+                    <div class="text-right">
+                      @switch (t.status) {
+                        @case ("TAKE_PROFIT") {
+                          <span class="rounded bg-[#8f2d1e] px-2 py-0.5 text-[11px] font-semibold text-white">停利</span>
+                        }
+                        @case ("STOP_LOSS") {
+                          <span class="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white">停損</span>
+                        }
+                        @case ("PENDING") {
+                          <span class="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">待進場</span>
+                        }
+                        @default {
+                          <span class="rounded bg-[#f0eae9] px-2 py-0.5 text-[11px] font-semibold text-[#5e4b4b]">持有中</span>
+                        }
+                      }
+                      <p class="mt-1 font-mono text-[11px] text-[#4a3939]">
+                        {{ t.exitDate ?? "" }}
+                      </p>
+                    </div>
+                    <div class="text-center">
+                      <button
+                        (click)="removeStockFromWatchlist(t.code, $event)"
+                        class="rounded p-1 text-[#b5a5a3] opacity-0 group-hover:opacity-100 hover:bg-[#f3e6e4] hover:text-[#b82e1f] focus:opacity-100"
+                        title="移除這檔股票的所有紀錄"
+                        aria-label="移除這檔股票的所有紀錄"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                }
+              } @empty {
+                <div class="p-12 text-center space-y-3">
+                  @if (isLoadingWatchlist) {
+                    <p class="font-semibold text-sm text-[#705e5e]">更新結果中，請稍候…</p>
+                  } @else if (trades().length > 0) {
+                    <p class="font-semibold text-sm text-[#705e5e]">沒有符合篩選的紀錄</p>
+                  } @else {
+                    <p class="font-semibold text-sm text-[#705e5e]">還沒有入選紀錄</p>
+                    <p class="text-xs text-[#8c7a77]">按「回測全部電子股」，找出近半年每次符合三條件的日子並試算結果（約 20 秒）。</p>
+                    <button
+                      (click)="runFullBacktest()"
+                      [disabled]="fullBacktestProgress() !== null"
+                      class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#662222] disabled:opacity-40"
+                    >
+                      回測全部電子股
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="border-t border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-[11px] text-[#8c7a77]">
+              規則：訊號隔天開盤買進，停損 {{ backtestConfig.stopLossPercent }}% / 停利 {{ backtestConfig.takeProfitPercent }}%，
+              報酬已扣手續費 {{ backtestConfig.feePercent }}%×2 + 證交稅 {{ backtestConfig.taxPercent }}%。
+            </div>
+          </article>
+        } @else {
         <!-- 股票清單表格 -->
         <article
           class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs"
@@ -432,10 +638,7 @@
           </div>
 
           <!-- 清單項目 (分頁資料來源) -->
-          @let currentList =
-            activeTab() === "WATCHLIST"
-              ? filteredWatchlist()
-              : filteredScannedStocks();
+          @let currentList = filteredScannedStocks();
 
           <div class="divide-y divide-[#f2e9e8] max-h-[580px] overflow-y-auto">
             @for (stock of currentList; track stock.code) {
@@ -551,51 +754,28 @@
                   </div>
                 </div>
 
-                <!-- 操作欄位 (加入/移除觀察名單) -->
+                <!-- 是否符合三條件（符合會自動加入入選紀錄） -->
                 <div class="text-center">
-                  @if (activeTab() === "WATCHLIST") {
-                    <button
-                      (click)="removeStockFromWatchlist(stock.code, $event)"
-                      class="text-xs text-[#9e8f8e] hover:text-[#b82e1f] font-semibold p-1 transition-colors"
-                      title="從觀察名單移除"
+                  @if (stock.triple.isAllMet) {
+                    <span
+                      class="rounded bg-[#b82e1f] px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                      title="今天符合三條件"
+                      >入選</span
                     >
-                      移除
-                    </button>
                   } @else {
-                    <button
-                      (click)="toggleWatchlist(stock, $event)"
-                      [class.bg-emerald-700]="isWatched(stock.code)"
-                      [class.text-white]="isWatched(stock.code)"
-                      [class.border-emerald-700]="isWatched(stock.code)"
-                      [class.bg-[#faf6f5]]="!isWatched(stock.code)"
-                      [class.text-[#5e4b4b]]="!isWatched(stock.code)"
-                      [class.border-[#e0d4d2]]="!isWatched(stock.code)"
-                      class="rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors"
-                    >
-                      {{ isWatched(stock.code) ? "已加" : "加入" }}
-                    </button>
+                    <span class="text-[10px] text-[#9e8f8e]">—</span>
                   }
                 </div>
               </div>
             } @empty {
               <div class="p-12 text-center space-y-3">
                 <p class="font-semibold text-sm text-[#705e5e]">
-                  @if (activeTab() === "WATCHLIST") {
-                    觀察名單中尚無符合篩選條件的股票
-                  } @else if (isScanning) {
+                  @if (isScanning) {
                     正在掃描分析中，請稍候…
                   } @else {
                     尚未執行掃描或無符合條件股票，請點選上方「開始掃描分析」
                   }
                 </p>
-                @if (activeTab() === "WATCHLIST") {
-                  <button
-                    (click)="activeTab.set('SCANNER')"
-                    class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#662222]"
-                  >
-                    前往全台股掃描器篩選標的
-                  </button>
-                }
               </div>
             }
           </div>
@@ -605,17 +785,9 @@
             class="border-t border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-xs text-[#705e5e] flex justify-between items-center"
           >
             <span>符合清單共 {{ currentList.length }} 檔</span>
-            @if (activeTab() === "WATCHLIST") {
-              <button
-                (click)="refreshWatchlist()"
-                [disabled]="isLoadingWatchlist"
-                class="font-semibold text-[#4a1c1c] hover:underline"
-              >
-                重新計算觀察名單指標
-              </button>
-            }
           </div>
         </article>
+        }
       </div>
 
       <!-- 右側面板 (5 cols): 選取股票的深度技術指標與 SVG 圖表 -->
@@ -656,21 +828,13 @@
                 </div>
               </div>
 
-              <!-- 觀察名單開關 -->
-              <button
-                (click)="toggleWatchlist(stock)"
-                [class.bg-emerald-800]="isWatched(stock.code)"
-                [class.text-white]="isWatched(stock.code)"
-                [class.border-emerald-700]="isWatched(stock.code)"
-                [class.bg-[#faf6f5]]="!isWatched(stock.code)"
-                [class.text-[#4a1c1c]]="!isWatched(stock.code)"
-                [class.border-[#e0d4d2]]="!isWatched(stock.code)"
-                class="rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors"
-              >
-                <span>{{
-                  isWatched(stock.code) ? "觀察名單中" : "加入觀察名單"
-                }}</span>
-              </button>
+              <!-- 是否在入選紀錄中 -->
+              @if (isWatched(stock.code)) {
+                <span
+                  class="rounded-md border border-emerald-700 bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white"
+                  >已在入選紀錄</span
+                >
+              }
             </div>
 
             <!-- 基本面、估值與法人籌碼 -->
@@ -1140,6 +1304,28 @@
               </div>
             </div>
           </article>
+        } @else if (isSelectedLoading()) {
+          <!-- 選到的股票載入中：先顯示名稱與骨架，不要空白或顯示別檔 -->
+          <article
+            class="rounded-xl border border-[#e8dedd] bg-white p-5 shadow-xs space-y-4 sticky top-20"
+            aria-busy="true"
+          >
+            <div class="border-b border-[#eee4e3] pb-4">
+              <div class="flex items-center gap-2">
+                <h2 class="text-xl font-bold text-[#4a1c1c]">{{ selectedStockName() }}</h2>
+                <span class="font-mono text-xs font-semibold text-[#705e5e]">{{ selectedStockCode() }}</span>
+              </div>
+              <p class="mt-2 text-xs text-[#8c7a77] flex items-center gap-1.5">
+                <span class="h-2 w-2 rounded-full bg-amber-400 animate-ping"></span>
+                載入技術指標中…
+              </p>
+            </div>
+            <div class="space-y-3 animate-pulse">
+              <div class="h-8 w-32 rounded bg-[#f1e8e6]"></div>
+              <div class="h-24 rounded bg-[#f6efee]"></div>
+              <div class="h-24 rounded bg-[#f6efee]"></div>
+            </div>
+          </article>
         } @else {
           <div
             class="rounded-xl border border-dashed border-[#e8dedd] bg-white p-12 text-center text-[#705e5e] space-y-2"
@@ -1288,7 +1474,7 @@
             [disabled]="!manualSearchResult"
             class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#662222] disabled:opacity-40"
           >
-            加入觀察名單
+            回測這檔並加入紀錄
           </button>
         </div>
       </div>
