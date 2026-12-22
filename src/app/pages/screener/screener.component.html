@@ -3,7 +3,7 @@
   <header
     class="border-b border-[#e8dedd] bg-white px-6 py-4 sticky top-0 z-20 shadow-xs"
   >
-    <div class="mx-auto flex max-w-7xl items-center justify-between">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
       <div class="flex items-center gap-3">
         <div>
           <div class="flex items-center gap-2.5">
@@ -23,6 +23,12 @@
       </div>
 
       <div class="flex items-center gap-2 sm:gap-3 text-xs">
+        <a
+          routerLink="/quant"
+          class="whitespace-nowrap rounded-md bg-[#4a1c1c] px-3 py-1.5 font-bold text-white hover:bg-[#662222] transition-colors"
+        >
+          AI 量化策略
+        </a>
         @if (selectedStock()?.dataDate; as d) {
           <span
             class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-[#4a3939]"
@@ -252,15 +258,6 @@
                   ></span>
                 }
               </button>
-              <button
-                (click)="activeTab.set('QUANT')"
-                [class.bg-[#4a1c1c]]="activeTab() === 'QUANT'"
-                [class.text-white]="activeTab() === 'QUANT'"
-                [class.text-[#635050]]="activeTab() !== 'QUANT'"
-                class="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
-              >
-                <span>AI 量化策略</span>
-            </button>
             </div>
 
             <!-- 右側功能按鈕 -->
@@ -366,16 +363,6 @@
                 </div>
               }
             </div>
-          }
-
-          @if (activeTab() === 'QUANT') {
-            <section class="rounded-xl border border-[#e8dedd] bg-white p-2 shadow-xs">
-              <iframe
-                src="/quant/index.html"
-                class="w-full h-[85vh] rounded-lg border-0"
-                title="AI 量化策略報表"
-              ></iframe>
-            </section>
           }
 
           <!-- 篩選條件過濾標籤（只在掃描器分頁顯示） -->
