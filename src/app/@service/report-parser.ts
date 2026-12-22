@@ -254,6 +254,13 @@ export function cellText(cell: ReportCell | undefined): string {
   return (cell?.runs ?? []).map((r) => r.text).join('').trim();
 }
 
+/** 「股票」欄且內容只有代號時回傳代號，其他欄位（例如交易數 1072）回傳 null */
+export function stockCodeOf(table: ReportTable, column: number, cell: ReportCell): string | null {
+  if (!/^股票(代號)?$/.test(table.head[column] ?? '')) return null;
+  const text = cellText(cell);
+  return /^\d{4,6}[A-Z]?$/.test(text) ? text : null;
+}
+
 /** 「月份 / 月報酬」兩欄長表 → 年 × 月 */
 function parseHeatmap(table: ReportTable): HeatmapRow[] | null {
   if (table.head.join() !== '月份,月報酬') return null;

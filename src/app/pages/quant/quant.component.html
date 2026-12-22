@@ -49,7 +49,7 @@
           </section>
         }
         @for (section of s.report?.sections; track $index) {
-          <app-report-section [section]="section" [assetBase]="base" />
+          <app-report-section [section]="section" [assetBase]="base" [stocks]="stocks()" />
         }
         <p class="text-xs leading-relaxed text-[#8c7a77]">
           {{ footer() || "回測績效不代表未來報酬，內容僅供研究，不構成投資建議。" }}

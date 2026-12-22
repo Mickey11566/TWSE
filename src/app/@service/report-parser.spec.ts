@@ -1,5 +1,6 @@
 import { parseSignals } from './block-warrant.service';
-import { cellText, parseReport, ReportBlock } from './report-parser';
+import { cellText, parseReport, ReportBlock, stockCodeOf } from './report-parser';
+import { yahooUrl } from './stock-info.service';
 
 const REPORT = `
 <div class="container">
@@ -54,6 +55,16 @@ describe('parseReport', () => {
     expect(b.table.rows[0].cells[0].runs[0].href).toBe('https://example.com/1');
     expect(b.table.rows[1].cells[0].runs[0].href).toBeUndefined();
     expect(b.table.numeric).toEqual([false, false, true]);
+  });
+
+  it('只有「股票」欄的代號會被認出來', () => {
+    const b = block(1);
+    if (b.kind !== 'table') return fail('應為 table');
+    const { cells } = b.table.rows[0];
+    expect(stockCodeOf(b.table, 0, cells[0])).toBe('2330');
+    expect(stockCodeOf(b.table, 1, cells[0])).toBeNull(); // 同樣是數字，但不是股票欄
+    expect(yahooUrl('2330', 'TWSE')).toContain('/2330.TW');
+    expect(yahooUrl('3529', 'TPEX')).toContain('/3529.TWO');
   });
 
   it('月報酬轉成年 × 月', () => {

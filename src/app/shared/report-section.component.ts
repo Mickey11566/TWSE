@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, input } from '@angular/core';
-import { ReportSection, Tone } from '../@service/report-parser';
+import { ReportSection, stockCodeOf, Tone } from '../@service/report-parser';
+import { StockInfo, yahooUrl } from '../@service/stock-info.service';
 import { InstitutionalRankComponent } from './institutional-rank.component';
 import { LineChartComponent } from './line-chart.component';
 
@@ -16,7 +17,11 @@ export class ReportSectionComponent {
   section = input.required<ReportSection>();
   /** 圖片所在資料夾 */
   assetBase = input('');
+  /** 代號 → 名稱，用來補上報表沒寫的股票名稱 */
+  stocks = input<Map<string, StockInfo>>(new Map());
 
+  readonly stockCodeOf = stockCodeOf;
+  readonly yahooUrl = yahooUrl;
   readonly months = Array.from({ length: 12 }, (_, i) => i + 1);
 
   toneClass(tone: Tone): string {
