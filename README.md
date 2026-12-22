@@ -64,6 +64,7 @@ For more information on using the Angular CLI, including detailed command refere
 |---|---|---|
 | 台股雷達 | `/#/` | TWSE、Yahoo API |
 | AI 量化策略 | `/#/quant` | `public/quant/*.html`，由 wocker 專案每日同步覆蓋，**不要手改** |
+| 訊號對照 | `/#/quant/compare` | 比對 AI 執行單、鉅額權證主窗、台股雷達（Yahoo 股價） |
 | 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 更新） |
 | 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00、22:00 更新） |
 
