@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { Report, ReportStat } from '../../@service/report-parser';
 import { ReportService } from '../../@service/report.service';
+import { StockInfo, StockInfoService } from '../../@service/stock-info.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 
@@ -48,6 +49,9 @@ export class QuantComponent {
 
   readonly tabs = TABS;
   readonly base = BASE;
+  readonly stocks = toSignal(inject(StockInfoService).stocks$, {
+    initialValue: new Map<string, StockInfo>(),
+  });
 
   readonly state = toSignal(
     inject(ActivatedRoute).paramMap.pipe(

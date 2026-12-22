@@ -4,8 +4,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
 
-const BASE = 'https://mickey11566.github.io/tw-institutional-stocker/data';
 const TOP_N = 30;
 
 type Category = 'foreign' | 'trust' | 'dealer' | 'main_force' | 'three_inst_net';
@@ -107,7 +107,7 @@ const COLUMNS: Record<Category, Column[]> = {
           @for (row of rows(); track row.code; let i = $index) {
             <tr class="hover:bg-[#fdf9f7]">
               <td class="px-3 py-2 text-[#8c7a77]">{{ i + 1 }}</td>
-              <td class="whitespace-nowrap px-3 py-2"><b class="mr-1.5 font-mono">{{ row.code }}</b>{{ row.name }}</td>
+              <td class="whitespace-nowrap px-3 py-2"><a [href]="yahooUrl(row.code, row.market)" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]"><b class="mr-1.5 font-mono">{{ row.code }}</b>{{ row.name }}</a></td>
               <td class="px-3 py-2 text-xs text-[#705e5e]">{{ row.market }}</td>
               @for (c of columns(); track c.label) {
                 @let v = value(row, c);
@@ -135,6 +135,7 @@ const COLUMNS: Record<Category, Column[]> = {
 export class InstitutionalRankComponent {
   private readonly http = inject(HttpClient);
 
+  readonly yahooUrl = yahooUrl;
   readonly selectClass =
     'rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-2.5 py-1.5 font-semibold outline-none focus:border-[#4a1c1c]';
   readonly category = signal<Category>('foreign');
