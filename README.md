@@ -58,6 +58,18 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
 
+## 畫面與資料來源
+
+| 畫面 | 網址 | 資料 |
+|---|---|---|
+| 台股雷達 | `/#/` | TWSE、Yahoo API |
+| AI 量化策略 | `/#/quant` | `public/quant/*.html`，由 wocker 專案每日同步覆蓋，**不要手改** |
+| 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 更新） |
+| 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00、22:00 更新） |
+
+- 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
+- 來源報表若改了版面，先看 `report-parser.ts` 要不要跟著調整。
+
 ## 部署到 Cloudflare Pages（給 WordPress.com 免費／個人方案用）
 
 WordPress.com 免費／個人方案不能裝外掛、不能嵌 iframe，所以把工具放在 Cloudflare Pages（免費），WordPress 頁面放連結按鈕。

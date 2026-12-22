@@ -1,0 +1,36 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, input } from '@angular/core';
+import { ReportSection, Tone } from '../@service/report-parser';
+import { InstitutionalRankComponent } from './institutional-rank.component';
+import { LineChartComponent } from './line-chart.component';
+
+/** 用 TWSE 的卡片、表格樣式畫出報表的一個段落 */
+@Component({
+  selector: 'app-report-section',
+  standalone: true,
+  imports: [NgTemplateOutlet, InstitutionalRankComponent, LineChartComponent],
+  host: { class: 'block' },
+  templateUrl: './report-section.component.html',
+})
+export class ReportSectionComponent {
+  section = input.required<ReportSection>();
+  /** 圖片所在資料夾 */
+  assetBase = input('');
+
+  readonly months = Array.from({ length: 12 }, (_, i) => i + 1);
+
+  toneClass(tone: Tone): string {
+    return tone ? `price-${tone}` : '';
+  }
+
+  /** 月報酬底色：漲紅跌綠，幅度越大越深（20% 封頂） */
+  heatColor(value: number | null): string {
+    if (value === null) return 'transparent';
+    const alpha = (Math.min(Math.abs(value), 20) / 20) * 0.55;
+    return value >= 0 ? `rgba(194, 63, 45, ${alpha})` : `rgba(22, 128, 95, ${alpha})`;
+  }
+
+  hasData(): boolean {
+    return this.section().blocks.some((b) => b.kind !== 'text');
+  }
+}
