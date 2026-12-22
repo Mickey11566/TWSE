@@ -18,7 +18,7 @@ function reportHeightToParent(): void {
 
   // min-h-screen 在 iframe 裡等於 iframe 自己的高度，會讓 iframe 只長不縮，嵌入時關掉
   const style = document.createElement('style');
-  style.textContent = 'app-root > * { min-height: 0 !important; }';
+  style.textContent = 'app-root .min-h-screen { min-height: 0 !important; }';
   document.head.appendChild(style);
 
   const send = () =>

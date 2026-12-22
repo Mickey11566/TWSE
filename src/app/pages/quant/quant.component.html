@@ -1,0 +1,20 @@
+<div class="flex h-screen flex-col bg-[#fcf9f9] text-[#241c1c]">
+  <header class="border-b border-[#e8dedd] bg-white px-6 py-4 shadow-xs">
+    <div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
+      <h1 class="text-xl font-bold tracking-tight text-[#4a1c1c]">AI 量化策略</h1>
+      <a
+        routerLink="/"
+        class="rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-3 py-1.5 text-xs font-bold text-[#4a1c1c] hover:border-[#4a1c1c] transition-colors"
+      >
+        ← 回台股雷達
+      </a>
+    </div>
+  </header>
+
+  <!-- 相對路徑：WordPress 部署在子目錄時也找得到 -->
+  <iframe
+    src="quant/index.html"
+    class="min-h-0 w-full flex-1 border-0"
+    title="AI 量化策略報表"
+  ></iframe>
+</div>
