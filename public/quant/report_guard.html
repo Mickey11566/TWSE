@@ -306,11 +306,11 @@
     <div class="stats">
         <div class="stat-card">
             <div class="label">策略總報酬率</div>
-            <div class="value" style="color:#00ff00;">+915.1%</div>
+            <div class="value" style="color:#00ff00;">+926.9%</div>
         </div>
         <div class="stat-card">
             <div class="label">年化報酬率</div>
-            <div class="value" style="color:#00ff00;">+36.5%</div>
+            <div class="value" style="color:#00ff00;">+36.8%</div>
         </div>
         <div class="stat-card">
             <div class="label">年化波動率</div>
@@ -318,11 +318,11 @@
         </div>
         <div class="stat-card risk">
             <div class="label">Sharpe Ratio</div>
-            <div class="value" style="color:#00ff00;">1.39</div>
+            <div class="value" style="color:#00ff00;">1.40</div>
         </div>
         <div class="stat-card risk">
             <div class="label">Sortino Ratio</div>
-            <div class="value">1.88</div>
+            <div class="value">1.89</div>
         </div>
         <div class="stat-card risk">
             <div class="label">最大回撤</div>
@@ -330,15 +330,15 @@
         </div>
         <div class="stat-card risk">
             <div class="label">Calmar Ratio</div>
-            <div class="value">1.28</div>
+            <div class="value">1.29</div>
         </div>
         <div class="stat-card">
             <div class="label">完成交易數</div>
-            <div class="value">1072</div>
+            <div class="value">1073</div>
         </div>
         <div class="stat-card">
             <div class="label">勝率</div>
-            <div class="value" style="color:#00ff00;">53.9%</div>
+            <div class="value" style="color:#00ff00;">54.0%</div>
         </div>
         <div class="stat-card">
             <div class="label">Profit Factor</div>
@@ -399,7 +399,7 @@
   <h2>🏛️ 法人籌碼排行（外資／投信／自營商／主力／三大法人合計）</h2>
   <p class="lchip-note">
     口徑同券商 App：一律依「N 日累計買賣超張數」排序，官方每日數據加總、可逐檔對帳。
-    資料源：<a href="https://appr1ciat1.github.io/tw-institutional-stocker/" target="_blank" rel="noopener">tw-institutional-stocker</a>
+    資料源：<a href="https://mickey11566.github.io/tw-institutional-stocker/" target="_blank" rel="noopener">tw-institutional-stocker</a>
     <span id="lchipAsof"></span>
   </p>
   <p class="lchip-stale" id="lchipStale" hidden></p>
@@ -465,7 +465,7 @@
 
 <script>
 (function(){
-  var BASE = "https://appr1ciat1.github.io/tw-institutional-stocker/data";
+  var BASE = "https://mickey11566.github.io/tw-institutional-stocker/data";
   var TOP_N = 30;
   var cat = "foreign", win = "5", dir = "up", excludeEtf = true;
   var reqSeq = 0;  // 單調遞增請求序號：只套用最新一次 render 的回應，避免快速切換時舊 fetch 覆蓋
@@ -601,7 +601,7 @@
         </div>
         <div class="stat-card" style="border-left-color:#00ff00">
             <div class="label">超額年化報酬 (α)</div>
-            <div class="value" style="color:#00ff00">+9.1%</div>
+            <div class="value" style="color:#00ff00">+9.3%</div>
         </div>
     </div>
 
@@ -661,7 +661,7 @@
         </div>
         <div class="stat-card">
             <div class="label">權益最高點</div>
-            <div class="value">2,537,180</div>
+            <div class="value">2,566,613</div>
         </div>
         <div class="stat-card">
             <div class="label">歷史回撤次數</div>
@@ -690,7 +690,7 @@
         </div>
         <div class="stat-card">
             <div class="label">歷史平均 Sharpe</div>
-            <div class="value">1.01</div>
+            <div class="value">1.02</div>
         </div>
         <div class="stat-card risk">
             <div class="label">歷史最低 Sharpe</div>
@@ -725,7 +725,7 @@
         <thead><tr><th>出場原因</th><th>次數</th><th>平均報酬</th></tr></thead>
         <tbody>
 <tr><td>⚪ 時間到期</td><td>457 筆</td><td style="color:#ff4444">-0.98%</td></tr>
-<tr><td>🟢 停利</td><td>386 筆</td><td style="color:#00ff00">+16.36%</td></tr>
+<tr><td>🟢 停利</td><td>387 筆</td><td style="color:#00ff00">+16.33%</td></tr>
 <tr><td>🔴 停損</td><td>229 筆</td><td style="color:#ff4444">-14.48%</td></tr>
 
         </tbody>
@@ -736,14 +736,14 @@
 
     <table>
         <thead><tr><th>報酬區間</th><th>筆數</th><th>佔比</th><th>分布</th></tr></thead>
-        <tbody><tr><td>< -15%</td><td>107</td><td>10.0%</td><td><div style="background:#ff4444; width:29.944029850746265%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>-15~-10%</td><td>119</td><td>11.1%</td><td><div style="background:#ff4444; width:33.30223880597015%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>-10~-5%</td><td>117</td><td>10.9%</td><td><div style="background:#ff4444; width:32.742537313432834%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>-5~0%</td><td>150</td><td>14.0%</td><td><div style="background:#ff4444; width:41.9776119402985%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>0~5%</td><td>116</td><td>10.8%</td><td><div style="background:#00ff00; width:32.46268656716418%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>5~10%</td><td>98</td><td>9.1%</td><td><div style="background:#00ff00; width:27.42537313432836%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>10~20%</td><td>279</td><td>26.0%</td><td><div style="background:#00ff00; width:78.07835820895524%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
-<tr><td>> 20%</td><td>86</td><td>8.0%</td><td><div style="background:#00ff00; width:24.06716417910448%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+        <tbody><tr><td>< -15%</td><td>107</td><td>10.0%</td><td><div style="background:#ff4444; width:29.916123019571295%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>-15~-10%</td><td>119</td><td>11.1%</td><td><div style="background:#ff4444; width:33.271202236719475%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>-10~-5%</td><td>117</td><td>10.9%</td><td><div style="background:#ff4444; width:32.71202236719478%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>-5~0%</td><td>150</td><td>14.0%</td><td><div style="background:#ff4444; width:41.938490214352285%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>0~5%</td><td>116</td><td>10.8%</td><td><div style="background:#00ff00; width:32.432432432432435%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>5~10%</td><td>100</td><td>9.3%</td><td><div style="background:#00ff00; width:27.958993476234856%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>10~20%</td><td>278</td><td>25.9%</td><td><div style="background:#00ff00; width:77.7260018639329%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
+<tr><td>> 20%</td><td>86</td><td>8.0%</td><td><div style="background:#00ff00; width:24.04473438956198%; height:14px; border-radius:3px; opacity:0.6"></div></td></tr>
 </tbody>
     </table>
 
@@ -815,7 +815,7 @@
     <table style="max-width:400px">
         <thead><tr><th>月份</th><th>月報酬</th></tr></thead>
         <tbody>
-<tr style="background:rgba(255,68,68,0.05)"><td>2019-05</td><td style="color:#ff4444; font-weight:bold">-1.8%</td></tr>
+<tr style="background:rgba(255,68,68,0.05)"><td>2019-05</td><td style="color:#ff4444; font-weight:bold">-1.7%</td></tr>
 <tr style="background:rgba(0,255,0,0.02)"><td>2019-06</td><td style="color:#00ff00; font-weight:bold">+0.6%</td></tr>
 <tr style="background:rgba(0,255,0,0.20)"><td>2019-07</td><td style="color:#00ff00; font-weight:bold">+6.8%</td></tr>
 <tr style="background:rgba(0,255,0,0.01)"><td>2019-08</td><td style="color:#00ff00; font-weight:bold">+0.3%</td></tr>
