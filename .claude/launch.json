@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "twse-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start", "--", "--port", "4203"],
+      "port": 4203
+    }
+  ]
+}
