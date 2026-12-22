@@ -252,6 +252,15 @@
                   ></span>
                 }
               </button>
+              <button
+                (click)="activeTab.set('QUANT')"
+                [class.bg-[#4a1c1c]]="activeTab() === 'QUANT'"
+                [class.text-white]="activeTab() === 'QUANT'"
+                [class.text-[#635050]]="activeTab() !== 'QUANT'"
+                class="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
+              >
+                <span>AI 量化策略</span>
+            </button>
             </div>
 
             <!-- 右側功能按鈕 -->
@@ -357,6 +366,16 @@
                 </div>
               }
             </div>
+          }
+
+          @if (activeTab() === 'QUANT') {
+            <section class="rounded-xl border border-[#e8dedd] bg-white p-2 shadow-xs">
+              <iframe
+                src="/quant/index.html"
+                class="w-full h-[85vh] rounded-lg border-0"
+                title="AI 量化策略報表"
+              ></iframe>
+            </section>
           }
 
           <!-- 篩選條件過濾標籤（只在掃描器分頁顯示） -->

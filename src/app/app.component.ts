@@ -21,7 +21,7 @@ import {
   StockMetricsService,
 } from './@service/stock-metrics.service';
 
-type ActiveTab = 'WATCHLIST' | 'SCANNER';
+type ActiveTab = 'WATCHLIST' | 'SCANNER' | 'QUANT';
 type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'ALL';
 type PriceDirection = 'UP' | 'DOWN' | 'FLAT';
 type TradeStatusFilter = 'ALL' | 'HOLDING' | 'TAKE_PROFIT' | 'STOP_LOSS';
