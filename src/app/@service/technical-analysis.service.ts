@@ -103,7 +103,6 @@ export interface StockHistory {
   dates: string[];
   fullDates: string[]; // YYYY/MM/DD，回測用
   volumes: number[]; // 每日成交量（股）
-  isFallback?: boolean; // true = 備援假資料，不能拿來回測
   latestClose?: number;
   latestChange?: number;
   latestChangePercent?: number;
@@ -119,6 +118,7 @@ export interface ScanProgress {
   rsiGoldCount: number;
   macdGoldCount: number;
   tripleCount: number;
+  failedCount: number; // 抓不到股價或資料不足，未列入分析
   isCompleted: boolean;
 }
 
@@ -317,17 +317,21 @@ export class TechnicalAnalysisService {
   }
 
   /**
-   * 獲取個股歷史收盤價 (優先透過 Yahoo Finance Proxy，可獲得當日即時收盤價)
+   * 由 Yahoo Finance Proxy 取得個股日 K 線（含當日最新價）。
+   * 抓不到或資料不足 30 天時回傳 null，不產生替代資料，也不快取，下次可重試。
    */
-  async getStockHistory(code: string, currentQuote?: TwseDailyQuote): Promise<StockHistory> {
-    const cached = this.historyCache.get(code);
+  async getStockHistory(
+    code: string,
+    suffix: '.TW' | '.TWO' = '.TW', // 上市 .TW、上櫃 .TWO
+  ): Promise<StockHistory | null> {
+    const symbol = code + suffix;
+    const cached = this.historyCache.get(symbol);
     if (cached && Date.now() - cached.timestamp < this.CACHE_TTL_MS) {
       return cached;
     }
 
-    // 1. 嘗試由 Yahoo Finance Proxy 抓取真實歷史日 K 線 (含今日最新收盤)
     try {
-      const url = `/yahoo-api/v8/finance/chart/${code}.TW?interval=1d&range=6mo`;
+      const url = `/yahoo-api/v8/finance/chart/${symbol}?interval=1d&range=6mo`;
       const res = await firstValueFrom(this.http.get<any>(url));
       if (res?.chart?.result?.[0]?.indicators?.quote?.[0]?.close) {
         const timestamps: number[] = res.chart.result[0].timestamp || [];
@@ -383,61 +387,26 @@ export class TechnicalAnalysisService {
             latestDate,
             timestamp: Date.now()
           };
-          this.historyCache.set(code, result as any);
+          this.historyCache.set(symbol, result as any);
           return result;
         }
       }
-    } catch {
-      // 網路或 Yahoo proxy 暫時不可用時，啟用備援演算法
+    } catch (err) {
+      console.warn(`[TechnicalAnalysis] 抓不到 ${symbol} 的股價:`, err);
     }
-
-    // 2. 備援歷史走勢演算法
-    const basePrice = currentQuote?.close || 100;
-    const change = currentQuote?.change || 0;
-    const isUp = change > 0;
-    const closes: number[] = [];
-    const dates: string[] = [];
-    const fullDates: string[] = [];
-
-    let p = basePrice * (1 - (change / basePrice) * 1.5);
-    const now = new Date();
-    for (let i = 45; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i * 1.4);
-      if (d.getDay() !== 0 && d.getDay() !== 6) {
-        dates.push(`${d.getMonth() + 1}/${d.getDate()}`);
-        fullDates.push(this.formatFullDate(d));
-        const noise = (Math.sin(i * 0.4) * 0.015 + (isUp ? 0.003 : -0.002)) * basePrice;
-        p += noise;
-        closes.push(Number(Math.max(p, 1).toFixed(2)));
-      }
-    }
-    if (currentQuote && currentQuote.close > 0) {
-      closes[closes.length - 1] = currentQuote.close;
-    }
-
-    // 備援資料沒有高低價，用收盤價代替
-    const fallbackResult = {
-      closes,
-      opens: [...closes],
-      highs: [...closes],
-      lows: [...closes],
-      dates,
-      fullDates,
-      volumes: closes.map(() => currentQuote?.tradeVolume ?? 0),
-      isFallback: true,
-      timestamp: Date.now(),
-    };
-    this.historyCache.set(code, fallbackResult as any);
-    return fallbackResult;
+    return null;
   }
 
   /**
-   * 計算並產出單檔股票的完整技術分析指標
+   * 計算並產出單檔股票的完整技術分析指標；抓不到股價或資料不足時回傳 null
    */
-  async analyzeStock(quote: TwseDailyQuote): Promise<TechnicalIndicators | null> {
+  async analyzeStock(
+    quote: TwseDailyQuote,
+    suffix: '.TW' | '.TWO' = '.TW',
+  ): Promise<TechnicalIndicators | null> {
     try {
-      const history = await this.getStockHistory(quote.code, quote);
+      const history = await this.getStockHistory(quote.code, suffix);
+      if (!history) return null;
       const closes = history.closes;
       if (closes.length < 35) return null;
 
@@ -605,10 +574,10 @@ export class TechnicalAnalysisService {
     return result;
   }
 
-  /** 對單檔股票跑回測；備援假資料不回測 */
-  async backtestStock(code: string, name: string): Promise<TradeRecord[]> {
+  /** 對單檔股票跑回測；抓不到股價時回傳 null */
+  async backtestStock(code: string, name: string): Promise<TradeRecord[] | null> {
     const history = await this.getStockHistory(code);
-    if (history.isFallback) return [];
+    if (!history) return null;
     const bars = {
       dates: history.fullDates,
       opens: history.opens,

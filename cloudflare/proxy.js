@@ -12,7 +12,7 @@ export const SOURCES = {
   },
   'yahoo-api': {
     host: 'https://query1.finance.yahoo.com',
-    paths: /^\/v8\/finance\/chart\/[0-9A-Z]{4,6}\.TW(\?[A-Za-z0-9=&_.%-]*)?$/,
+    paths: /^\/v8\/finance\/chart\/[0-9A-Z]{4,6}\.TWO?(\?[A-Za-z0-9=&_.%-]*)?$/,
   },
 };
 

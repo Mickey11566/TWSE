@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 
 describe('TechnicalAnalysisService - 三條件選股', () => {
@@ -51,5 +52,47 @@ describe('TechnicalAnalysisService - 三條件選股', () => {
 
   it('資料不足時回傳 null', () => {
     expect(service.calcTripleSignal([1, 2, 3], [1, 2, 3], 0)).toBeNull();
+  });
+});
+
+describe('TechnicalAnalysisService - 抓不到股價', () => {
+  let service: TechnicalAnalysisService;
+  let http: HttpTestingController;
+  const quote = {
+    code: '2330', name: '台積電', tradeVolume: 1_000_000,
+    open: 100, high: 101, low: 99, close: 100, change: 1, previousClose: 99,
+  };
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(TechnicalAnalysisService);
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  const fail = () =>
+    http.expectOne((r) => r.url.includes('/2330.TW?')).flush('', { status: 502, statusText: 'Bad Gateway' });
+
+  it('不產生任何指標或訊號', async () => {
+    const result = service.analyzeStock(quote);
+    fail();
+    expect(await result).toBeNull();
+  });
+
+  it('回測回傳 null，和「沒有符合的日子」區分開', async () => {
+    const result = service.backtestStock('2330', '台積電');
+    fail();
+    expect(await result).toBeNull();
+  });
+
+  it('失敗不快取，下次會重新抓', async () => {
+    const first = service.getStockHistory('2330');
+    fail();
+    await first;
+    const second = service.getStockHistory('2330');
+    fail();
+    expect(await second).toBeNull();
   });
 });

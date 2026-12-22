@@ -150,6 +150,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     rsiGoldCount: 0,
     macdGoldCount: 0,
     tripleCount: 0,
+    failedCount: 0,
     isCompleted: false,
   });
   scannedStocks = signal<TechnicalIndicators[]>([]);
@@ -322,6 +323,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** 抓不到股價的股票代號，右側面板要明確顯示，不能拿別檔代替 */
+  failedDetailCodes = signal<Set<string>>(new Set());
+
   /** 正在載入右側詳細資料的股票代號 */
   loadingDetailCodes = signal<Set<string>>(new Set());
 
@@ -332,6 +336,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   private async loadStockDetail(code: string, withBacktest = false): Promise<void> {
     if (this.loadingDetailCodes().has(code)) return;
     this.loadingDetailCodes.update((set) => new Set(set).add(code));
+    this.setDetailFailed(code, false);
     try {
       const quote: TwseDailyQuote = this.allTwseStocks.find((q) => q.code === code) ?? {
         code,
@@ -348,6 +353,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       const indicators = await this.techService.analyzeStock(quote);
       if (indicators) {
         this.watchlist.update((list) => [...list.filter((x) => x.code !== code), indicators]);
+      } else {
+        this.setDetailFailed(code, true);
       }
     } finally {
       this.loadingDetailCodes.update((set) => {
@@ -356,6 +363,15 @@ export class ScreenerComponent implements OnInit, OnDestroy {
         return copy;
       });
     }
+  }
+
+  private setDetailFailed(code: string, failed: boolean): void {
+    this.failedDetailCodes.update((set) => {
+      const copy = new Set(set);
+      if (failed) copy.add(code);
+      else copy.delete(code);
+      return copy;
+    });
   }
 
   // ==========================================
@@ -399,6 +415,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     let rsiGoldCount = 0;
     let macdGoldCount = 0;
     let tripleCount = 0;
+    let failedCount = 0; // 抓不到股價或資料不足
     let recordedCount = 0; // 本次掃描找到的入選紀錄筆數
 
     this.scanProgress.set({
@@ -409,6 +426,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       rsiGoldCount: 0,
       macdGoldCount: 0,
       tripleCount: 0,
+      failedCount: 0,
       isCompleted: false,
     });
 
@@ -427,7 +445,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
           if (indicators) {
             accumulated.push(indicators);
             // 近半年內每一天只要符合三條件 → 以那天為入選日期加入紀錄並回測
-            recordedCount += await this.recordBacktest(stock.code, stock.name);
+            recordedCount += (await this.recordBacktest(stock.code, stock.name)) ?? 0;
             if (indicators.isDoubleGoldenCross) doubleGoldCount++;
             if (indicators.isRsiGoldenCross) rsiGoldCount++;
             if (indicators.isMacdGoldenCross) macdGoldCount++;
@@ -435,8 +453,12 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
             // 動態更新已掃描的股票列表
             this.scannedStocks.set([...accumulated]);
+          } else {
+            failedCount++;
           }
-        } catch {}
+        } catch {
+          failedCount++;
+        }
 
         scanned++;
         const percent = Math.min(100, Math.round((scanned / total) * 100));
@@ -450,6 +472,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
           rsiGoldCount,
           macdGoldCount,
           tripleCount,
+          failedCount,
           isCompleted: false,
         });
       }
@@ -466,7 +489,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }));
 
     this.showToast(
-      `掃描完成！共分析 ${scanned} 檔，今天 ${tripleCount} 檔符合三條件；近半年共 ${recordedCount} 筆入選紀錄已回測`,
+      `掃描完成！共分析 ${scanned - failedCount} 檔${this.failedNote(failedCount)}，今天 ${tripleCount} 檔符合三條件；近半年共 ${recordedCount} 筆入選紀錄已回測`,
     );
     if (recordedCount > 0) this.refreshWatchlist();
   }
@@ -483,15 +506,21 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // 三條件入選紀錄操作
   // ==========================================
 
-  /** 回測單檔並把結果存進入選紀錄；回傳這檔的交易筆數 */
-  private async recordBacktest(code: string, name: string): Promise<number> {
+  /** 提示訊息用：有幾檔抓不到股價 */
+  private failedNote(count: number): string {
+    return count > 0 ? `（${count} 檔抓不到股價，未列入）` : '';
+  }
+
+  /** 回測單檔並把結果存進入選紀錄；回傳交易筆數，抓不到股價時回傳 null 並保留舊紀錄 */
+  private async recordBacktest(code: string, name: string): Promise<number | null> {
     try {
       const result = await this.techService.backtestStock(code, name);
+      if (!result) return null;
       this.trades.set(this.techService.mergeTrades(code, result));
       return result.length;
     } catch (err) {
       console.warn(`[Backtest] ${code} failed:`, err);
-      return 0;
+      return null;
     }
   }
 
@@ -512,10 +541,11 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
     let next = 0;
     let done = 0;
+    let failedCount = 0;
     const worker = async () => {
       while (next < stocks.length) {
         const s = stocks[next++];
-        await this.recordBacktest(s.code, s.name);
+        if ((await this.recordBacktest(s.code, s.name)) === null) failedCount++;
         done++;
         this.fullBacktestProgress.set({ done, total: stocks.length });
       }
@@ -523,7 +553,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     await Promise.all(Array.from({ length: 5 }, () => worker()));
 
     this.fullBacktestProgress.set(null);
-    this.showToast(`全部電子股回測完成：${stocks.length} 檔，共 ${this.trades().length} 筆紀錄`);
+    this.showToast(`全部電子股回測完成：${stocks.length - failedCount} 檔${this.failedNote(failedCount)}，共 ${this.trades().length} 筆紀錄`);
     this.refreshWatchlist();
   }
 
@@ -556,6 +586,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     if (other) return other;
     // 選的那檔正在載入 → 回傳 null 讓面板顯示「載入中」，不要顯示別檔
     if (this.loadingDetailCodes().has(code)) return null;
+    // 抓不到股價 → 顯示「抓不到股價」，也不要拿別檔代替
+    if (this.failedDetailCodes().has(code)) return null;
     return activeList[0] ?? otherList[0] ?? null;
   });
 
@@ -623,6 +655,11 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const code = this.selectedStockCode();
     return this.loadingDetailCodes().has(code) && !this.selectedStock();
   });
+
+  /** 右側面板：選到的股票抓不到股價 */
+  isSelectedFailed = computed(
+    () => this.failedDetailCodes().has(this.selectedStockCode()) && !this.selectedStock(),
+  );
 
   /** 右側面板載入中時要顯示的名稱 */
   selectedStockName = computed(() => {
@@ -783,7 +820,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       if (indicators) {
         this.manualSearchResult = indicators;
       } else {
-        this.manualSearchError = `股票代號「${code}」歷史數據不足以計算 RSI / MACD`;
+        this.manualSearchError = `抓不到「${code}」的股價，或上市未滿約兩個月、資料不足以計算 RSI / MACD。請稍後再試`;
       }
     } catch {
       this.isSearchingManual = false;
@@ -796,6 +833,10 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const { code, name } = this.manualSearchResult;
     this.closeAddDialog();
     const count = await this.recordBacktest(code, name);
+    if (count === null) {
+      this.showToast(`${name} (${code}) 抓不到股價，請稍後再試`);
+      return;
+    }
     if (count === 0) {
       this.showToast(`${name} (${code}) 近半年沒有符合三條件的日子`);
       return;

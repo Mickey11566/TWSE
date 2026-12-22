@@ -7,12 +7,15 @@ import { ReportService } from '../../@service/report.service';
 import { StockInfo, StockInfoService } from '../../@service/stock-info.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
+import { SignalCompareComponent } from './signal-compare.component';
 
 /** 報表放在 public/quant，由 wocker 專案每日同步。相對路徑：WordPress 子目錄也找得到 */
 const BASE = 'quant/';
 
 const TABS = [
   { key: 'overview', label: '策略總覽', file: 'index.html' },
+  // 對照頁沒有自己的報表，借用 SURGE PRO 的執行單（四個策略的選股訊號相同）
+  { key: 'compare', label: '訊號對照', file: 'report_surge_pro.html' },
   { key: 'surge-pro', label: 'SURGE PRO', file: 'report_surge_pro.html' },
   { key: 'surge', label: 'SURGE', file: 'report_surge.html' },
   { key: 'guard', label: 'GUARD', file: 'report_guard.html' },
@@ -41,7 +44,7 @@ interface ViewState {
 @Component({
   selector: 'app-quant',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, PageHeaderComponent, ReportSectionComponent],
+  imports: [RouterLink, RouterLinkActive, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent],
   templateUrl: './quant.component.html',
 })
 export class QuantComponent {
@@ -70,7 +73,7 @@ export class QuantComponent {
   /** 報表自己的免責與方法論說明；總覽頁的是舊凍結數字說明，不用 */
   readonly footer = computed(() => {
     const { key, report } = this.state();
-    return key === 'overview' ? '' : (report?.footer.map((r) => r.text).join('').trim() ?? '');
+    return key === 'overview' || key === 'compare' ? '' : (report?.footer.map((r) => r.text).join('').trim() ?? '');
   });
 
   private load(key: string): Observable<ViewState> {
@@ -89,7 +92,7 @@ export class QuantComponent {
   /** 總覽卡片：說明取自 index.html，數字取自各策略當日報表（index.html 的是舊的凍結數字） */
   private loadCards(report: Report): Observable<StrategyCard[]> {
     const cards = report.cards.flatMap((card) => {
-      const tab = TABS.find((t) => t.file === card.href);
+      const tab = TABS.find((t) => t.file === card.href && t.key !== 'compare');
       return tab ? [{ key: tab.key, file: tab.file, tag: card.tag, desc: card.desc }] : [];
     });
     if (!cards.length) return of([]);
