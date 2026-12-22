@@ -1,11 +1,108 @@
-import { Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
+import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { Report, ReportStat } from '../../@service/report-parser';
+import { ReportService } from '../../@service/report.service';
+import { PageHeaderComponent } from '../../shared/page-header.component';
+import { ReportSectionComponent } from '../../shared/report-section.component';
 
-/** AI 量化策略畫面：用 iframe 顯示 public/quant 的每日報表 */
+/** 報表放在 public/quant，由 wocker 專案每日同步。相對路徑：WordPress 子目錄也找得到 */
+const BASE = 'quant/';
+
+const TABS = [
+  { key: 'overview', label: '策略總覽', file: 'index.html' },
+  { key: 'surge-pro', label: 'SURGE PRO', file: 'report_surge_pro.html' },
+  { key: 'surge', label: 'SURGE', file: 'report_surge.html' },
+  { key: 'guard', label: 'GUARD', file: 'report_guard.html' },
+  { key: 'v85', label: 'v8.5 基準', file: 'report_v85.html' },
+  { key: 'paper-surge-pro', label: '模擬 SURGE PRO', file: 'paper_trading.html' },
+  { key: 'paper-guard', label: '模擬 GUARD', file: 'paper_trading_guard.html' },
+];
+
+/** 總覽卡片要顯示的指標 */
+const CARD_STATS = ['年化報酬率', '最大回撤', 'Sharpe Ratio'];
+
+interface StrategyCard {
+  key: string;
+  tag: string;
+  desc: string;
+  stats: ReportStat[];
+}
+
+interface ViewState {
+  status: 'loading' | 'ok' | 'error';
+  key: string;
+  report?: Report;
+  cards: StrategyCard[];
+}
+
 @Component({
   selector: 'app-quant',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, RouterLinkActive, PageHeaderComponent, ReportSectionComponent],
   templateUrl: './quant.component.html',
 })
-export class QuantComponent {}
+export class QuantComponent {
+  private readonly reports = inject(ReportService);
+
+  readonly tabs = TABS;
+  readonly base = BASE;
+
+  readonly state = toSignal(
+    inject(ActivatedRoute).paramMap.pipe(
+      map((params) => params.get('report') ?? 'overview'),
+      switchMap((key) => this.load(key)),
+    ),
+    { initialValue: { status: 'loading', key: 'overview', cards: [] } as ViewState },
+  );
+
+  /** 標題裡的日期，例如「報表日期: 2026-12-21」 */
+  readonly date = computed(() => {
+    const intro = this.state().report?.intro.map((r) => r.text).join('') ?? '';
+    return /\d{4}-\d{2}-\d{2}/.exec(intro)?.[0] ?? '';
+  });
+
+  /** 報表自己的免責與方法論說明；總覽頁的是舊凍結數字說明，不用 */
+  readonly footer = computed(() => {
+    const { key, report } = this.state();
+    return key === 'overview' ? '' : (report?.footer.map((r) => r.text).join('').trim() ?? '');
+  });
+
+  private load(key: string): Observable<ViewState> {
+    const tab = TABS.find((t) => t.key === key) ?? TABS[0];
+    return this.reports.load(BASE + tab.file).pipe(
+      switchMap((report) =>
+        this.loadCards(report).pipe(
+          map((cards): ViewState => ({ status: 'ok', key: tab.key, report, cards })),
+        ),
+      ),
+      startWith<ViewState>({ status: 'loading', key: tab.key, cards: [] }),
+      catchError(() => of<ViewState>({ status: 'error', key: tab.key, cards: [] })),
+    );
+  }
+
+  /** 總覽卡片：說明取自 index.html，數字取自各策略當日報表（index.html 的是舊的凍結數字） */
+  private loadCards(report: Report): Observable<StrategyCard[]> {
+    const cards = report.cards.flatMap((card) => {
+      const tab = TABS.find((t) => t.file === card.href);
+      return tab ? [{ key: tab.key, file: tab.file, tag: card.tag, desc: card.desc }] : [];
+    });
+    if (!cards.length) return of([]);
+    return forkJoin(
+      cards.map(({ file, ...card }) =>
+        file.startsWith('report_')
+          ? this.reports.load(BASE + file).pipe(
+              map((r) => ({ ...card, stats: pickStats(r) })),
+              catchError(() => of({ ...card, stats: [] })),
+            )
+          : of({ ...card, stats: [] }),
+      ),
+    );
+  }
+}
+
+function pickStats(report: Report): ReportStat[] {
+  const all = report.sections.flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'stats' ? b.items : [])));
+  return CARD_STATS.flatMap((label) => all.find((s) => s.label === label) ?? []);
+}

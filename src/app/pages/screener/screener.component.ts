@@ -1,7 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import {
   ScanProgress,
@@ -21,6 +20,7 @@ import {
   QuarterlyEps,
   StockMetricsService,
 } from '../../@service/stock-metrics.service';
+import { PageHeaderComponent } from '../../shared/page-header.component';
 
 type ActiveTab = 'WATCHLIST' | 'SCANNER';
 type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'ALL';
@@ -59,7 +59,7 @@ interface SelectedStockMetrics {
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, PageHeaderComponent],
   templateUrl: './screener.component.html',
   styleUrl: './screener.component.scss',
 })

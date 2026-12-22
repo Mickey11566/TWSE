@@ -3,11 +3,18 @@ import { ScreenerComponent } from './pages/screener/screener.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', title: '台股雷達', component: ScreenerComponent },
+  { path: 'quant', pathMatch: 'full', redirectTo: 'quant/overview' },
   {
-    path: 'quant',
+    path: 'quant/:report',
     title: 'AI 量化策略',
     loadComponent: () =>
       import('./pages/quant/quant.component').then((m) => m.QuantComponent),
+  },
+  {
+    path: 'block-warrant',
+    title: '鉅額權證',
+    loadComponent: () =>
+      import('./pages/block-warrant/block-warrant.component').then((m) => m.BlockWarrantComponent),
   },
   { path: '**', redirectTo: '' },
 ];

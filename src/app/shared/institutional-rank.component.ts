@@ -1,0 +1,241 @@
+import { DecimalPipe } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
+
+const BASE = 'https://mickey11566.github.io/tw-institutional-stocker/data';
+const TOP_N = 30;
+
+type Category = 'foreign' | 'trust' | 'dealer' | 'main_force' | 'three_inst_net';
+type Direction = 'up' | 'down';
+
+interface RankRow {
+  code: string;
+  name: string;
+  market: string;
+  net_lots: number;
+  date?: string;
+  ratio?: number;
+  pct_cap?: number;
+  n_brokers?: number;
+  foreign_lots?: number;
+  trust_lots?: number;
+  dealer_lots?: number;
+}
+
+interface MainForceFile {
+  date: string;
+  windows: Record<string, RankRow[]>;
+  window_meta?: Record<string, { missing?: string[] }>;
+}
+
+interface RankResult {
+  rows: RankRow[];
+  date: string;
+  missing: string[];
+  state: 'loading' | 'ok' | 'error';
+}
+
+interface Column {
+  label: string;
+  key: keyof RankRow;
+  type: 'lots' | 'percent' | 'count';
+}
+
+const NET: Column = { label: '買賣超(張)', key: 'net_lots', type: 'lots' };
+const CAP: Column = { label: '佔股本%', key: 'pct_cap', type: 'percent' };
+const COLUMNS: Record<Category, Column[]> = {
+  foreign: [NET, { label: '外資持股%', key: 'ratio', type: 'percent' }],
+  trust: [NET, CAP],
+  dealer: [NET, CAP],
+  main_force: [NET, { label: '分點數', key: 'n_brokers', type: 'count' }],
+  three_inst_net: [
+    { ...NET, label: '合計(張)' },
+    { label: '外資', key: 'foreign_lots', type: 'lots' },
+    { label: '投信', key: 'trust_lots', type: 'lots' },
+    { label: '自營', key: 'dealer_lots', type: 'lots' },
+    CAP,
+  ],
+};
+
+/** 法人籌碼排行：資料來自自己 fork 的 tw-institutional-stocker 每日 JSON */
+@Component({
+  selector: 'app-institutional-rank',
+  standalone: true,
+  imports: [DecimalPipe, FormsModule],
+  template: `
+    @let r = result();
+    <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-[#523d3d]">
+      <select [ngModel]="category()" (ngModelChange)="category.set($event)" aria-label="類別" [class]="selectClass">
+        <option value="foreign">外資</option>
+        <option value="trust">投信</option>
+        <option value="dealer">自營商</option>
+        <option value="main_force">主力（券商分點）</option>
+        <option value="three_inst_net">三大法人合計</option>
+      </select>
+      <select [ngModel]="days()" (ngModelChange)="days.set($event)" aria-label="時間段" [class]="selectClass">
+        @for (d of ['3', '5', '10', '20']; track d) { <option [value]="d">{{ d }} 日</option> }
+      </select>
+      <select [ngModel]="direction()" (ngModelChange)="direction.set($event)" aria-label="方向" [class]="selectClass">
+        <option value="up">買超</option>
+        <option value="down">賣超</option>
+      </select>
+      <label class="flex items-center gap-1.5">
+        <input type="checkbox" class="accent-[#4a1c1c]" [ngModel]="excludeEtf()" (ngModelChange)="excludeEtf.set($event)" />
+        排除 ETF
+      </label>
+      @if (r.date) { <span class="ml-auto text-[#8c7a77]">資料截至 {{ r.date }}</span> }
+    </div>
+
+    @if (warning(); as w) {
+      <p class="mb-3 rounded-md border border-[#f3cec7] bg-[#fbeae7] px-3 py-2 text-xs font-semibold text-[#8f2d1e]">{{ w }}</p>
+    }
+
+    <div class="max-h-[480px] overflow-auto">
+      <table class="w-full text-sm">
+        <thead class="sticky top-0 bg-[#faf6f5] text-xs text-[#705e5e]">
+          <tr>
+            <th class="px-3 py-2 text-left">#</th>
+            <th class="px-3 py-2 text-left">股票</th>
+            <th class="px-3 py-2 text-left">市場</th>
+            @for (c of columns(); track c.label) { <th class="whitespace-nowrap px-3 py-2 text-right">{{ c.label }}</th> }
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-[#f0e7e5]">
+          @for (row of rows(); track row.code; let i = $index) {
+            <tr class="hover:bg-[#fdf9f7]">
+              <td class="px-3 py-2 text-[#8c7a77]">{{ i + 1 }}</td>
+              <td class="whitespace-nowrap px-3 py-2"><b class="mr-1.5 font-mono">{{ row.code }}</b>{{ row.name }}</td>
+              <td class="px-3 py-2 text-xs text-[#705e5e]">{{ row.market }}</td>
+              @for (c of columns(); track c.label) {
+                @let v = value(row, c);
+                <td class="px-3 py-2 text-right font-mono" [class.price-up]="c.type === 'lots' && v > 0" [class.price-down]="c.type === 'lots' && v < 0">
+                  @switch (c.type) {
+                    @case ('lots') { {{ v > 0 ? '+' : '' }}{{ v | number }} }
+                    @case ('percent') { {{ v | number: '1.2-2' }}% }
+                    @default { {{ v }} }
+                  }
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr>
+              <td [attr.colspan]="3 + columns().length" class="px-3 py-8 text-center text-xs text-[#8c7a77]">
+                {{ r.state === 'loading' ? '載入中…' : r.state === 'error' ? '法人排行載入失敗，請稍後重試' : '此條件下無資料' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+export class InstitutionalRankComponent {
+  private readonly http = inject(HttpClient);
+
+  readonly selectClass =
+    'rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-2.5 py-1.5 font-semibold outline-none focus:border-[#4a1c1c]';
+  readonly category = signal<Category>('foreign');
+  readonly days = signal('5');
+  readonly direction = signal<Direction>('up');
+  readonly excludeEtf = signal(true);
+
+  private readonly query = computed(() => ({
+    category: this.category(),
+    days: this.days(),
+    direction: this.direction(),
+  }));
+
+  // switchMap：快速切換條件時，自動丟掉舊的回應
+  readonly result = toSignal(
+    toObservable(this.query).pipe(
+      switchMap((q) =>
+        this.load(q.category, q.days, q.direction).pipe(
+          catchError(() => of<RankResult>({ rows: [], date: '', missing: [], state: 'error' })),
+          startWith<RankResult>({ rows: [], date: '', missing: [], state: 'loading' }),
+        ),
+      ),
+    ),
+    { initialValue: { rows: [], date: '', missing: [], state: 'loading' } as RankResult },
+  );
+
+  readonly columns = computed(() => COLUMNS[this.category()]);
+  readonly rows = computed(() =>
+    this.result()
+      .rows.filter((r) => !this.excludeEtf() || isStock(r.code))
+      .slice(0, TOP_N),
+  );
+
+  readonly warning = computed(() => {
+    const { date, missing } = this.result();
+    const days = date ? weekdaysSince(date) : 0;
+    if (days >= 2) return `資料已停更：最新資料日 ${date}，之後約 ${days} 個交易日沒有更新，請勿依此判斷。`;
+    if (missing.length) return `此區間缺 ${missing.length} 個交易日的分點資料（${missing.join('、')}），累計值偏小。`;
+    return '';
+  });
+
+  value(row: RankRow, column: Column): number {
+    return Number(row[column.key]) || 0;
+  }
+
+  private load(category: Category, days: string, direction: Direction): Observable<RankResult> {
+    if (category === 'main_force') {
+      return this.http.get<MainForceFile>(`${BASE}/main_force_rankings.json`).pipe(
+        map((file) => {
+          const all = mergeSplitRows(file.windows[days] ?? []);
+          const rows =
+            direction === 'up'
+              ? all.filter((r) => r.net_lots > 0)
+              : all.reverse().filter((r) => r.net_lots < 0);
+          return { rows, date: file.date, missing: file.window_meta?.[days]?.missing ?? [], state: 'ok' };
+        }),
+      );
+    }
+    const name =
+      category === 'three_inst_net'
+        ? `top_three_inst_net_${days}_${direction}`
+        : `top_${category}_change_${days}_${direction}`;
+    return this.http
+      .get<RankRow[]>(`${BASE}/${name}.json`)
+      .pipe(map((rows) => ({ rows, date: rows[0]?.date ?? '', missing: [], state: 'ok' })));
+  }
+}
+
+/** 資料日之後到昨天（台北時間）有幾個平日；不含國定假日判斷，所以是約略值 */
+function weekdaysSince(date: string): number {
+  const today = Date.parse(new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' }));
+  let count = 0;
+  for (let t = Date.parse(date) + 864e5; t < today; t += 864e5) {
+    const day = new Date(t).getUTCDay();
+    if (day !== 0 && day !== 6) count++;
+  }
+  return count;
+}
+
+/** 一般股票是 4 碼且不以 00 開頭；0050、0056 這類是 ETF */
+export function isStock(code: string): boolean {
+  return /^(?!00)\d{4}$/.test(code);
+}
+
+/**
+ * 主力資料的來源有時把同一檔拆成兩筆（日期不重疊），代碼也可能少掉前面的 0。
+ * 這裡補齊代碼、把張數加總後由大到小排序。分點可能重複，無法加總，取較大值。
+ */
+export function mergeSplitRows(rows: RankRow[]): RankRow[] {
+  const merged = new Map<string, RankRow>();
+  for (const row of rows) {
+    const code = row.code.padStart(4, '0');
+    const same = merged.get(code);
+    merged.set(code, {
+      ...row,
+      code,
+      name: same?.name || row.name,
+      market: same?.market || row.market,
+      net_lots: row.net_lots + (same?.net_lots ?? 0),
+      n_brokers: Math.max(row.n_brokers ?? 0, same?.n_brokers ?? 0),
+    });
+  }
+  return Array.from(merged.values()).sort((a, b) => b.net_lots - a.net_lots);
+}

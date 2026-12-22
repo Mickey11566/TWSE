@@ -1,0 +1,105 @@
+<ng-template #inline let-runs>
+  @for (run of runs; track $index) {
+    @if (run.br) { <br /> }
+    @if (run.href) {
+      <a [href]="run.href" target="_blank" rel="noopener" class="hover:underline" [class.font-bold]="run.bold" [class]="toneClass(run.tone)">{{ run.text }}</a>
+    } @else {
+      <span [class.font-semibold]="run.bold" [class]="toneClass(run.tone)">{{ run.text }}</span>
+    }
+  }
+</ng-template>
+
+<article class="rounded-xl border border-[#e8dedd] bg-white p-4 sm:p-5 shadow-xs">
+  @if (section().title) {
+    <h2 class="mb-3 text-base font-bold text-[#4a1c1c]">{{ section().title }}</h2>
+  }
+  <div class="space-y-3">
+    @for (block of section().blocks; track $index) {
+      @switch (block.kind) {
+        @case ("text") {
+          <p class="text-xs leading-relaxed text-[#705e5e]">
+            <ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: block.runs }" />
+          </p>
+        }
+        @case ("heading") {
+          <h3 class="pt-2 text-sm font-bold text-[#523d3d]">{{ block.text }}</h3>
+        }
+        @case ("stats") {
+          <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            @for (stat of block.items; track stat.label) {
+              <div class="rounded-lg border border-[#ede4e3] bg-[#fdfbfa] px-3.5 py-3">
+                <dt class="text-xs font-semibold text-[#705e5e]">{{ stat.label }}</dt>
+                <dd class="mt-1 font-mono text-xl font-extrabold text-[#241c1c]">
+                  <span [class]="toneClass(stat.tone)">{{ stat.value }}</span>
+                </dd>
+              </div>
+            }
+          </dl>
+        }
+        @case ("table") {
+          @let table = block.table;
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-[#705e5e]">
+                <tr>
+                  @for (label of table.head; track $index) {
+                    <th class="whitespace-nowrap px-3 py-2 font-semibold" [class.text-right]="table.numeric[$index]" [class.text-left]="!table.numeric[$index]">{{ label }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#f0e7e5]">
+                @for (row of table.rows; track $index) {
+                  <tr class="hover:bg-[#fdf9f7]" [class.text-[#8c7a77]]="row.muted">
+                    @for (cell of row.cells; track $index) {
+                      <td class="px-3 py-2" [class.text-right]="table.numeric[$index]" [class.font-mono]="table.numeric[$index]" [style.min-width.px]="cell.bar !== undefined ? 160 : null">
+                        @if (cell.bar !== undefined) {
+                          <div class="h-3 rounded-r" [style.width.%]="cell.bar" [class.bg-[#c23f2d]]="cell.tone === 'up'" [class.bg-[#16805f]]="cell.tone !== 'up'"></div>
+                        } @else {
+                          <span [class]="toneClass(cell.tone)">
+                            <ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: cell.runs }" />
+                          </span>
+                        }
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @case ("heatmap") {
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[720px] border-separate border-spacing-0.5 text-center font-mono text-xs">
+              <thead class="text-[#705e5e]">
+                <tr>
+                  <th class="px-2 py-1.5">年</th>
+                  @for (m of months; track m) { <th class="px-2 py-1.5">{{ m }} 月</th> }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of block.rows; track row.year) {
+                  <tr>
+                    <th class="px-2 py-1.5 text-[#523d3d]">{{ row.year }}</th>
+                    @for (value of row.months; track $index) {
+                      <td class="rounded px-2 py-1.5 text-[#241c1c]" [style.background]="heatColor(value)">
+                        {{ value === null ? "" : (value > 0 ? "+" : "") + value.toFixed(1) + "%" }}
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @case ("image") {
+          <img [src]="assetBase() + block.src" [alt]="block.alt" class="w-full rounded-lg border border-[#ede4e3]" loading="lazy" />
+        }
+        @case ("chart") { <app-line-chart [chart]="block.chart" /> }
+        @case ("ranking") { <app-institutional-rank /> }
+      }
+    }
+    @if (!hasData()) {
+      <p class="text-xs text-[#8c7a77]">本次報表沒有這段資料。</p>
+    }
+  </div>
+</article>

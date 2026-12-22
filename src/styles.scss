@@ -6,3 +6,16 @@ body {
   min-height: 100%;
   background: #f7edeb;
 }
+
+/* 漲跌顏色（紅漲綠跌），所有畫面共用 */
+.price-up {
+  color: #c23f2d;
+}
+
+.price-down {
+  color: #16805f;
+}
+
+.price-flat {
+  color: #8a6a6a;
+}

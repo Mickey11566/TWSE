@@ -1,20 +1,60 @@
-<div class="flex h-screen flex-col bg-[#fcf9f9] text-[#241c1c]">
-  <header class="border-b border-[#e8dedd] bg-white px-6 py-4 shadow-xs">
-    <div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
-      <h1 class="text-xl font-bold tracking-tight text-[#4a1c1c]">AI 量化策略</h1>
-      <a
-        routerLink="/"
-        class="rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-3 py-1.5 text-xs font-bold text-[#4a1c1c] hover:border-[#4a1c1c] transition-colors"
-      >
-        ← 回台股雷達
-      </a>
-    </div>
-  </header>
+<div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
+  <app-page-header title="AI 量化策略" badge="v8.5 動量 × 四策略" subtitle="每日收盤後自動回測，比較 SURGE PRO、SURGE、GUARD 與 v8.5 基準">
+    @if (date()) {
+      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-[#4a3939]">報表日期 {{ date() }}</span>
+    }
+  </app-page-header>
 
-  <!-- 相對路徑：WordPress 部署在子目錄時也找得到 -->
-  <iframe
-    src="quant/index.html"
-    class="min-h-0 w-full flex-1 border-0"
-    title="AI 量化策略報表"
-  ></iframe>
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <nav class="flex gap-1.5 overflow-x-auto rounded-xl border border-[#e8dedd] bg-white p-3 shadow-xs" aria-label="策略報表">
+      @for (tab of tabs; track tab.key) {
+        <a
+          [routerLink]="['/quant', tab.key]"
+          routerLinkActive="bg-[#4a1c1c] text-white"
+          #active="routerLinkActive"
+          [class.bg-[#f5efee]]="!active.isActive"
+          [class.text-[#5e4b4b]]="!active.isActive"
+          class="whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
+        >{{ tab.label }}</a>
+      }
+    </nav>
+
+    @let s = state();
+    @switch (s.status) {
+      @case ("loading") {
+        <p class="py-16 text-center text-sm text-[#8c7a77]">報表載入中…</p>
+      }
+      @case ("error") {
+        <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">報表載入失敗，請重新整理再試一次。</p>
+      }
+      @default {
+        @if (s.cards.length) {
+          <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            @for (card of s.cards; track card.key) {
+              <a [routerLink]="['/quant', card.key]" class="flex flex-col rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs transition-colors hover:border-[#4a1c1c]">
+                <h2 class="text-sm font-bold text-[#8f2d1e]">{{ card.tag }}</h2>
+                <p class="mt-2 text-xs leading-relaxed text-[#705e5e]">{{ card.desc }}</p>
+                @if (card.stats.length) {
+                  <dl class="mt-auto grid grid-cols-3 gap-2 pt-4">
+                    @for (stat of card.stats; track stat.label) {
+                      <div>
+                        <dt class="text-[11px] text-[#8c7a77]">{{ stat.label }}</dt>
+                        <dd class="font-mono text-lg font-bold" [class.price-up]="stat.tone === 'up'" [class.price-down]="stat.tone === 'down'">{{ stat.value }}</dd>
+                      </div>
+                    }
+                  </dl>
+                }
+              </a>
+            }
+          </section>
+        }
+        @for (section of s.report?.sections; track $index) {
+          <app-report-section [section]="section" [assetBase]="base" />
+        }
+        <p class="text-xs leading-relaxed text-[#8c7a77]">
+          {{ footer() || "回測績效不代表未來報酬，內容僅供研究，不構成投資建議。" }}
+        </p>
+      }
+    }
+  </main>
 </div>
