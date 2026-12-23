@@ -6,6 +6,7 @@ import {
   positionPercent,
   reportMonthlyReturns,
   simulatePortfolio,
+  strategyStats,
 } from './portfolio';
 import type { TradeRecord } from '../models/backtest.model';
 import type { Report } from '../models/report.model';
@@ -31,7 +32,6 @@ const trade = (
   exitDate,
   exitPrice: null,
   lastPrice: 100,
-  grossReturnPercent: returnPercent,
   returnPercent,
 });
 const DAYS = ['2026/01/29', '2026/01/30', '2026/02/02'];
@@ -84,6 +84,12 @@ describe('portfolio', () => {
     expect(s.totalPercent).toBeCloseTo(-12);
     expect(s.annualPercent).toBeCloseTo(-12);
     expect(s.maxDrawdownPercent).toBeCloseTo(-20);
+  });
+
+  it('策略成績：回撤用多次模擬的中間值，舊資料沒有這欄就從月報酬算', () => {
+    const result = { monthly: [10, -20, ...new Array(10).fill(0)], annualRange: [0, 0] as [number, number], trades: 1, averagePercent: 1 };
+    expect(strategyStats({ ...result, maxDrawdownPercent: -7.5 }).maxDrawdownPercent).toBe(-7.5);
+    expect(strategyStats(result).maxDrawdownPercent).toBeCloseTo(-20);
   });
 
   it('從報表取出指定月份，缺月份就回傳 null', () => {

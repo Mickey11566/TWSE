@@ -46,7 +46,6 @@ export interface TradeRecord {
   exitDate: string | null;
   exitPrice: number | null;
   lastPrice: number; // 最新收盤價（持有中用來算報酬）
-  grossReturnPercent: number; // 未扣成本報酬 %
   returnPercent: number; // 扣成本後報酬 %
 }
 
@@ -59,8 +58,5 @@ export interface BacktestSummary {
   winRate: number | null; // 已出場中賺錢的比例 %
   averageWinPercent: number | null; // 賺錢的交易平均賺幾 %（扣成本）
   averageLossPercent: number | null; // 賠錢的交易平均賠幾 %（扣成本，負數）
-  closedReturnPercent: number; // 已出場報酬加總 %（扣成本）
-  openReturnPercent: number; // 持有中未實現報酬加總 %（扣成本）
   averageReturnPercent: number | null; // 全部交易的平均報酬 %（扣成本）
-  costPercent: number; // 交易成本總共吃掉多少 %
 }

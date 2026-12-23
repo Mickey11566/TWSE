@@ -96,7 +96,6 @@ export function runBacktest(
         exitReason: null,
         exitDate: null,
         exitPrice: null,
-        grossReturnPercent: 0,
         returnPercent: 0,
       });
       break;
@@ -151,7 +150,6 @@ export function runBacktest(
       exitReason,
       exitDate: isClosed ? bars.dates[exitIndex] : null,
       exitPrice: isClosed ? round2(exitPrice! / adjust(exitIndex)) : null,
-      grossReturnPercent: round2(((sign * (finalPrice - entry)) / entry) * 100),
       returnPercent,
     });
 
@@ -178,29 +176,24 @@ export function isClosed(trade: TradeRecord): boolean {
   return trade.status === 'PROFIT' || trade.status === 'LOSS';
 }
 
-/** 獲利總結（報酬用「每筆投入相同金額」的方式加總，不含待進場） */
+/** 獲利總結（每筆投入相同金額，不含待進場） */
 export function summarizeTrades(all: TradeRecord[]): BacktestSummary {
   const trades = all.filter((t) => t.status !== 'PENDING');
   const closed = trades.filter(isClosed);
-  const open = trades.filter((t) => !isClosed(t));
   const profits = closed.filter((t) => t.status === 'PROFIT');
   const losses = closed.filter((t) => t.status === 'LOSS');
-  const sum = (list: TradeRecord[], pick: (t: TradeRecord) => number = (t) => t.returnPercent) =>
-    round2(list.reduce((acc, t) => acc + pick(t), 0));
-  const average = (list: TradeRecord[]) => (list.length > 0 ? round2(sum(list) / list.length) : null);
+  const average = (list: TradeRecord[]) =>
+    list.length > 0 ? round2(list.reduce((sum, t) => sum + t.returnPercent, 0) / list.length) : null;
 
   return {
     totalTrades: trades.length,
     pendingCount: all.length - trades.length,
     profitCount: profits.length,
     lossCount: losses.length,
-    openCount: open.length,
+    openCount: trades.length - closed.length,
     winRate: closed.length > 0 ? round2((profits.length / closed.length) * 100) : null,
     averageWinPercent: average(profits),
     averageLossPercent: average(losses),
-    closedReturnPercent: sum(closed),
-    openReturnPercent: sum(open),
     averageReturnPercent: average(trades),
-    costPercent: round2(sum(trades, (t) => t.grossReturnPercent) - sum(trades)),
   };
 }

@@ -6,7 +6,7 @@ import { TechnicalAnalysisService } from '../../@service/technical-analysis.serv
 import { HISTORY_PERIOD, isCommonStock, YEAR_FILTER } from '../../@service/triple-signal';
 import { TwseService } from '../../@service/twse.service';
 import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/backtest';
-import { byPriority, positionPercent } from '../../@service/portfolio';
+import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StrategyCompareComponent } from './strategy-compare.component';
@@ -98,6 +98,14 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   dailyDataDate = signal<string | null>(null);
   /** 三條件和其他指標策略、0050、SURGE PRO 的成績對照 */
   strategyCompare = signal<StrategyCompareData | null>(null);
+  readonly portfolioSlots = PORTFOLIO_SLOTS;
+  /** 照規則買、最多 12 檔的組合成績，和「策略對照」同一份資料 */
+  portfolioStats = computed(() => {
+    const data = this.strategyCompare();
+    const mine = data?.strategies.find((s) => s.key === 'triple');
+    if (!data || !mine) return null;
+    return { ...strategyStats(mine.results[this.tradeSide()]), marketAnnualPercent: monthlyStats(data.market).annualPercent };
+  });
   /** 目前的紀錄是手動用即時股價重算的話，記下重算時間；每日更新後會變回 null */
   tradesRecalculatedAt = signal<string | null>(null);
   /** 每組先顯示幾筆；一次畫上千列會讓網頁變慢 */

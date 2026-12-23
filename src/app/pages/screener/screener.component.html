@@ -81,15 +81,19 @@
           </p>
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
-          <p class="text-xs font-semibold text-[#705e5e]">已實現報酬加總</p>
-          <p class="mt-2 text-3xl font-extrabold font-mono" [class]="getDirectionClass(sum.closedReturnPercent)">
-            {{ sum.closedReturnPercent > 0 ? "+" : "" }}{{ sum.closedReturnPercent | number: "1.0-1" }}%
-          </p>
-          <p class="mt-2 text-xs text-[#705e5e]">
-            持有中未實現
-            <b [class]="getDirectionClass(sum.openReturnPercent)">{{ sum.openReturnPercent > 0 ? "+" : "" }}{{ sum.openReturnPercent }}%</b>
-            · 成本吃掉 {{ sum.costPercent | number: "1.0-1" }}%
-          </p>
+          <p class="text-xs font-semibold text-[#705e5e]">平均年化報酬（回測）</p>
+          @if (portfolioStats(); as p) {
+            <p class="mt-2 text-3xl font-extrabold font-mono" [class]="getDirectionClass(p.annualPercent)">
+              {{ p.annualPercent > 0 ? "+" : "" }}{{ p.annualPercent | number: "1.1-1" }}%
+            </p>
+            <p class="mt-2 text-xs text-[#705e5e]">
+              最多買 {{ portfolioSlots }} 檔 · 最大回撤 <b class="text-[#241c1c]">{{ p.maxDrawdownPercent | number: "1.1-1" }}%</b> · 同期 0050
+              <b [class]="getDirectionClass(p.marketAnnualPercent)">{{ p.marketAnnualPercent > 0 ? "+" : "" }}{{ p.marketAnnualPercent | number: "1.1-1" }}%</b>
+            </p>
+          } @else {
+            <p class="mt-2 text-3xl font-extrabold font-mono text-[#241c1c]">—</p>
+            <p class="mt-2 text-xs text-[#705e5e]">每日更新後才會顯示</p>
+          }
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-[#705e5e]">平均每筆報酬</p>

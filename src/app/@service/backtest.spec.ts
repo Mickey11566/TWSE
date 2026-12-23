@@ -112,6 +112,6 @@ describe('backtest 成本與總結', () => {
     const s = summarizeTrades([...win, ...loss, ...open, ...pending]);
     expect([s.totalTrades, s.pendingCount, s.profitCount, s.lossCount, s.openCount]).toEqual([3, 1, 1, 1, 1]);
     expect([s.winRate, s.averageWinPercent, s.averageLossPercent]).toEqual([50, 60, -20]);
-    expect([s.closedReturnPercent, s.openReturnPercent, s.averageReturnPercent, s.costPercent]).toEqual([40, 10, 16.67, 0]);
+    expect(s.averageReturnPercent).toBe(16.67);
   });
 });

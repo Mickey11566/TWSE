@@ -2,7 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, input } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
-import { monthlyStats, reportMonthlyReturns } from '../../@service/portfolio';
+import { monthlyStats, reportMonthlyReturns, strategyStats } from '../../@service/portfolio';
 import { ReportService } from '../../@service/report.service';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import type { TradeSide } from '../../models/backtest.model';
@@ -50,15 +50,13 @@ export class StrategyCompareComponent {
     this.data()
       .strategies.map(({ key, results }) => {
         const result = results[this.side()];
-        const stats = monthlyStats(result.monthly);
         return {
           name: STRATEGIES[key].name,
           hint: STRATEGIES[key][this.side()],
           averagePercent: result.averagePercent,
           annualRange: result.annualRange,
           isMine: key === 'triple',
-          ...stats,
-          maxDrawdownPercent: result.maxDrawdownPercent ?? stats.maxDrawdownPercent,
+          ...strategyStats(result),
         };
       })
       .sort((a, b) => b.averagePercent - a.averagePercent),

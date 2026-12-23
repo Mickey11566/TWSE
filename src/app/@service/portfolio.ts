@@ -3,7 +3,7 @@
  * scripts/build-trades.mjs 會用 Node 直接執行，所以不要 import Angular
  */
 import type { TradeRecord, TradeSide } from '../models/backtest.model';
-import type { MonthlyStats } from '../models/portfolio.model';
+import type { MonthlyStats, StrategyResult } from '../models/portfolio.model';
 import type { Report } from '../models/report.model';
 
 /** 最多同時持有幾檔；檔數少報酬高、回撤也大，10～15 檔成績差不多 */
@@ -109,6 +109,12 @@ export function monthlyStats(returns: number[]): MonthlyStats {
     annualPercent: n ? (value ** (12 / n) - 1) * 100 : 0,
     maxDrawdownPercent: drawdown * 100,
   };
+}
+
+/** 多次模擬的中間成績；回撤另外取中間值，舊的資料檔沒有這欄就從月報酬算 */
+export function strategyStats(result: StrategyResult): MonthlyStats {
+  const stats = monthlyStats(result.monthly);
+  return { ...stats, maxDrawdownPercent: result.maxDrawdownPercent ?? stats.maxDrawdownPercent };
 }
 
 /** 從 SURGE PRO 報表的月報酬表取出指定月份；有任何一個月缺資料就回傳 null */
