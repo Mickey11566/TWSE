@@ -55,9 +55,9 @@ describe('PlanComponent', () => {
   it('跌破出場價還在等收紅的：寫先不賣和等了幾天，不算要賣', () => {
     const waiting: PlanHolding = { ...holding('等收紅的', null), waitedDays: 1 };
     const text = render({ ...plan, holdings: [waiting], candidates: [] });
-    expect(text).toContain('先不賣等收紅的1000收盤88，跌破出場價90，等收紅再賣（已等1天，最多3天）');
+    expect(text).toContain('先不賣等收紅的1000收盤88，跌破出場價90，等收紅再賣（已等1天，最多5天）');
     expect(text).toContain('收紅＝收盤價高於開盤價');
-    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%現在在這裡，已等1天，最多3天');
+    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%現在在這裡，已等1天，最多5天');
     expect(text).not.toContain('開盤賣出');
     expect(text).not.toContain('不用動作。');
   });
@@ -86,7 +86,7 @@ describe('PlanComponent', () => {
       code, name, lastPrice: 70, changePercent: -28.5, action, buyPercent: action === 'BUY' ? 5 : 0, restrictedUntil: null,
     });
     const held = (name: string, heldDays: number): ReboundHolding => ({
-      code: '5000', name, entryDate: '2026/01/02', entryPrice: 60, lastPrice: 66, returnPercent: 9.1, weightPercent: 9, heldDays, isLeaving: heldDays >= 3,
+      code: '5000', name, entryDate: '2026/01/02', entryPrice: 60, lastPrice: 66, returnPercent: 9.1, weightPercent: 9, heldDays, isLeaving: heldDays >= 5,
     });
     const quiet: PlanRebound = { isActive: false, marketChangePercent: -3.8, candidates: [], holdings: [], stats: { trades: 26, winRate: 80.8, averagePercent: 7.8 } };
     const withRebound = (rebound: Partial<PlanRebound>, isUp = false) =>
@@ -103,21 +103,21 @@ describe('PlanComponent', () => {
     it('啟動時列出要買的、抱幾天，以及風險', () => {
       const text = withRebound({ isActive: true, marketChangePercent: -9.2, candidates: [loser('6000', '跌最深', 'BUY'), loser('6001', '第四名', 'WAIT')] });
       expect(text).toContain('大盤急跌，只買反彈單');
-      expect(text).toContain('開盤買進跌最深6000反彈單，參考價70，投入總資金的5%，抱3天就賣');
+      expect(text).toContain('開盤買進跌最深6000反彈單，參考價70，投入總資金的5%，抱5天就賣');
       expect(text).toContain('最多3檔，每檔總資金的5%');
-      expect(text).toContain('買進那天算第1天，第3天收盤後，隔天開盤就賣');
+      expect(text).toContain('買進那天算第1天，第5天收盤後，隔天開盤就賣');
       expect(text).toContain('做過26筆，平均+7.8%、勝率81%');
       expect(text).toContain('第四名6001-28.5%70先等');
       expect(text).not.toContain('不用動作。');
     });
 
-    it('抱滿 3 天的列在要賣的；還沒滿的寫第幾天，不用動作', () => {
-      const leaving = withRebound({ holdings: [held('抱滿的', 3)] });
-      expect(leaving).toContain('開盤賣出抱滿的5000反彈單，抱滿3天了，賺賠都賣；今天收盤66');
+    it('抱滿 5 天的列在要賣的；還沒滿的寫第幾天，不用動作', () => {
+      const leaving = withRebound({ holdings: [held('抱滿的', 5)] });
+      expect(leaving).toContain('開盤賣出抱滿的5000反彈單，抱滿5天了，賺賠都賣；今天收盤66');
       expect(leaving).toContain('明天開盤賣');
       TestBed.resetTestingModule();
       const second = withRebound({ holdings: [held('剛買的', 2)] });
-      expect(second).toContain('抱第2/3天');
+      expect(second).toContain('抱第2/5天');
       expect(second).toContain('不用動作');
       expect(second).toContain('另有反彈單1檔');
     });
@@ -239,9 +239,9 @@ describe('PlanComponent', () => {
 
   it('列出每條規則拿掉會差多少', () => {
     const text = render(plan);
-    expect(text).toContain('挑波動小的（改成隨機挑）少4.7%多5.5%');
-    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.8%少0.6%');
-    expect(text).toContain('急跌反彈單少1.2%一樣');
+    expect(text).toContain('挑波動小的（改成隨機挑）少4.4%多5.2%');
+    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.6%少0.5%');
+    expect(text).toContain('急跌反彈單少1.4%一樣');
   });
 
   it('規則定案後的成績另外列出；第一天還沒有資料', () => {

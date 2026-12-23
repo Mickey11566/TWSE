@@ -97,7 +97,7 @@ test('收盤跌破才賣，隔天開盤成交；分得出停損和移動停利',
   assert.deepEqual([gain.exitReason, gain.exitDate], ['TRAILING', fullDates[322]]);
 });
 
-test('跌破後沒有收紅：最多等 3 個交易日，等的時候標示等了幾天', () => {
+test('跌破後沒有收紅：最多等 5 個交易日，等的時候標示等了幾天', () => {
   const { exitWaitDays } = PLAN_RULES;
   const sold = buildPlan([stock(1, {}, fall(300, 0.8))], upMarket).closed[0];
   assert.equal(sold.exitDate, fullDates[300 + exitWaitDays + 1]);
@@ -107,7 +107,8 @@ test('跌破後沒有收紅：最多等 3 個交易日，等的時候標示等�
   };
   assert.deepEqual(state(0), [0, null]); // 今天剛跌破，明天先不賣
   assert.deepEqual(state(2), [2, null]);
-  assert.deepEqual(state(3), [null, 'STOP']); // 等滿 3 天，明天開盤賣
+  assert.deepEqual(state(exitWaitDays - 1), [exitWaitDays - 1, null]);
+  assert.deepEqual(state(exitWaitDays), [null, 'STOP']); // 等滿了，明天開盤賣
 });
 
 test('跌破後股價又站回出場價，收紅一樣要賣', () => {
@@ -282,18 +283,23 @@ test('大盤急跌：買 5 天跌超過 20% 裡跌最深的 3 檔，每檔 5%', 
   assert.deepEqual([rebound.holdings, holdings], [[], []]);
 });
 
-test('反彈單抱滿 3 個交易日，隔天開盤賣；賣掉的當天不買回', () => {
-  const rates = [0.7, 0.72, 0.74, 0.76];
-  const first = crash(1, rates).rebound;
-  assert.deepEqual(first.holdings.map((h) => [h.code, h.entryDate, h.heldDays, h.isLeaving]), ['201', '202', '203'].map((c) => [c, fullDates.at(-1), 1, false]));
-  assert.equal(first.holdings[0].entryPrice, 56.06); // 開盤價，不是收盤價
-  const third = crash(3, rates).rebound;
-  assert.deepEqual(third.holdings.map((h) => [h.heldDays, h.isLeaving]), new Array(3).fill([3, true]));
-  assert.deepEqual(third.candidates.map((c) => c.action), ['HOLDING', 'HOLDING', 'HOLDING', 'BUY']);
-  const sold = crash(4, rates);
-  assert.deepEqual(sold.closed.map((t) => [t.code, t.exitReason, t.exitDate]), ['201', '202', '203'].map((c) => [c, 'REBOUND', fullDates.at(-1)]));
-  assert.deepEqual(codes(sold.rebound.holdings), ['204']);
-  assert.deepEqual([sold.rebound.stats.trades, sold.rebound.stats.winRate], [3, 0]); // 股價沒動，賠掉成本
+/** 反彈單改成抱 3 天來測：第 3 天時，第四名還符合「5 天跌超過 20%」 */
+const holdReboundFor3Days = (run) => withRule('rebound', { ...PLAN_RULES.rebound, holdDays: 3 }, run);
+
+test('反彈單抱滿規定的天數，隔天開盤賣；賣掉的當天不買回', () => {
+  holdReboundFor3Days(() => {
+    const rates = [0.7, 0.72, 0.74, 0.76];
+    const first = crash(1, rates).rebound;
+    assert.deepEqual(first.holdings.map((h) => [h.code, h.entryDate, h.heldDays, h.isLeaving]), ['201', '202', '203'].map((c) => [c, fullDates.at(-1), 1, false]));
+    assert.equal(first.holdings[0].entryPrice, 56.06); // 開盤價，不是收盤價
+    const third = crash(3, rates).rebound;
+    assert.deepEqual(third.holdings.map((h) => [h.heldDays, h.isLeaving]), new Array(3).fill([3, true]));
+    assert.deepEqual(third.candidates.map((c) => c.action), ['HOLDING', 'HOLDING', 'HOLDING', 'BUY']);
+    const sold = crash(4, rates);
+    assert.deepEqual(sold.closed.map((t) => [t.code, t.exitReason, t.exitDate]), ['201', '202', '203'].map((c) => [c, 'REBOUND', fullDates.at(-1)]));
+    assert.deepEqual(codes(sold.rebound.holdings), ['204']);
+    assert.deepEqual([sold.rebound.stats.trades, sold.rebound.stats.winRate], [3, 0]); // 股價沒動，賠掉成本
+  });
 });
 
 test('大盤跌不夠深、個股跌不夠多、量太少：都不買反彈單', () => {
@@ -305,11 +311,13 @@ test('大盤跌不夠深、個股跌不夠多、量太少：都不買反彈單',
 });
 
 test('反彈單：開盤鎖漲停買不到，改買下一檔；開盤鎖跌停賣不掉，順延一天', () => {
-  const rates = [0.7, 0.72, 0.74, 0.76];
-  const openAt = (day, rate) => (h, at, k) => k === 0 && (h.opens = h.opens.map((o, i) => (i === at + day ? o * rate : o)));
-  assert.deepEqual(codes(crash(1, rates, { change: openAt(1, 1.1) }).rebound.holdings), ['202', '203', '204']);
-  const stuck = crash(4, rates, { change: openAt(4, 0.9) });
-  assert.deepEqual([codes(stuck.closed), codes(stuck.rebound.holdings)], [['202', '203'], ['201', '204']]);
+  holdReboundFor3Days(() => {
+    const rates = [0.7, 0.72, 0.74, 0.76];
+    const openAt = (day, rate) => (h, at, k) => k === 0 && (h.opens = h.opens.map((o, i) => (i === at + day ? o * rate : o)));
+    assert.deepEqual(codes(crash(1, rates, { change: openAt(1, 1.1) }).rebound.holdings), ['202', '203', '204']);
+    const stuck = crash(4, rates, { change: openAt(4, 0.9) });
+    assert.deepEqual([codes(stuck.closed), codes(stuck.rebound.holdings)], [['202', '203'], ['201', '204']]);
+  });
 });
 
 test('錢都在一般持股上：沒有現金就不買反彈單', () => {

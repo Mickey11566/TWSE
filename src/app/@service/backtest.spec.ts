@@ -91,7 +91,7 @@ describe('backtest 作多：跌破後等收紅再賣', () => {
     expect([t.status, t.waitedDays]).toEqual(['WAITING', 0]);
   });
 
-  it('等滿 3 個交易日還沒收紅，隔天開盤也要賣', () => {
+  it('等滿規定的天數（這裡是 3 天）還沒收紅，隔天開盤也要賣', () => {
     const t = wait(breach, black, black, black, [80, 81, 79, 80]);
     expect([t.status, t.exitDate, t.exitPrice]).toEqual(['LOSS', '2026/01/07', 80]);
   });
@@ -169,9 +169,9 @@ describe('backtest 成本與總結', () => {
     expect(netReturnPercent(100, 100, BACKTEST_CONFIGS.SHORT, 'SHORT')).toBeCloseTo(-0.865, 3);
   });
 
-  it('預設規則：作多收盤判斷，停損 10%、回落 15%，跌破後最多等 3 天', () => {
+  it('預設規則：作多收盤判斷，停損 10%、回落 15%，跌破後最多等 5 天', () => {
     expect(BACKTEST_CONFIGS.LONG).toEqual(
-      jasmine.objectContaining({ entryOnClose: true, stopLossPercent: 10, trailingPercent: 15, warningTightenPercent: 5, exitWaitDays: 3 }),
+      jasmine.objectContaining({ entryOnClose: true, stopLossPercent: 10, trailingPercent: 15, warningTightenPercent: 5, exitWaitDays: 5 }),
     );
     expect(BACKTEST_CONFIGS.SHORT).toEqual(jasmine.objectContaining({ entryOnClose: false, warningTightenPercent: 0, exitWaitDays: 0 }));
   });

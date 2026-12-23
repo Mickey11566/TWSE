@@ -22,7 +22,7 @@ export const PLAN_RULES = {
   stopLossPercent: 10, // 收盤比買進價低幾 % 就賣
   trailingPercent: 15, // 收盤從買進後最高收盤價回落幾 % 就賣；籌碼偏強、偏弱時改用 chip 裡的數字
   /** 跌破出場價那天常常跌過頭：先等一根紅K（收盤高於開盤），隔天開盤再賣；等滿這麼多個交易日還沒收紅也賣 */
-  exitWaitDays: 3,
+  exitWaitDays: 5,
   /** 警訊：轉弱或過熱。有任何一項，停利的回落幅度就少幾個百分點；同時有好幾項也只算一次。股價警訊的數字在 triple-signal.ts 的 PRICE_WARNING */
   warning: {
     tightenPercent: 5, // 少幾個百分點
@@ -47,7 +47,7 @@ export const PLAN_RULES = {
     stockDropPercent: 20, // 個股跌超過幾 % 才買；只跌 15%～20% 的，回測沒有賺頭
     slots: 3, // 最多同時持有幾檔
     sizePercent: 5, // 每檔投入總資金幾 %；買到 8% 年化會再高一點，但回撤也會變大
-    holdDays: 3, // 買進那天算第 1 天，抱滿幾個交易日，隔天開盤賣
+    holdDays: 5, // 買進那天算第 1 天，抱滿幾個交易日，隔天開盤賣
   },
   lockedPercent: 9.5, // 漲跌超過幾 % 當作鎖在漲跌停：漲停買不到，改買下一檔；反彈單跌停賣不掉，順延一天
   maxWeightPercent: 25, // 單一股票占總資金超過幾 % 就提醒減碼；回測年化幾乎不變，但一檔出事時傷害較小

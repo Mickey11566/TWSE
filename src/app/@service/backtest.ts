@@ -10,7 +10,7 @@
  *    出場價 = 取較高的那個：
  *    - 停損：買進價 × (1 - 停損%)
  *    - 移動停利：買進後最高的收盤價 × (1 - 回落%)，會跟著股價往上調；有股價警訊時回落幅度縮小，只升不降
- *    跌破後不馬上賣：等到收紅（收盤高於開盤）那天，「隔天開盤」賣出；最多等 3 個交易日
+ *    跌破後不馬上賣：等到收紅（收盤高於開盤）那天，「隔天開盤」賣出；最多等 5 個交易日
  * 3. 還沒出場的用最新收盤價計算目前報酬（持有中）
  * 4. 報酬含股利，並扣掉手續費、證交稅與滑價
  * 5. 同一檔股票持有中不會重複進場，出場後才會再找下一個訊號
@@ -33,7 +33,7 @@ const COST = { feePercent: 0.1425, taxPercent: 0.3, slippagePercent: 0.1 };
 
 /** 出場規則；數字來自 2008～2026 年、八組股票資料的研究，附近的數字成績都差不多，不用再微調 */
 export const BACKTEST_CONFIGS: Record<TradeSide, BacktestConfig> = {
-  LONG: { ...COST, entryOnClose: true, stopLossPercent: 10, trailingPercent: 15, warningTightenPercent: 5, exitOnClose: true, exitWaitDays: 3, borrowFeePercent: 0 },
+  LONG: { ...COST, entryOnClose: true, stopLossPercent: 10, trailingPercent: 15, warningTightenPercent: 5, exitOnClose: true, exitWaitDays: 5, borrowFeePercent: 0 },
   SHORT: { ...COST, entryOnClose: false, stopLossPercent: 7, trailingPercent: 10, warningTightenPercent: 0, exitOnClose: false, exitWaitDays: 0, borrowFeePercent: 0.08 },
 };
 
