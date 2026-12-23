@@ -2,36 +2,13 @@
  * 三條件選股的計算（純函式）
  * 網頁和每日回測 scripts/build-trades.mjs 共用；Node 會直接執行這個檔，所以不要 import Angular
  */
+import type { StockHistory, TripleSeries, TripleSignal } from '../models/triple-signal.model';
 
 /** 電子相關產業別代碼（證交所分類）
  * 24 半導體、25 電腦及週邊設備、26 光電、27 通信網路、
  * 28 電子零組件、29 電子通路、30 資訊服務、31 其他電子
  */
 export const ELECTRONICS_INDUSTRY_CODES = ['24', '25', '26', '27', '28', '29', '30', '31'];
-
-/** 三條件選股的各項結果（XQ 日線選股腳本邏輯） */
-export interface TripleSignal {
-  // 條件一：MACD(12,26,9) 柱狀體今天 > 0、昨天 <= 0（用加權收盤價計算）
-  wOsc: number;
-  wOscPrev: number;
-  isMacdTurnPositive: boolean;
-  // 條件二：布林(20, 2) 帶寬變大，且上軌往上、下軌往下
-  bbUpper: number;
-  bbMiddle: number;
-  bbLower: number;
-  bbWidth: number; // (上軌 - 下軌) / 中軌，單位 %
-  bbWidthPrev: number;
-  isBollingerExpanding: boolean;
-  // 條件三：收盤 > MA20，且 MA20 比 N 天前高
-  ma20: number;
-  ma20Prev: number; // N 天前的 MA20
-  isAboveRisingMa20: boolean;
-  // 成交量門檻（張）
-  volumeLots: number;
-  isVolumeEnough: boolean;
-  // 全部成立
-  isAllMet: boolean;
-}
 
 /** 三條件選股參數 */
 export const TRIPLE_SIGNAL_CONFIG = {
@@ -44,27 +21,6 @@ export const TRIPLE_SIGNAL_CONFIG = {
 
 /** 抓取股價與回測的期間；改期間只要改這裡（range 用 Yahoo 的格式，例如 6mo、1y、2y、5y） */
 export const HISTORY_PERIOD = { range: '2y', label: '近 2 年' };
-
-/** 三條件會用到的整段指標；第 i 筆只用到第 i 天以前的資料 */
-interface TripleSeries {
-  osc: number[];
-  bb: { upper: number[]; middle: number[]; lower: number[] };
-  ma: number[];
-}
-
-export interface StockHistory {
-  closes: number[];
-  opens: number[];
-  highs: number[];
-  lows: number[];
-  dates: string[];
-  fullDates: string[]; // YYYY/MM/DD，回測用
-  volumes: number[]; // 每日成交量（股）
-  latestClose?: number;
-  latestChange?: number;
-  latestChangePercent?: number;
-  latestDate?: string;
-}
 
 /** 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null */
 export function parseYahooChart(res: any): StockHistory | null {

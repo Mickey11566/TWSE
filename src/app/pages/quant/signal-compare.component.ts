@@ -2,19 +2,14 @@ import { Component, computed, DestroyRef, effect, inject, input, signal, untrack
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
-import { Report } from '../../@service/report-parser';
-import {
-  AiSignal,
-  compareCodes,
-  CompareRow,
-  compareRow,
-  extractAiSignals,
-  RadarSignal,
-  Stance,
-  Verdict3,
-} from '../../@service/signal-compare';
+import { compareCodes, compareRow, extractAiSignals } from '../../@service/signal-compare';
+import { COMPARE_LEGENDS } from '../../shared/legend';
+import { LegendComponent } from '../../shared/legend.component';
 import { StockInfoService, yahooUrl } from '../../@service/stock-info.service';
-import { SignalRating, TechnicalAnalysisService } from '../../@service/technical-analysis.service';
+import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
+import type { Report } from '../../models/report.model';
+import type { AiSignal, CompareRow, RadarSignal, Stance, Verdict3 } from '../../models/signal-compare.model';
+import type { SignalRating } from '../../models/technical-analysis.model';
 
 /** 同時最多向 Yahoo 抓幾檔，避免一次打太多 */
 const PARALLEL = 4;
@@ -48,12 +43,14 @@ const STANCE_CLASS: Record<Stance, string> = {
 @Component({
   selector: 'app-signal-compare',
   standalone: true,
+  imports: [LegendComponent],
   templateUrl: './signal-compare.component.html',
 })
 export class SignalCompareComponent {
   /** SURGE PRO 當日報表（四個策略的選股訊號相同） */
   report = input.required<Report>();
 
+  readonly legends = COMPARE_LEGENDS;
   readonly results = RESULTS;
   readonly radarLabels = RADAR_LABELS;
   readonly stanceClass = STANCE_CLASS;

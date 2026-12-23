@@ -2,52 +2,13 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { map, Observable, shareReplay } from 'rxjs';
 import { ELECTRONICS_INDUSTRY_CODES } from './triple-signal';
-
-export interface TwseDailyQuote {
-  code: string;
-  name: string;
-  tradeVolume: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  change: number;
-  previousClose: number;
-}
-
-interface TwseApiRow {
-  Code?: string;
-  Name?: string;
-  TradeVolume?: string;
-  OpeningPrice?: string;
-  HighestPrice?: string;
-  LowestPrice?: string;
-  ClosingPrice?: string;
-  Change?: string;
-}
-
-export interface MarketOverviewData {
-  index: number;
-  change: number;
-  changePercent: number;
-  turnover: number;
-  date?: string;
-}
-
-/** 上市公司基本資料（只取用到的欄位） */
-interface CompanyProfileRow {
-  公司代號?: string;
-  產業別?: string;
-}
-
-interface FmtqikRow {
-  Date?: string;
-  TradeVolume?: string;
-  TradeValue?: string;
-  Transaction?: string;
-  TAIEX?: string;
-  Change?: string;
-}
+import type {
+  CompanyProfileRow,
+  FmtqikRow,
+  MarketOverviewData,
+  TwseApiRow,
+  TwseDailyQuote,
+} from '../models/twse.model';
 
 @Injectable({ providedIn: 'root' })
 export class TwseService {

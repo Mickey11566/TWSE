@@ -2,90 +2,24 @@
  * 把每日同步進來的報表 HTML（深色風格）拆成資料，
  * 讓畫面用 TWSE 自己的樣式重畫。報表每天被覆蓋也不受影響。
  */
-export type Tone = 'up' | 'down' | '';
-
-/** 一小段文字 */
-export interface TextRun {
-  text: string;
-  tone: Tone;
-  bold: boolean;
-  href?: string;
-  /** 這段文字前要換行 */
-  br?: boolean;
-}
-
-export interface ReportCell {
-  runs: TextRun[];
-  /** 長條圖寬度（0～100），只有分布圖的欄位才有 */
-  bar?: number;
-  tone: Tone;
-}
-
-export interface ReportTable {
-  head: string[];
-  rows: { cells: ReportCell[]; muted: boolean }[];
-  /** 每一欄是否為數字（靠右對齊） */
-  numeric: boolean[];
-}
-
-export interface ReportStat {
-  label: string;
-  value: string;
-  tone: Tone;
-}
-
-export interface ChartSeries {
-  name: string;
-  values: (number | null)[];
-  dashed: boolean;
-}
-
-export interface ReportChart {
-  labels: string[];
-  series: ChartSeries[];
-  log: boolean;
-}
-
-/** 月報酬：一列一年，12 個月 */
-export interface HeatmapRow {
-  year: string;
-  months: (number | null)[];
-}
-
-export type ReportBlock =
-  | { kind: 'text'; runs: TextRun[] }
-  | { kind: 'heading'; text: string }
-  | { kind: 'stats'; items: ReportStat[] }
-  | { kind: 'table'; table: ReportTable }
-  | { kind: 'heatmap'; rows: HeatmapRow[] }
-  | { kind: 'image'; src: string; alt: string }
-  | { kind: 'chart'; chart: ReportChart }
-  | { kind: 'ranking' };
-
-export interface ReportSection {
-  title: string;
-  blocks: ReportBlock[];
-}
-
-export interface ReportCard {
-  href: string;
-  tag: string;
-  desc: string;
-}
-
-export interface Report {
-  title: string;
-  intro: TextRun[];
-  cards: ReportCard[];
-  sections: ReportSection[];
-  footer: TextRun[];
-}
+import type {
+  HeatmapRow,
+  Report,
+  ReportBlock,
+  ReportCell,
+  ReportChart,
+  ReportSection,
+  ReportStat,
+  ReportTable,
+  TextRun,
+  Tone,
+} from '../models/report.model';
 
 /** 來源報表：綠＝好、紅＝壞。台股習慣相反，所以好→up（紅）、壞→down（綠） */
 const GOOD_COLOR = /#(00ff00|4ade80|34d399|26de81)\b/i;
 const BAD_COLOR = /#(ff4444|f87171|ff6b6b)\b/i;
 /** 燈號有意義，要保留；其餘 emoji 只是裝飾 */
-const LIGHTS = '🟢🔴🟡⚪🚫';
+const LIGHTS = '🟢🔴🟡🟠⚪🚫⛔';
 
 export function parseReport(html: string): Report {
   const doc = new DOMParser().parseFromString(html, 'text/html');

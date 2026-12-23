@@ -1,0 +1,79 @@
+/** 漲或好＝up（紅），跌或壞＝down（綠） */
+export type Tone = 'up' | 'down' | '';
+
+/** 一小段文字 */
+export interface TextRun {
+  text: string;
+  tone: Tone;
+  bold: boolean;
+  href?: string;
+  /** 這段文字前要換行 */
+  br?: boolean;
+}
+
+export interface ReportCell {
+  runs: TextRun[];
+  /** 長條圖寬度（0～100），只有分布圖的欄位才有 */
+  bar?: number;
+  tone: Tone;
+}
+
+export interface ReportTable {
+  head: string[];
+  rows: { cells: ReportCell[]; muted: boolean }[];
+  /** 每一欄是否為數字（靠右對齊） */
+  numeric: boolean[];
+}
+
+export interface ReportStat {
+  label: string;
+  value: string;
+  tone: Tone;
+}
+
+export interface ChartSeries {
+  name: string;
+  values: (number | null)[];
+  dashed: boolean;
+}
+
+export interface ReportChart {
+  labels: string[];
+  series: ChartSeries[];
+  log: boolean;
+}
+
+/** 月報酬：一列一年，12 個月 */
+export interface HeatmapRow {
+  year: string;
+  months: (number | null)[];
+}
+
+export type ReportBlock =
+  | { kind: 'text'; runs: TextRun[] }
+  | { kind: 'heading'; text: string }
+  | { kind: 'stats'; items: ReportStat[] }
+  | { kind: 'table'; table: ReportTable }
+  | { kind: 'heatmap'; rows: HeatmapRow[] }
+  | { kind: 'image'; src: string; alt: string }
+  | { kind: 'chart'; chart: ReportChart }
+  | { kind: 'ranking' };
+
+export interface ReportSection {
+  title: string;
+  blocks: ReportBlock[];
+}
+
+export interface ReportCard {
+  href: string;
+  tag: string;
+  desc: string;
+}
+
+export interface Report {
+  title: string;
+  intro: TextRun[];
+  cards: ReportCard[];
+  sections: ReportSection[];
+  footer: TextRun[];
+}

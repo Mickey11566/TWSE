@@ -1,6 +1,7 @@
 import { parseSignals } from './block-warrant.service';
-import { cellText, parseReport, ReportBlock, stockCodeOf } from './report-parser';
+import { cellText, parseReport, stockCodeOf } from './report-parser';
 import { yahooUrl } from './stock-info.service';
+import type { ReportBlock } from '../models/report.model';
 
 const REPORT = `
 <div class="container">

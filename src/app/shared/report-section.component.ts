@@ -1,15 +1,19 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, input } from '@angular/core';
-import { ReportSection, stockCodeOf, Tone } from '../@service/report-parser';
-import { StockInfo, yahooUrl } from '../@service/stock-info.service';
+import { Component, computed, input } from '@angular/core';
+import { stockCodeOf } from '../@service/report-parser';
+import { yahooUrl } from '../@service/stock-info.service';
+import { headingLabel, isShortColumn, legendsOf, lightLabel } from './legend';
+import { LegendComponent } from './legend.component';
 import { InstitutionalRankComponent } from './institutional-rank.component';
 import { LineChartComponent } from './line-chart.component';
+import type { ReportSection, Tone } from '../models/report.model';
+import type { StockInfo } from '../models/stock-info.model';
 
 /** 用 TWSE 的卡片、表格樣式畫出報表的一個段落 */
 @Component({
   selector: 'app-report-section',
   standalone: true,
-  imports: [NgTemplateOutlet, InstitutionalRankComponent, LineChartComponent],
+  imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent],
   host: { class: 'block' },
   templateUrl: './report-section.component.html',
 })
@@ -20,6 +24,11 @@ export class ReportSectionComponent {
   /** 代號 → 名稱，用來補上報表沒寫的股票名稱 */
   stocks = input<Map<string, StockInfo>>(new Map());
 
+  readonly legends = computed(() => legendsOf(this.section()));
+
+  readonly headingLabel = headingLabel;
+  readonly isShortColumn = isShortColumn;
+  readonly lightLabel = lightLabel;
   readonly stockCodeOf = stockCodeOf;
   readonly yahooUrl = yahooUrl;
   readonly months = Array.from({ length: 12 }, (_, i) => i + 1);

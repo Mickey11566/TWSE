@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { TradeRecord } from './backtest';
 import { TechnicalAnalysisService } from './technical-analysis.service';
+import type { TradeRecord } from '../models/backtest.model';
 
 describe('TechnicalAnalysisService - 抓不到股價', () => {
   let service: TechnicalAnalysisService;

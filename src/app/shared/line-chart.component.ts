@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal } from '@angular/core';
-import { ReportChart } from '../@service/report-parser';
+import type { ReportChart } from '../models/report.model';
 
 /** 固定順序，同一個策略在每張圖都是同一色（已用色盲檢查工具驗證） */
 const COLORS = ['#b82e1f', '#2a78d6', '#c98500', '#4a3aa7', '#1baf7a', '#e87ba4', '#008300'];

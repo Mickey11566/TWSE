@@ -3,29 +3,19 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, of } from 'rxjs';
-import {
-  BLOCK_WARRANT_BASE,
-  BlockRecord,
-  BlockSignals,
-  BlockWarrantService,
-  Verdict,
-  VERDICTS,
-} from '../../@service/block-warrant.service';
+import { BLOCK_WARRANT_BASE, BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
 import { ReportService } from '../../@service/report.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
-
-type VerdictFilter = Verdict | 'SIGNAL' | 'ALL';
+import type {
+  BlockRecord,
+  BlockSignals,
+  ResonanceRow,
+  Verdict,
+  VerdictFilter,
+} from '../../models/block-warrant.model';
 
 const DIRECTIONS = { buy: '買', sell: '賣', neutral: '中性' };
-
-interface ResonanceRow {
-  code: string;
-  name: string;
-  verdicts: (Verdict | null)[];
-  buy: number;
-  hedge: number;
-}
 
 /** 鉅額交易方向 × 權證資金流 */
 @Component({

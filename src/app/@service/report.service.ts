@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
-import { parseReport, Report } from './report-parser';
+import { parseReport } from './report-parser';
+import type { Report } from '../models/report.model';
 
 @Injectable({ providedIn: 'root' })
 export class ReportService {

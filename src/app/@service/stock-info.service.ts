@@ -1,15 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable, of, shareReplay } from 'rxjs';
+import type { StockInfo } from '../models/stock-info.model';
 
 /** 自己 fork 的 tw-institutional-stocker 每日資料 */
 export const INST_DATA_BASE = 'https://mickey11566.github.io/tw-institutional-stocker/data';
-
-export interface StockInfo {
-  code: string;
-  name: string;
-  market: string;
-}
 
 /** Yahoo 股市個股頁；上市 .TW、上櫃 .TWO，不知道市場時只帶代號也能開 */
 export function yahooUrl(code: string, market?: string): string {

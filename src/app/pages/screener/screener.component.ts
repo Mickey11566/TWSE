@@ -2,60 +2,25 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of, Subscription } from 'rxjs';
-import {
-  ScanProgress,
-  ScanScope,
-  SignalRating,
-  TechnicalAnalysisService,
-  TechnicalIndicators,
-} from '../../@service/technical-analysis.service';
+import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
 import { HISTORY_PERIOD } from '../../@service/triple-signal';
-import { TwseDailyQuote, TwseService } from '../../@service/twse.service';
-import {
-  DEFAULT_BACKTEST_CONFIG,
-  summarizeTrades,
-  TradeRecord,
-} from '../../@service/backtest';
-import {
-  InstitutionalFlow,
-  QuarterlyEps,
-  StockMetricsService,
-} from '../../@service/stock-metrics.service';
+import { TwseService } from '../../@service/twse.service';
+import { DEFAULT_BACKTEST_CONFIG, summarizeTrades } from '../../@service/backtest';
+import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
-
-type ActiveTab = 'WATCHLIST' | 'SCANNER';
-type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'ALL';
-type PriceDirection = 'UP' | 'DOWN' | 'FLAT';
-type TradeStatusFilter = 'ALL' | 'HOLDING' | 'TAKE_PROFIT' | 'STOP_LOSS';
-
-interface MarketOverview {
-  index: number;
-  change: number;
-  changePercent: number;
-  turnover: number;
-  risingCount: number;
-  fallingCount: number;
-  foreignNetBuy: number;
-}
-
-type SignalState = 'POSITIVE' | 'NEGATIVE' | 'UNKNOWN';
-
-interface PotentialSignal {
-  label: string;
-  state: SignalState;
-}
-
-interface SelectedStockMetrics {
-  latestEps: QuarterlyEps | null;
-  epsYearOverYear: number | null;
-  forwardPe: number | null;
-  institutionalDate: string | null;
-  institutionalFlow: InstitutionalFlow | null;
-  potentialScore: number;
-  evaluatedSignalCount: number;
-  potentialLabel: string;
-  signals: PotentialSignal[];
-}
+import type { TradeRecord } from '../../models/backtest.model';
+import type {
+  ActiveTab,
+  FilterType,
+  MarketOverview,
+  PotentialSignal,
+  PriceDirection,
+  SelectedStockMetrics,
+  TradeStatusFilter,
+} from '../../models/screener.model';
+import type { InstitutionalFlow, QuarterlyEps } from '../../models/stock-metrics.model';
+import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
+import type { TwseDailyQuote } from '../../models/twse.model';
 
 @Component({
   selector: 'app-screener',

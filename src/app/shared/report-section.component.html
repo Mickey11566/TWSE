@@ -14,6 +14,7 @@
     <h2 class="mb-3 text-base font-bold text-[#4a1c1c]">{{ section().title }}</h2>
   }
   <div class="space-y-3">
+    @if (legends().length) { <app-legend [groups]="legends()" /> }
     @for (block of section().blocks; track $index) {
       @switch (block.kind) {
         @case ("text") {
@@ -22,7 +23,7 @@
           </p>
         }
         @case ("heading") {
-          <h3 class="pt-2 text-sm font-bold text-[#523d3d]">{{ block.text }}</h3>
+          <h3 class="pt-2 text-sm font-bold text-[#523d3d]">{{ headingLabel(section(), block.text) }}</h3>
         }
         @case ("stats") {
           <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -52,7 +53,7 @@
                   <tr class="hover:bg-[#fdf9f7]" [class.text-[#8c7a77]]="row.muted">
                     @for (cell of row.cells; track $index) {
                       @let code = stockCodeOf(table, $index, cell);
-                      <td class="px-3 py-2" [class.text-right]="table.numeric[$index]" [class.font-mono]="table.numeric[$index]" [style.min-width.px]="cell.bar !== undefined ? 160 : null">
+                      <td class="px-3 py-2" [class.whitespace-nowrap]="isShortColumn(table.head[$index])" [class.text-right]="table.numeric[$index]" [class.font-mono]="table.numeric[$index]" [style.min-width.px]="cell.bar !== undefined ? 160 : null">
                         @if (cell.bar !== undefined) {
                           <div class="h-3 rounded-r" [style.width.%]="cell.bar" [class.bg-[#c23f2d]]="cell.tone === 'up'" [class.bg-[#16805f]]="cell.tone !== 'up'"></div>
                         } @else if (code) {
@@ -61,6 +62,7 @@
                         } @else {
                           <span [class]="toneClass(cell.tone)">
                             <ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: cell.runs }" />
+                            {{ lightLabel(table.head[$index], cell) }}
                           </span>
                         }
                       </td>

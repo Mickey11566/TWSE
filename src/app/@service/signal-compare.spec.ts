@@ -1,6 +1,6 @@
-import { BlockSignals, Verdict } from './block-warrant.service';
 import { parseReport } from './report-parser';
 import { compareCodes, compareRow, extractAiSignals, judge } from './signal-compare';
+import type { BlockSignals, Verdict } from '../models/block-warrant.model';
 
 const REPORT = parseReport(`<div class="container"><h2>執行單</h2><table>
   <tr><th>股票代號</th><th>AI 評分</th><th>今日收盤</th><th>操作狀態</th></tr>

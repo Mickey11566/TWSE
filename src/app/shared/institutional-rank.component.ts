@@ -5,44 +5,16 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
+import type {
+  Category,
+  Column,
+  Direction,
+  MainForceFile,
+  RankResult,
+  RankRow,
+} from '../models/institutional-rank.model';
 
 const TOP_N = 30;
-
-type Category = 'foreign' | 'trust' | 'dealer' | 'main_force' | 'three_inst_net';
-type Direction = 'up' | 'down';
-
-interface RankRow {
-  code: string;
-  name: string;
-  market: string;
-  net_lots: number;
-  date?: string;
-  ratio?: number;
-  pct_cap?: number;
-  n_brokers?: number;
-  foreign_lots?: number;
-  trust_lots?: number;
-  dealer_lots?: number;
-}
-
-interface MainForceFile {
-  date: string;
-  windows: Record<string, RankRow[]>;
-  window_meta?: Record<string, { missing?: string[] }>;
-}
-
-interface RankResult {
-  rows: RankRow[];
-  date: string;
-  missing: string[];
-  state: 'loading' | 'ok' | 'error';
-}
-
-interface Column {
-  label: string;
-  key: keyof RankRow;
-  type: 'lots' | 'percent' | 'count';
-}
 
 const NET: Column = { label: '買賣超(張)', key: 'net_lots', type: 'lots' };
 const CAP: Column = { label: '佔股本%', key: 'pct_cap', type: 'percent' };

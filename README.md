@@ -71,6 +71,9 @@ For more information on using the Angular CLI, including detailed command refere
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
 - 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 2 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新；抓取失敗會沿用線上的舊結果。
 - 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整。
+- `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。
+- 圖示與顏色說明的文字在 `src/app/shared/legend.ts`，門檻和 wocker 相同，wocker 改了要一起改。
+- wocker 仍會產生 v8.5 基準，網頁由 `remove-baseline.ts` 拿掉，不顯示。
 - 來源報表若改了版面，先看 `report-parser.ts` 要不要跟著調整。
 
 ## 部署到 Cloudflare Pages（給 WordPress.com 免費／個人方案用）

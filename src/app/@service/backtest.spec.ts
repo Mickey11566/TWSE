@@ -1,10 +1,5 @@
-import {
-  BacktestConfig,
-  DailyBars,
-  netReturnPercent,
-  runBacktest,
-  summarizeTrades,
-} from './backtest';
+import { netReturnPercent, runBacktest, summarizeTrades } from './backtest';
+import type { BacktestConfig, DailyBars } from '../models/backtest.model';
 
 /** 不算成本的設定，方便驗證價格邏輯 */
 const NO_COST: BacktestConfig = { stopLossPercent: 5, takeProfitPercent: 20, feePercent: 0, taxPercent: 0 };
