@@ -24,6 +24,12 @@ const history = (closes, { volume = 1_000_000, volatility = 3 } = {}) => ({
 const rising = Array.from({ length: DAYS }, (_, i) => 100 * 1.001 ** i);
 const stock = (code, options, closes = rising) => ({ code: String(code), name: `測試${code}`, history: history(closes, options) });
 const upMarket = history(rising);
+/** 每週五一筆籌碼；margin 是每檔的融資使用率（千分比），可以給函式讓它隨週數改變。法人都沒買賣 */
+const chipsWith = (margin) => {
+  const weeks = fullDates.filter((d) => new Date(d).getDay() === 5);
+  const fill = (make) => Object.fromEntries(Object.entries(margin).map(([code, value]) => [code, weeks.map((_, i) => make(value, i))]));
+  return { weeks, flow: fill(() => 0), margin: fill((value, i) => (typeof value === 'function' ? value(i) : value)) };
+};
 const codes = (list) => list.map((s) => s.code);
 
 test('大盤在季線下：一檔都不買，候選股只給參考', () => {
@@ -112,6 +118,37 @@ test('執行計畫：最高價、出場價，以及在出場價賣掉是停利�
   assert.deepEqual([big.highPrice, big.stopPrice, big.stopReturnPercent], [two(high), two(high * 0.85), net(high * 0.85)]);
   assert.deepEqual([small.stopBasis, big.stopBasis], ['STOP', 'TRAILING']);
   assert.ok(small.stopReturnPercent < 0 && big.stopReturnPercent > 0);
+});
+
+test('回落幾 % 就賣看籌碼：偏弱 10%、普通 15%、偏強 18%', () => {
+  const fallTo = (rate) => rising.map((c, i) => (i >= 320 ? rising[319] * rate : c));
+  const chips = chipsWith({ 1: 250, 2: 100, 3: 20 }); // 融資使用率 25%、10%、2%
+  const left = (rate) => {
+    const plan = buildPlan([1, 2, 3].map((code) => stock(code, {}, fallTo(rate))), upMarket, new Map(), chips);
+    return [codes(plan.holdings).sort(), [...new Set(plan.closed.map((t) => t.exitReason))]];
+  };
+  assert.deepEqual(left(0.91), [['1', '2', '3'], []]);
+  assert.deepEqual(left(0.89), [['2', '3'], ['TRAILING']]);
+  assert.deepEqual(left(0.84), [['3'], ['TRAILING']]);
+});
+
+test('籌碼從偏弱變回普通：出場價只升不降，標示是之前提高的', () => {
+  const flat = rising.map((c, i) => (i > 300 ? rising[300] : c));
+  const hold = (margin) => buildPlan([stock(1, {}, flat)], upMarket, new Map(), chipsWith({ 1: margin })).holdings[0];
+  const two = (value) => Number(value.toFixed(2));
+  const back = hold((week) => (week < 62 ? 250 : 100));
+  assert.deepEqual([back.stopPrice, back.stopBasis, back.chip.state], [two(rising[300] * 0.9), 'KEPT', 'NORMAL']);
+  const normal = hold(100);
+  assert.deepEqual([normal.stopPrice, normal.stopBasis], [two(rising[300] * 0.85), 'TRAILING']);
+});
+
+test('籌碼偏強的多買 1.3 倍；候選和持股都附上籌碼數字', () => {
+  const plan = buildPlan([stock(1), stock(2)], upMarket, new Map(), chipsWith({ 1: 20, 2: 100 }));
+  assert.deepEqual(plan.candidates.map((c) => c.weightPercent), [10.8, 8.3]);
+  assert.deepEqual(plan.candidates[0].chip, { state: 'STRONG', flowPercent: 0, marginPercent: 2, trailingPercent: 18 });
+  assert.deepEqual(plan.holdings.map((h) => h.chip.state), ['STRONG', 'NORMAL']);
+  assert.ok(plan.chipDate < fullDates.at(-1));
+  assert.equal(buildPlan([stock(1)], upMarket).chipDate, null);
 });
 
 test('今天跌破的標示明天賣，空出來的位子由下一順位補上', () => {

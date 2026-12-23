@@ -7,6 +7,17 @@ export interface FreshnessNote {
 /** 出場原因：比買進價低太多、從最高點回落太多 */
 export type PlanExitReason = 'STOP' | 'TRAILING';
 
+/** 籌碼狀態：偏強、普通、偏弱 */
+export type ChipState = 'STRONG' | 'NORMAL' | 'WEAK';
+
+/** 一檔股票這週的籌碼，用上一週的資料算 */
+export interface PlanChip {
+  state: ChipState;
+  flowPercent: number | null; // 法人近 13 週買賣超占成交量幾 %；正數是買超，沒資料是 null
+  marginPercent: number | null; // 融資使用率 %；沒資料或不能融資是 null
+  trailingPercent: number; // 收盤從最高點回落幾 % 就賣
+}
+
 /** 模擬持股；價格是實際股價，報酬含股利、已扣成本 */
 export interface PlanHolding {
   code: string;
@@ -18,9 +29,10 @@ export interface PlanHolding {
   weightPercent: number; // 目前占總資金幾 %
   highPrice: number; // 買進後的最高收盤價；再創新高，出場價就跟著提高
   stopPrice: number; // 出場價：收盤跌破這個價格，隔天開盤賣
-  stopBasis: PlanExitReason; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價
+  stopBasis: PlanExitReason | 'KEPT'; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價、KEPT 之前提高過（只升不降）
   stopReturnPercent: number; // 在出場價賣掉的報酬；大於 0 是停利，小於 0 是停損
   exitReason: PlanExitReason | null; // 有值代表已經跌破，下個交易日開盤要賣
+  chip?: PlanChip; // 舊資料沒有
 }
 
 /** 今天符合條件的股票，照優先順序排 */
@@ -34,6 +46,7 @@ export interface PlanCandidate {
   action: 'BUY' | 'HOLDING' | 'WAIT'; // 明天要買、已經持有、沒有空位或沒有現金先等
   buyPercent: number; // 明天實際投入總資金幾 %；現金不夠時會比建議的少，不用買是 0
   restrictedUntil: string | null; // 處置到哪一天（撮合變慢、要先付錢，很難買）；沒被處置是 null
+  chip?: PlanChip; // 舊資料沒有
 }
 
 /** 已出場的交易 */
@@ -59,6 +72,7 @@ export interface PlanData {
   generatedAt: string;
   dataDate: string; // 股價到哪一天
   startDate: string; // 回測從哪一天開始
+  chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
   market: { close: number; average: number; isUp: boolean }; // 0050 收盤、季線（實際股價）
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];

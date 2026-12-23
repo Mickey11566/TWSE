@@ -1,6 +1,6 @@
 // 部署前先算好「回測全部電子股」和「操作單」，存到 public/data/，網頁打開就能直接看
 // 用法：npm run build:trades（需要 Node 22.18 以上，才能直接執行 .ts）
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { backtestSide } from '../src/app/@service/backtest.ts';
 import {
   ELECTRONICS_INDUSTRY_CODES,
@@ -9,6 +9,7 @@ import {
   parseYahooChart,
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
+import { keepRecentWeeks, newerChips, updateChips } from './chips.mjs';
 import { buildPlan } from './plan.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
@@ -16,6 +17,9 @@ const OUT = new URL('../public/data/', import.meta.url);
 const LIVE = 'https://twse-screener.pages.dev/data/';
 const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
 const PLAN_FILE = 'plan.json'; // 操作單
+const CHIPS_FILE = 'chips.json'; // 操作單用的籌碼歷史，每週一筆
+const CHIPS_SEED = new URL('./chips-seed.json', import.meta.url); // 線上沒有籌碼歷史時，從這份開始補
+const CHIP_WEEKS = 300; // 5 年回測，加上往前看的 13 週，再多留一點
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
@@ -104,6 +108,19 @@ async function restrictedStocks() {
   return result;
 }
 
+/** 籌碼歷史：從線上那份（或內建的）接著補到上一週；證交所抓不到就先用舊的 */
+async function loadChips(stocks, tradingDates) {
+  const live = await getJson(LIVE + CHIPS_FILE).catch(() => null);
+  const seed = JSON.parse(await readFile(CHIPS_SEED, 'utf8'));
+  const chips = await updateChips(newerChips(live, seed), {
+    codes: stocks.map((s) => s.code),
+    tradingDates,
+    today: twNow.slice(0, 10).replaceAll('-', '/'),
+    getJson: (url) => getJson(url, 1),
+  });
+  return keepRecentWeeks(chips, CHIP_WEEKS);
+}
+
 /** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄；market 是 0050 */
 function compareStrategies(results, market) {
   try {
@@ -148,9 +165,12 @@ async function build() {
   const info = { generatedAt: new Date().toISOString(), dataDate };
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
   await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
-  await saveOrKeepLive(PLAN_FILE, 'holdings', () => {
+  await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
     if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
-    return { ...info, ...buildPlan(results, market, restricted) };
+    const chips = await loadChips(stocks, market.fullDates);
+    await save(CHIPS_FILE, chips);
+    console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週`);
+    return { ...info, ...buildPlan(results, market, restricted, chips) };
   });
 }
 

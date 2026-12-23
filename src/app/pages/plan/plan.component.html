@@ -101,6 +101,47 @@
         </section>
       }
 
+      <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+        <h2 class="text-sm font-bold text-[#4a1c1c]">籌碼狀態怎麼看@if (d.chipDate) { <span class="ml-2 text-xs font-normal text-muted">用到 {{ d.chipDate }} 那週，每週更新一次</span> }</h2>
+        <p class="mt-1 text-xs text-muted">看法人在買還是在賣、散戶借多少錢買。用來決定停利要放寬還是縮緊，不用來選股。</p>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full max-w-2xl text-xs">
+            <thead class="text-muted">
+              <tr class="border-b border-[#e8dedd]">
+                <th class="whitespace-nowrap py-1.5 pr-3 text-left font-semibold">狀態</th>
+                <th class="pr-3 text-left font-semibold">條件</th>
+                <th class="whitespace-nowrap pr-3 text-right font-semibold">從高點回落</th>
+                <th class="whitespace-nowrap text-right font-semibold">買進金額</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="border-b border-[#f2e9e8]">
+                <td class="whitespace-nowrap py-2 pr-3"><span class="rounded px-1.5 py-0.5 font-bold" [class]="chipTone('STRONG')">偏強</span></td>
+                <td class="pr-3">法人買超超過 {{ rules.chip.flowPercent }}%，或融資使用率低於 {{ rules.chip.marginLowPercent }}%</td>
+                <td class="whitespace-nowrap pr-3 text-right">{{ rules.chip.strongTrailingPercent }}% 才賣</td>
+                <td class="whitespace-nowrap text-right">{{ rules.chip.strongSize }} 倍</td>
+              </tr>
+              <tr class="border-b border-[#f2e9e8]">
+                <td class="whitespace-nowrap py-2 pr-3"><span class="rounded px-1.5 py-0.5 font-bold" [class]="chipTone('NORMAL')">普通</span></td>
+                <td class="pr-3">其他，或沒有資料</td>
+                <td class="whitespace-nowrap pr-3 text-right">{{ rules.trailingPercent }}% 就賣</td>
+                <td class="whitespace-nowrap text-right">1 倍</td>
+              </tr>
+              <tr>
+                <td class="whitespace-nowrap py-2 pr-3"><span class="rounded px-1.5 py-0.5 font-bold" [class]="chipTone('WEAK')">偏弱</span></td>
+                <td class="pr-3">法人賣超超過 {{ rules.chip.flowPercent }}%，或融資使用率超過 {{ rules.chip.marginHighPercent }}%（有一項就算）</td>
+                <td class="whitespace-nowrap pr-3 text-right">{{ rules.chip.weakTrailingPercent }}% 就賣</td>
+                <td class="whitespace-nowrap text-right">1 倍</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
+          <li><b>法人</b>：外資加投信，近 {{ rules.chip.flowWeeks }} 週的買賣超占成交量幾 %。</li>
+          <li><b>融資使用率</b>：融資餘額 ÷ 融資上限。越高代表散戶借錢買的越多，下跌時容易被迫賣出。</li>
+        </ul>
+      </section>
+
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <div class="border-b border-[#e8dedd] p-4">
           <h2 class="text-sm font-bold text-[#4a1c1c]">今天的排名</h2>
@@ -114,10 +155,11 @@
               <li><b>一份</b>＝總資金 ÷ {{ rules.slots }} 檔 ＝ {{ unitPercent | number: "1.1-1" }}%。總資金是現金加上手上股票的市值。</li>
               <li><b>買幾份</b>＝{{ sizing.baseVolatility }}% ÷ 這檔的波動，越穩買越多。最少 {{ sizing.min }} 份（{{ unitPercent * sizing.min | number: "1.1-1" }}%），最多 {{ sizing.max }} 份（{{ unitPercent * sizing.max | number: "1.1-1" }}%）。</li>
               <li><b>波動</b>＝近 14 天平均每天的震幅 ÷ 股價。這樣每檔漲跌對總資金的影響會差不多。</li>
+              <li><b>籌碼偏強</b>的再乘 {{ rules.chip.strongSize }}，最多 {{ unitPercent * sizing.max * rules.chip.strongSize | number: "1.1-1" }}%。</li>
               @if (d.candidates[0]; as first) {
                 <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
               }
-              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化只少約 0.6%，回撤一樣。但不要集中在少數幾檔：只買 3 檔，回撤會從 -23% 變成 -34%。</li>
+              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化少約 1.5%，回撤一樣。但不要集中在少數幾檔：只買 3 檔，回撤會從 -21% 變成 -31%。</li>
             </ul>
           </div>
         </div>
@@ -128,6 +170,7 @@
                 <tr>
                   <th class="px-4 py-2.5 text-left font-semibold">股票</th>
                   <th class="px-3 text-right font-semibold" title="投入總資金的幾 %">建議資金</th>
+                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占成交量、融資使用率">籌碼</th>
                   <th class="px-3 text-right font-semibold">模擬組合</th>
                   <th class="px-3 text-right font-semibold">收盤</th>
                   <th class="px-3 text-right font-semibold" title="平均每天的震幅占股價幾 %">波動</th>
@@ -143,6 +186,12 @@
                       @if (c.restrictedUntil) { <span class="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-2xs font-bold text-amber-900" [title]="'處置到 ' + c.restrictedUntil + '，很難買到'">處置中</span> }
                     </td>
                     <td class="px-3 text-right font-mono font-bold">{{ c.weightPercent | number: "1.1-1" }}%</td>
+                    <td class="px-3 py-1.5 text-left text-xs">
+                      @if (c.chip; as chip) {
+                        <span class="rounded px-1.5 py-0.5 font-bold" [class]="chipTone(chip.state)">{{ chipNames[chip.state] }}</span>
+                        <p class="mt-0.5 text-2xs text-muted">{{ chipDetail(chip) }}</p>
+                      }
+                    </td>
                     <td class="px-3 text-right text-xs" [class.font-bold]="c.action === 'BUY'" [class.price-up]="c.action === 'BUY'">{{ actions[c.action] }}</td>
                     <td class="px-3 text-right font-mono">{{ c.lastPrice | number }}</td>
                     <td class="px-3 text-right font-mono">{{ c.volatility | number: "1.1-1" }}%</td>
@@ -165,9 +214,10 @@
             <h3 class="font-bold text-[#4a1c1c]">判斷基準</h3>
             <ul class="mt-1 list-disc space-y-0.5 pl-4">
               <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，隔天開盤賣。</li>
-              <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或買進後最高收盤價 × {{ trailingRate }}（從高點回落 {{ rules.trailingPercent }}%）。</li>
-              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 19% 降到 13%～16%。</li>
-              <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 39%）。</li>
+              <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或從買進後最高收盤價回落 {{ rules.trailingPercent }}%。只升不降，除息時才會扣掉股利。</li>
+              <li><b>回落幾 % 看籌碼</b>：偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，讓它繼續漲；偏弱縮到 {{ rules.chip.weakTrailingPercent }}%，早點保住獲利。</li>
+              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 22% 降到 15%～16%。</li>
+              <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 44%）。</li>
             </ul>
           </div>
         </div>
@@ -179,6 +229,7 @@
                   <th class="px-4 py-2.5 text-left font-semibold">股票／買進日</th>
                   <th class="px-3 text-right font-semibold" title="含股利、已扣成本">報酬</th>
                   <th class="px-3 text-right font-semibold" title="收盤跌破這個價格，隔天開盤賣">出場價</th>
+                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占成交量、融資使用率">籌碼</th>
                   <th class="px-3 text-right font-semibold">現價</th>
                   <th class="px-3 text-right font-semibold">買進價</th>
                   <th class="px-4 text-right font-semibold">占資金</th>
@@ -196,6 +247,12 @@
                       {{ h.stopPrice | number }}
                       @if (h.exitReason) { <span class="ml-1 rounded bg-[#1d6b47] px-1.5 py-0.5 font-sans text-2xs font-bold text-white">已跌破</span> }
                     </td>
+                    <td class="px-3 py-1.5 text-left text-xs">
+                      @if (h.chip; as chip) {
+                        <span class="rounded px-1.5 py-0.5 font-bold" [class]="chipTone(chip.state)">{{ chipNames[chip.state] }}</span>
+                        <p class="mt-0.5 text-2xs text-muted">{{ chipDetail(chip) }}</p>
+                      }
+                    </td>
                     <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
                     <td class="px-3 text-right font-mono">{{ h.entryPrice | number }}</td>
                     <td class="px-4 text-right font-mono">
@@ -206,7 +263,7 @@
                   <!-- 執行計畫：收盤落在哪個區間、要做什麼；highPrice 是新欄位，舊資料沒有就不顯示 -->
                   @if (h.highPrice) {
                     <tr>
-                      <td colspan="6" class="px-4 pb-3.5">
+                      <td colspan="7" class="px-4 pb-3.5">
                         <ul class="grid max-w-[calc(100vw-4rem)] gap-1.5 whitespace-normal text-xs sm:max-w-none sm:grid-cols-3" [attr.aria-label]="h.name + '的執行計畫'">
                           <li class="rounded-lg border px-3 py-2" [class]="h.exitReason ? 'border-[#1d6b47] bg-[#eef6f1]' : 'border-[#e8dedd]'">
                             <p class="text-muted">收盤跌破 <b class="font-mono text-body">{{ h.stopPrice | number }}</b></p>
@@ -221,7 +278,7 @@
                           <li class="rounded-lg border border-[#e8dedd] px-3 py-2">
                             <p class="text-muted">收盤超過 <b class="font-mono text-body">{{ h.highPrice | number }}</b>（創新高）</p>
                             <p class="mt-0.5 font-bold">續抱，出場價提高</p>
-                            <p class="mt-0.5 text-muted">新出場價＝新高 × {{ trailingRate }}</p>
+                            <p class="mt-0.5 text-muted">新出場價＝新高 × {{ trailingRate(h) }}{{ h.stopBasis === "KEPT" ? "，比現在高才換" : "" }}</p>
                           </li>
                         </ul>
                       </td>
@@ -278,7 +335,7 @@
               <li><b>挑強勢</b>：離一年最高點 {{ rules.nearHighPercent }}% 以內、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
               <li><b>排順序</b>：波動小、成交額小（還沒被炒熱）的優先，補滿 {{ rules.slots }} 檔。</li>
               <li><b>停損</b>：收盤比買進價低 {{ rules.stopLossPercent }}%，隔天開盤賣。</li>
-              <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%，隔天開盤賣。</li>
+              <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%，隔天開盤賣；籌碼偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，偏弱縮到 {{ rules.chip.weakTrailingPercent }}%。</li>
             </ol>
           </section>
           <section>
@@ -286,7 +343,7 @@
             <ol class="mt-1.5 list-decimal space-y-1 pl-4">
               <li>交易日晚上 7 點後看最上面的<b>「下個交易日要做的事」</b>。</li>
               <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，金額照建議資金。</li>
-              <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價 × {{ trailingRate }}，取高的。</li>
+              <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%），取高的。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
               <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
             </ol>
@@ -327,13 +384,25 @@
         </details>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
-          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用：消息面、籌碼面</summary>
-          <p class="mt-2">標準是年化提高、回撤也縮小，而且換一群股票也成立。都沒有達到，所以沒加。</p>
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼停利要看籌碼（2008～2026 年回測）</summary>
+          <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
+            <li><b>成績</b>：年化從 {{ longTerm[1].annual }} 變 {{ longTerm[0].annual }}，最大回撤從 {{ longTerm[1].drawdown }} 縮小到 {{ longTerm[0].drawdown }}。最大的 10 次下跌，有 8 次跌得比較少或一樣。</li>
+            <li><b>原因</b>：抱著的股票，融資使用率越高，之後表現越差；法人持續買的，比較會續漲。</li>
+            <li><b>不是運氣</b>：把別檔股票的籌碼套過來重做 20 次，年化全部輸給真的，回撤有 19 次比較大。</li>
+            <li><b>不靠特定數字</b>：門檻、停利幅度、買進倍數各自調大調小，31 種裡有 28 種年化和回撤都比原本好。</li>
+            <li><b>限制</b>：2017～2021 年反而少 1.4%。拿上櫃股票來試，年化也變好，但回撤有時會變大。</li>
+          </ul>
+        </details>
+
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用的方法</summary>
+          <p class="mt-2">標準是年化提高、回撤也縮小，而且換數字、換一群股票也成立。</p>
           <ul class="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed">
-            <li><b>重大訊息</b>：19 年、157 萬則標題，分成接單、擴產、增資、訴訟等 16 類。優先買有好消息的、不買有壞消息的、出現壞消息就賣，年化最多只多 0.4%，回撤反而變大。</li>
+            <li><b>大盤融資</b>：融資暴增就不買、過熱就縮緊停利、大減之後提早買。不是年化少 2%～5%，就是門檻換一點就失效。</li>
+            <li><b>用融資選股</b>：不買融資使用率高的，年化多約 1%，但上櫃電子股反而少 1.3%。改用在停利，效果比較好。</li>
+            <li><b>用法人選股</b>：不買法人賣超的、優先買法人買超的，年化最多只多 0.5%，回撤反而變大。一樣是用在停利才有效。</li>
+            <li><b>重大訊息</b>：19 年、157 萬則標題，分成接單、擴產、增資、訴訟等 16 類。年化最多只多 0.4%，回撤反而變大；和籌碼、獲利一起看也沒有比較好。</li>
             <li><b>季報、庫藏股</b>：不買營業利益衰退的，上市電子股回撤少 2%；但用在上櫃電子股，年化從 14.7% 掉到 8.3%。</li>
-            <li><b>三大法人買賣超</b>：2008 年起的每週資料。不買法人賣超的、優先買法人買超的，年化最多只多 0.5%，回撤反而變大。</li>
-            <li><b>消息、籌碼、獲利一起看</b>：試了 9 種組合。最好的是「有壞消息而且法人賣超就不買」，年化多 0.7%、回撤差不多，但和運氣分不出來；換成非電子股，回撤變大 4%。</li>
           </ul>
         </details>
 
@@ -344,7 +413,7 @@
             @if (d.stats.best; as best) {
               <li>獲利靠少數大漲的股票：近 5 年最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 16%。</li>
             }
-            <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[1].drawdown }} 變成 {{ longTerm[0].drawdown }}。</li>
+            <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[2].drawdown }} 變成 {{ longTerm[0].drawdown }}。</li>
             <li>不是每段時間都比較好：2017～2021 年年化約 13%，比三條件的 19% 差。</li>
             <li>{{ rules.slots }} 檔全是電子股，產業一起跌時分散不了。</li>
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>

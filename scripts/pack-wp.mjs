@@ -21,6 +21,7 @@ mkdirSync(stage, { recursive: true });
 
 cpSync(pluginSrc, join(stage, 'twse-screener'), { recursive: true });
 cpSync(built, join(stage, 'twse-screener/app'), { recursive: true });
+rmSync(join(stage, 'twse-screener/app/data/chips.json'), { force: true }); // 籌碼歷史只有 build:trades 會用，網頁不讀
 
 // 報表原始檔只當文字讀。WordPress 網域有管理員的登入狀態，所以讓裡面的程式不能執行
 const quant = join(stage, 'twse-screener/app/quant');

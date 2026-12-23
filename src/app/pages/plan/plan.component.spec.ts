@@ -3,7 +3,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { PlanComponent } from './plan.component';
-import type { PlanCandidate, PlanData, PlanHolding } from '../../models/plan.model';
+import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding } from '../../models/plan.model';
 
 const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHolding => ({
   code: '1000', name, entryDate: '2026/01/02', entryPrice: 100, lastPrice: 88, returnPercent: -12.7, weightPercent: 8,
@@ -12,6 +12,7 @@ const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHoldi
 const candidate = (code: string, name: string, action: PlanCandidate['action']): PlanCandidate => ({
   code, name, lastPrice: 50, volatility: 3, averageAmount: 50_000_000, weightPercent: 8.3, action, buyPercent: action === 'BUY' ? 8.3 : 0, restrictedUntil: null,
 });
+const chip = (state: ChipState, trailingPercent: number): PlanChip => ({ state, flowPercent: 4.3, marginPercent: 2.1, trailingPercent });
 const plan: PlanData = {
   generatedAt: '2026-01-05T10:00:00Z',
   dataDate: '2026/01/05',
@@ -80,6 +81,35 @@ describe('PlanComponent', () => {
     expect(text).toContain('收盤超過220（創新高）續抱，出場價提高');
     expect(text).toContain('＝買進價100×0.990～104');
     expect(text).toContain('＝買進價100×0.9，已扣掉配息85～104');
+  });
+
+  it('籌碼狀態：列出判斷條件、用到哪一週，排名和持股都標示', () => {
+    const text = render({
+      ...plan,
+      chipDate: '2026/01/02',
+      holdings: [{ ...holding('強的', null), chip: chip('STRONG', 18) }],
+      candidates: [{ ...candidate('2000', '弱的', 'WAIT'), chip: { ...chip('WEAK', 10), flowPercent: -5, marginPercent: null } }],
+    });
+    expect(text).toContain('用到2026/01/02那週，每週更新一次');
+    expect(text).toContain('偏強法人買超超過3%，或融資使用率低於4%18%才賣1.3倍');
+    expect(text).toContain('偏弱法人賣超超過3%，或融資使用率超過20%（有一項就算）10%就賣1倍');
+    expect(text).toContain('偏強法人+4.3%、融資2.1%');
+    expect(text).toContain('偏弱法人-5%先等');
+  });
+
+  it('出場價照籌碼狀態算；之前提高過的寫只升不降', () => {
+    const strong: PlanHolding = { ...holding('強的', null), highPrice: 200, stopPrice: 164, stopBasis: 'TRAILING', chip: chip('STRONG', 18) };
+    const kept: PlanHolding = { ...holding('提高過', null), code: '1001', highPrice: 200, stopPrice: 180, stopBasis: 'KEPT', chip: chip('NORMAL', 15) };
+    const text = render({ ...plan, holdings: [strong, kept] });
+    expect(text).toContain('＝最高收盤價200×0.82');
+    expect(text).toContain('新出場價＝新高×0.82');
+    expect(text).toContain('＝之前提高到這裡，只升不降');
+    expect(text).toContain('新出場價＝新高×0.85，比現在高才換');
+  });
+
+  it('籌碼偏強的股票，示範建議資金時要多乘 1.3', () => {
+    const text = render({ ...plan, candidates: [{ ...candidate('2000', '強的', 'BUY'), volatility: 4, weightPercent: 8.1, chip: chip('STRONG', 18) }] });
+    expect(text).toContain('例如強的：3÷4＝0.75份，籌碼偏強再乘1.3，所以是總資金的8.1%');
   });
 
   it('資料過期時最上面警告不要照著做，剛更新就不提醒', () => {
