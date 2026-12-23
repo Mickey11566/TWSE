@@ -1,4 +1,4 @@
-import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, linkedSignal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -54,10 +54,10 @@ export class QuantComponent {
     { initialValue: { status: 'loading', key: 'overview', cards: [] } as ViewState },
   );
 
-  /** 標題裡的日期，例如「報表日期: 2026-12-21」 */
-  readonly date = computed(() => {
-    const intro = this.state().report?.intro.map((r) => r.text).join('') ?? '';
-    return /\d{4}-\d{2}-\d{2}/.exec(intro)?.[0] ?? '';
+  /** 報表日期；載入新報表時先沿用上一個，畫面才不會閃動 */
+  readonly date = linkedSignal<string | undefined, string>({
+    source: () => this.state().date,
+    computation: (date, previous) => date ?? previous?.value ?? '',
   });
 
   /** 報表自己的免責與方法論說明；總覽頁的是舊凍結數字說明，不用 */
@@ -81,7 +81,14 @@ export class QuantComponent {
       map(removeBaseline),
       switchMap((report) =>
         this.loadCards(report).pipe(
-          map((cards): ViewState => ({ status: 'ok', key: tab.key, report, cards })),
+          map((cards): ViewState => ({
+            status: 'ok',
+            key: tab.key,
+            report,
+            cards,
+            // 總覽頁自己沒有日期，用卡片報表的
+            date: findDate(report) || cards.find((c) => c.date)?.date,
+          })),
         ),
       ),
       startWith<ViewState>({ status: 'loading', key: tab.key, cards: [] }),
@@ -100,13 +107,19 @@ export class QuantComponent {
       cards.map(({ file, ...card }) =>
         file.startsWith('report_')
           ? this.reports.load(BASE + file).pipe(
-              map((r) => ({ ...card, stats: pickStats(r) })),
-              catchError(() => of({ ...card, stats: [] })),
+              map((r) => ({ ...card, stats: pickStats(r), date: findDate(r) })),
+              catchError(() => of({ ...card, stats: [], date: '' })),
             )
-          : of({ ...card, stats: [] }),
+          : of({ ...card, stats: [], date: '' }),
       ),
     );
   }
+}
+
+/** 報表說明裡的日期，例如「報表日期: 2026-12-21」 */
+function findDate(report: Report): string {
+  const intro = report.intro.map((r) => r.text).join('');
+  return /\d{4}-\d{2}-\d{2}/.exec(intro)?.[0] ?? '';
 }
 
 function pickStats(report: Report): ReportStat[] {

@@ -1,7 +1,10 @@
 import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-/** 各畫面共用的標題列；右側額外資訊用內容投影放進來 */
+/**
+ * 各畫面共用的標題列；日期等額外資訊用內容投影放在標題旁。
+ * 切換按鈕固定在最右邊（窄螢幕在最上面），旁邊不放會變寬的東西，連續切換時才不用移動滑鼠
+ */
 @Component({
   selector: 'app-page-header',
   standalone: true,
@@ -10,31 +13,29 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <header class="border-b border-[#e8dedd] bg-white px-4 sm:px-6 py-4 shadow-xs">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+      <div class="mx-auto flex max-w-7xl flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <nav class="inline-flex self-start rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1 text-xs lg:order-last lg:shrink-0 lg:self-auto" aria-label="主要畫面">
+          @for (link of links; track link.path) {
+            <a
+              [routerLink]="link.path"
+              routerLinkActive="bg-[#4a1c1c] text-white"
+              #active="routerLinkActive"
+              [routerLinkActiveOptions]="{ exact: link.path === '/' }"
+              ariaCurrentWhenActive="page"
+              [class.text-muted]="!active.isActive"
+              class="tap whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
+            >{{ link.label }}</a>
+          }
+        </nav>
         <div>
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex min-h-7.5 flex-wrap items-center gap-2.5">
             <h1 class="text-xl font-bold tracking-tight text-[#4a1c1c]">{{ title() }}</h1>
             <span class="rounded bg-[#fbeae7] px-2 py-0.5 text-xs font-semibold text-[#8f2d1e] border border-[#f3cec7]">
               {{ badge() }}
             </span>
+            <div class="flex flex-wrap items-center gap-2.5 text-xs"><ng-content /></div>
           </div>
           <p class="text-xs text-muted mt-0.5">{{ subtitle() }}</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
-          <nav class="inline-flex rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1" aria-label="主要畫面">
-            @for (link of links; track link.path) {
-              <a
-                [routerLink]="link.path"
-                routerLinkActive="bg-[#4a1c1c] text-white"
-                #active="routerLinkActive"
-                [routerLinkActiveOptions]="{ exact: link.path === '/' }"
-                ariaCurrentWhenActive="page"
-                [class.text-muted]="!active.isActive"
-                class="tap whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
-              >{{ link.label }}</a>
-            }
-          </nav>
-          <ng-content />
         </div>
       </div>
     </header>

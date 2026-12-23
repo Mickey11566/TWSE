@@ -22,6 +22,11 @@ body {
   background: #f7edeb;
 }
 
+/* 先留好捲軸的位置，載入時捲軸忽有忽無，按鈕才不會左右晃 */
+html {
+  scrollbar-gutter: stable;
+}
+
 /* 漲跌顏色（紅漲綠跌），所有畫面共用 */
 .price-up {
   color: #b02a1a;

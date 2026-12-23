@@ -5,6 +5,7 @@ export interface StrategyCard {
   tag: string;
   desc: string;
   stats: ReportStat[];
+  date: string; // 這張卡片用的報表日期
 }
 
 export interface ViewState {
@@ -12,4 +13,5 @@ export interface ViewState {
   key: string;
   report?: Report;
   cards: StrategyCard[];
+  date?: string; // 報表日期，載入中沒有
 }
