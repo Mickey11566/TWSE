@@ -135,6 +135,18 @@ describe('PlanComponent', () => {
     });
   });
 
+  it('大盤在季線下：寫第幾天、滿 10 天會做什麼；滿 10 天還賠錢的列在要賣的', () => {
+    const below = (belowDays: number, holdings: PlanHolding[]) =>
+      render({ ...plan, market: { ...plan.market, isUp: false, belowDays }, holdings, candidates: [] });
+    const waiting = below(4, [holding('還在賠的', null)]);
+    expect(waiting).toContain('已經連續4個交易日在季線下。滿10天那天，還在賠錢的會賣掉。');
+    TestBed.resetTestingModule();
+    const selling = below(10, [holding('還在賠的', 'MARKET')]);
+    expect(selling).toContain('開盤賣出還在賠的1000大盤在季線下滿10天，這檔還在賠錢（-12.7%），不等了；今天收盤88');
+    expect(selling).toContain('已經連續10個交易日在季線下。手上的股票');
+    expect(selling).not.toContain('續抱，不用動作');
+  });
+
   it('說明建議資金怎麼算，並用排名第一的股票示範', () => {
     const first = (volatility: number, weightPercent: number) =>
       render({ ...plan, candidates: [{ ...candidate('2000', '示範股', 'BUY'), volatility, weightPercent }] });
@@ -227,9 +239,9 @@ describe('PlanComponent', () => {
 
   it('列出每條規則拿掉會差多少', () => {
     const text = render(plan);
-    expect(text).toContain('挑波動小的（改成隨機挑）少4.2%多6.1%');
-    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.5%少0.6%');
-    expect(text).toContain('急跌反彈單少1.1%一樣');
+    expect(text).toContain('挑波動小的（改成隨機挑）少4.7%多5.5%');
+    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.8%少0.6%');
+    expect(text).toContain('急跌反彈單少1.2%一樣');
   });
 
   it('規則定案後的成績另外列出；第一天還沒有資料', () => {

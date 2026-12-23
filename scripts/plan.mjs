@@ -96,7 +96,8 @@ function reboundCost(equity, cash) {
 
 /**
  * 從空手開始，每天照規則操作
- * @param days 每個交易日的 { date, isUp, candidates, losers }，由舊到新；losers 是急跌時的反彈候選，平常是空的
+ * @param days 每個交易日的 { date, belowDays, candidates, losers }，由舊到新
+ *   belowDays：大盤連續在季線下幾天，0 代表在季線上；losers：急跌時的反彈候選，平常是空的
  * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
  */
 function simulate(days, isSkipped = () => false) {
@@ -108,8 +109,8 @@ function simulate(days, isSkipped = () => false) {
   const rebounds = new Map();
   const closed = [];
   const curve = [];
-  for (const { date, isUp, candidates, losers } of days) {
-    // 開盤先賣：昨天收盤已經跌破出場價的；停牌就等下一個交易日
+  for (const { date, belowDays, candidates, losers } of days) {
+    // 開盤先賣：昨天收盤決定要賣的；停牌就等下一個交易日
     for (const h of [...holding.values()]) {
       const i = h.stock.index.get(date);
       if (!h.exitReason || i === undefined) continue;
@@ -170,6 +171,8 @@ function simulate(days, isSkipped = () => false) {
         h.chip = h.stock.chips[i];
         h.hasWarning = h.stock.hasWarning[i];
         h.stop = Math.max(h.stop, trailingPrice(h));
+        // 大盤在季線下滿一定天數，還在賠錢的不等了
+        if (belowDays === RULES.marketExitDays && h.close < h.price) h.exitReason ??= 'MARKET';
       }
       equity += h.shares * h.close;
     }
@@ -182,7 +185,7 @@ function simulate(days, isSkipped = () => false) {
       equity += h.shares * h.close;
     }
     curve.push(equity);
-    orders = isUp ? candidates : [];
+    orders = belowDays ? [] : candidates;
     reboundOrders = losers;
   }
   return { cash, equity, holding, rebounds, closed, orders, reboundOrders, curve };
@@ -310,12 +313,14 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
 
   const start = market.fullDates.findIndex((d) => d >= RULES.simulateFrom);
   const firstDate = market.fullDates[Math.max(start, RULES.marketMaDays)];
+  let belowDays = 0;
+  const belowOn = marketCloses.map((close, i) => (belowDays = close < marketMa[i] ? belowDays + 1 : 0));
   const marketChange = (i) => (marketCloses[i] / marketCloses[i - RULES.rebound.marketDays] - 1) * 100;
   const isCrash = (i) => marketChange(i) < -RULES.rebound.marketDropPercent;
   const days = market.fullDates.flatMap((date, i) =>
     date < firstDate
       ? []
-      : [{ date, isUp: marketCloses[i] >= marketMa[i], candidates: rankCandidates(prepared, date), losers: isCrash(i) ? rankLosers(prepared, date) : [] }],
+      : [{ date, belowDays: belowOn[i], candidates: rankCandidates(prepared, date), losers: isCrash(i) ? rankLosers(prepared, date) : [] }],
   );
   const dates = days.map((d) => d.date);
 
@@ -384,7 +389,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     startDate: dates[0],
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,
     revenueMonth: revenue?.months.at(-1) ?? null,
-    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: days.at(-1).isUp },
+    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays },
     cashPercent: round((main.cash / main.equity) * 100, 1),
     holdings,
     candidates,

@@ -7,6 +7,7 @@ import type { ChipState } from '../models/plan.model';
 export const PLAN_RULES = {
   slots: 12, // 最多同時持有幾檔
   marketMaDays: 60, // 0050 收盤在幾日均線之上，才買新股
+  marketExitDays: 10, // 0050 連續在季線下滿幾個交易日那天，手上還在賠錢的隔天開盤就賣；大盤一直弱，賠錢的很難自己好起來
   yearHighDays: 240, // 一年最高點看幾個交易日
   nearHighPercent: 5, // 收盤離一年最高點幾 % 以內
   stockMaDays: 20, // 收盤要在幾日均線之上

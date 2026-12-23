@@ -60,6 +60,20 @@ test('最多 12 檔，波動小、成交額小的優先；波動小的買多一�
   assert.deepEqual([plan.candidates[0].weightPercent, plan.candidates[12].weightPercent], [12.5, 3.3]);
 });
 
+test('大盤在季線下滿 10 個交易日：還在賠錢的隔天開盤賣，賺錢的續抱', () => {
+  /** 大盤從 daysAgo 天前開始跌到季線下 */
+  const marketDown = (daysAgo) => history(rising.map((c, i) => (i >= DAYS - daysAgo ? c * 0.9 : c)));
+  const losing = stock(1, {}, fall(DAYS - 30, 0.8 / 0.86)); // 比買進價低一點，還沒到停損
+  const plan = (daysAgo) => buildPlan([losing, stock(2)], marketDown(daysAgo));
+  const reasons = (p) => p.holdings.map((h) => [h.code, h.exitReason]);
+  assert.deepEqual([plan(9).market.belowDays, reasons(plan(9))], [9, [['1', null], ['2', null]]]);
+  assert.ok(plan(9).holdings[0].returnPercent < 0);
+  assert.deepEqual([plan(10).market.belowDays, reasons(plan(10))], [10, [['1', 'MARKET'], ['2', null]]]);
+  const sold = plan(11);
+  assert.deepEqual([codes(sold.holdings), sold.closed.map((t) => [t.code, t.exitReason, t.exitDate])], [['2'], [['1', 'MARKET', fullDates.at(-1)]]]);
+  assert.equal(buildPlan([losing], upMarket).market.belowDays, 0);
+});
+
 test('太冷門、離一年高點太遠、成交量太少的不買', () => {
   const far = rising.map((c, i) => (i > 300 ? rising[300] * 0.94 : c));
   const plan = buildPlan([stock(1, {}, rising.map((c) => c / 10)), stock(2, {}, far), stock(3, { volume: 400_000 }), stock(4)], upMarket);

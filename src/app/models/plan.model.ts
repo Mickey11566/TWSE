@@ -6,8 +6,8 @@ export interface FreshnessNote {
   text: string;
 }
 
-/** 出場原因：比買進價低太多、從最高點回落太多 */
-export type PlanExitReason = 'STOP' | 'TRAILING';
+/** 出場原因：STOP 比買進價低太多、TRAILING 從最高點回落太多、MARKET 大盤在季線下太久而且還在賠錢 */
+export type PlanExitReason = 'STOP' | 'TRAILING' | 'MARKET';
 
 /** 已出場的原因；REBOUND 是急跌反彈單抱滿天數 */
 export type PlanTradeReason = PlanExitReason | 'REBOUND';
@@ -39,7 +39,7 @@ export interface PlanHolding {
   weightPercent: number; // 目前占總資金幾 %
   highPrice: number; // 買進後的最高收盤價；再創新高，出場價就跟著提高
   stopPrice: number; // 出場價：收盤跌破這個價格，隔天開盤賣
-  stopBasis: PlanExitReason | 'KEPT'; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價、KEPT 之前提高過（只升不降）
+  stopBasis: 'STOP' | 'TRAILING' | 'KEPT'; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價、KEPT 之前提高過（只升不降）
   stopReturnPercent: number; // 在出場價賣掉的報酬；大於 0 是停利，小於 0 是停損
   exitReason: PlanExitReason | null; // 有值代表下個交易日開盤要賣
   waitedDays?: number | null; // 已經跌破出場價、在等收紅，等了幾個交易日（跌破當天是 0）；沒跌破或要賣了是 null
@@ -120,7 +120,8 @@ export interface PlanData {
   startDate: string; // 回測從哪一天開始
   chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
   revenueMonth?: string | null; // 營收用到哪個月 YYYY/MM
-  market: { close: number; average: number; isUp: boolean }; // 0050 收盤、季線（實際股價）
+  /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0，舊資料沒有 */
+  market: { close: number; average: number; isUp: boolean; belowDays?: number };
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];
   candidates: PlanCandidate[];

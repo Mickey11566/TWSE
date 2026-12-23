@@ -14,11 +14,11 @@ import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanTra
 
 /** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
-  { name: '操作單（這一頁）', annual: '+26.4%', drawdown: '-17%', isMine: true },
-  { name: '操作單，不做急跌反彈單', annual: '+24.8%', drawdown: '-17%', isMine: false },
-  { name: '操作單，跌破隔天就賣', annual: '+24.2%', drawdown: '-21%', isMine: false },
-  { name: '操作單，不看籌碼', annual: '+23.1%', drawdown: '-21%', isMine: false },
-  { name: '操作單，連電信三雄也買', annual: '+26.1%', drawdown: '-16%', isMine: false },
+  { name: '操作單（這一頁）', annual: '+27.1%', drawdown: '-18%', isMine: true },
+  { name: '操作單，不做急跌反彈單', annual: '+25.7%', drawdown: '-18%', isMine: false },
+  { name: '操作單，跌破隔天就賣', annual: '+23.3%', drawdown: '-20%', isMine: false },
+  { name: '操作單，不看籌碼', annual: '+23.9%', drawdown: '-21%', isMine: false },
+  { name: '操作單，連電信三雄也買', annual: '+26.4%', drawdown: '-16%', isMine: false },
   { name: '台股雷達三條件', annual: '+17.6%', drawdown: '-19%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+16.2%', drawdown: '-21%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
@@ -28,28 +28,29 @@ const LONG_TERM = [
  * 估計以後的成績用這組：定案的數字有一部分是挑出來的，所以把 27 個數字同時隨機調整約 25%，取 240 組的中間值
  * previous 是 2026/12/23 以前的版本，用同樣的方法算
  */
-const EXPECTED = { annual: '+23%', drawdown: '-19%', previous: '+20%、-23%', sets: 240 };
+const EXPECTED = { annual: '+24%', drawdown: '-19%', previous: '+20%、-23%', sets: 240 };
 
 /** 每條規則有多少用：拿掉它，年化少幾 %、最大回撤多幾 %；60 組隨機數字的平均，改規則時要一起重算 */
 const RULE_VALUES = [
-  { name: '挑波動小的（改成隨機挑）', annual: -4.2, drawdown: 6.1 },
-  { name: '看大盤季線（季線下也買）', annual: -2, drawdown: 8.4 },
-  { name: '籌碼偏強放寬停利、多買一點', annual: -1.5, drawdown: -0.6 },
-  { name: '等收紅再賣', annual: -1.2, drawdown: 2.5 },
-  { name: '急跌反彈單', annual: -1.1, drawdown: 0 },
-  { name: '籌碼偏弱縮緊停利', annual: -1.1, drawdown: 0.6 },
-  { name: '四種警訊縮緊停利', annual: -1, drawdown: 1.8 },
-  { name: '停損 10%', annual: -0.2, drawdown: 0.5 },
-  { name: '收盤買（改成開盤買）', annual: -0.2, drawdown: 0.5 },
+  { name: '挑波動小的（改成隨機挑）', annual: -4.7, drawdown: 5.5 },
+  { name: '看大盤季線（季線下也買）', annual: -2.7, drawdown: 9.7 },
+  { name: '籌碼偏強放寬停利、多買一點', annual: -1.8, drawdown: -0.6 },
+  { name: '等收紅再賣', annual: -1.4, drawdown: 1.9 },
+  { name: '急跌反彈單', annual: -1.2, drawdown: 0 },
+  { name: '四種警訊縮緊停利', annual: -1.1, drawdown: 1.4 },
+  { name: '籌碼偏弱縮緊停利', annual: -1, drawdown: 0.6 },
+  { name: '大盤弱時先賣賠錢的', annual: -0.7, drawdown: 0.5 },
+  { name: '收盤買（改成開盤買）', annual: -0.3, drawdown: 0.6 },
+  { name: '停損 10%', annual: -0.1, drawdown: 0.2 },
 ];
 
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
-const WORST = { months: 14, period: '2018/03～2019/05', losingYears: 3, years: 19, worst12Months: '-11%', losingStreak: 9, worstDay: '-8.1%', worstDrawdown: '-21%', worstTrade: '-30%' };
+const WORST = { months: 14, period: '2018/02～2019/05', losingYears: 2, years: 19, worst12Months: '-14%', losingStreak: 10, worstDay: '-8.1%', worstDrawdown: '-23%', worstTrade: '-30%' };
 
-const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', REBOUND: '反彈單抱滿' };
+const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
 const CHIP_NAMES: Record<ChipState, string> = { STRONG: '偏強', NORMAL: '普通', WEAK: '偏弱' };
 
@@ -117,6 +118,14 @@ export class PlanComponent {
 
   refreshNow(): void {
     this.now.set(new Date());
+  }
+
+  /** 大盤在季線下：第幾天、滿幾天時要做什麼；在季線上或舊資料是空的 */
+  marketNote({ belowDays = 0 }: PlanData['market']): string {
+    const limit = this.rules.marketExitDays;
+    if (!belowDays) return '';
+    const next = belowDays < limit ? `滿 ${limit} 天那天，還在賠錢的會賣掉。` : '';
+    return `已經連續 ${belowDays} 個交易日在季線下。${next}`;
   }
 
   /** 最上面的大標題：今天能不能買 */
