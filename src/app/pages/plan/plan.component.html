@@ -454,7 +454,7 @@
               <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%，有警訊再少 {{ rules.warning.tightenPercent }}%），取高的。收盤跌破後，等收紅再賣。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
               <li>大盤急跌時，最上面會多出<b>「反彈單」</b>，約一年一次。不想做可以跳過，長期年化約少 1%。</li>
-              <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
+              <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。忘記一天沒關係，隔天補做就好；但賣單要在開盤賣。</li>
             </ol>
           </section>
         </div>
@@ -488,16 +488,27 @@
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">每條規則有多少用（2008～2026 年回測）</summary>
           <p class="mt-2">拿掉其中一條，其他不變，成績會差多少。<b>最不能省的是前兩條</b>；後面的拿掉也會變差，但差得比較少。</p>
+          <ng-container *ngTemplateOutlet="changeTable; context: { head: '拿掉哪一條', rows: ruleValues }" />
+        </details>
+
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">沒有完全照做，會差多少（2008～2026 年回測）</summary>
+          <p class="mt-2">晚一天下單影響不大。<b>賣單一定要在開盤賣</b>，拖到收盤差最多。</p>
+          <ng-container *ngTemplateOutlet="changeTable; context: { head: '怎麼做', rows: habitValues }" />
+        </details>
+
+        <!-- 兩個「會差多少」的表格共用 -->
+        <ng-template #changeTable let-head="head" let-rows="rows">
           <table class="mt-2 w-full max-w-xl">
             <thead>
               <tr class="border-b border-[#e8dedd] text-muted">
-                <th class="py-1.5 pr-2 text-left font-semibold">拿掉哪一條</th>
+                <th class="py-1.5 pr-2 text-left font-semibold">{{ head }}</th>
                 <th class="whitespace-nowrap px-2 text-right font-semibold">年化報酬</th>
                 <th class="whitespace-nowrap pl-2 text-right font-semibold">最大回撤</th>
               </tr>
             </thead>
             <tbody>
-              @for (row of ruleValues; track row.name) {
+              @for (row of rows; track row.name) {
                 <tr class="border-b border-[#f2e9e8]">
                   <td class="py-1.5 pr-2">{{ row.name }}</td>
                   <td class="whitespace-nowrap px-2 text-right">少 <span class="font-mono">{{ -row.annual | number: "1.1-1" }}%</span></td>
@@ -509,7 +520,7 @@
             </tbody>
           </table>
           <p class="mt-2 text-muted">把規則裡的數字隨機調整 60 組，取平均。</p>
-        </details>
+        </ng-template>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">最差會遇到什麼（2008～2026 年回測）</summary>

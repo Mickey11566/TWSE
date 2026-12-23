@@ -1,4 +1,4 @@
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -44,6 +44,15 @@ const RULE_VALUES = [
   { name: '停損 10%', annual: -0.1, drawdown: 0.1 },
 ];
 
+/** 沒有完全照做會差多少；算法和 RULE_VALUES 一樣，改規則時要一起重算 */
+const HABIT_VALUES = [
+  { name: '買單晚 1 天', annual: -0.2, drawdown: 0 },
+  { name: '買單、賣單都晚 1 天', annual: -0.9, drawdown: 1 },
+  { name: '賣單拖到收盤才賣', annual: -1.6, drawdown: 1.6 },
+  { name: '漏掉三成的買單', annual: -0.8, drawdown: 0.5 },
+  { name: '每檔買一樣多，不照建議資金', annual: -1, drawdown: 0.3 },
+];
+
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
@@ -58,7 +67,7 @@ const CHIP_NAMES: Record<ChipState, string> = { STRONG: '偏強', NORMAL: '普�
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
   host: { '(document:visibilitychange)': 'refreshNow()' },
@@ -75,6 +84,7 @@ export class PlanComponent {
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
   readonly ruleValues = RULE_VALUES;
+  readonly habitValues = HABIT_VALUES;
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
