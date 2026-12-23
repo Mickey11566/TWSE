@@ -94,11 +94,11 @@ function affordable(equity, cash, { volatility, chip }) {
   return cost < target * 0.3 ? 0 : cost;
 }
 
-/** 反彈單每檔買一份；剩下的錢不到半份就不買 */
+/** 反彈單每檔投入固定比例；剩下的錢不到一半就不買 */
 function reboundCost(equity, cash) {
-  const unit = equity / RULES.slots;
-  const cost = Math.min(unit, cash);
-  return cost < unit / 2 ? 0 : cost;
+  const target = (equity * RULES.rebound.sizePercent) / 100;
+  const cost = Math.min(target, cash);
+  return cost < target / 2 ? 0 : cost;
 }
 
 /**

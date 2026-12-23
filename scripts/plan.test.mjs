@@ -231,13 +231,13 @@ const crash = (daysAgo, rates, { marketRate = 0.9, change = () => {}, others = [
   return buildPlan([...others, ...stocks], market);
 };
 
-test('大盤急跌：買 5 天跌超過 20% 裡跌最深的 3 檔，每檔一份', () => {
+test('大盤急跌：買 5 天跌超過 20% 裡跌最深的 3 檔，每檔 5%', () => {
   const { rebound, holdings } = crash(0, [0.79, 0.7, 0.85, 0.78, 0.75]);
   assert.equal(rebound.isActive, true);
   assert.deepEqual(rebound.candidates.map((c) => [c.code, c.changePercent, c.action, c.buyPercent]), [
-    ['202', -30, 'BUY', 8.3],
-    ['205', -25, 'BUY', 8.3],
-    ['204', -22, 'BUY', 8.3],
+    ['202', -30, 'BUY', 5],
+    ['205', -25, 'BUY', 5],
+    ['204', -22, 'BUY', 5],
     ['201', -21, 'WAIT', 0],
   ]);
   assert.deepEqual([rebound.holdings, holdings], [[], []]);

@@ -13,21 +13,27 @@ import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanTra
 
 /** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
-  { name: '操作單（這一頁）', annual: '+27.1%', drawdown: '-18%', isMine: true },
+  { name: '操作單（這一頁）', annual: '+26.1%', drawdown: '-18%', isMine: true },
   { name: '操作單，不做急跌反彈單', annual: '+24.4%', drawdown: '-18%', isMine: false },
-  { name: '操作單，跌破隔天就賣', annual: '+25.1%', drawdown: '-20%', isMine: false },
-  { name: '操作單，不看籌碼', annual: '+23.8%', drawdown: '-21%', isMine: false },
-  { name: '操作單，連電信三雄也買', annual: '+25.4%', drawdown: '-17%', isMine: false },
+  { name: '操作單，跌破隔天就賣', annual: '+23.8%', drawdown: '-20%', isMine: false },
+  { name: '操作單，不看籌碼', annual: '+22.9%', drawdown: '-21%', isMine: false },
+  { name: '操作單，連電信三雄也買', annual: '+24.6%', drawdown: '-17%', isMine: false },
   { name: '台股雷達三條件', annual: '+17.7%', drawdown: '-22%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.6%', drawdown: '-23%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
 ];
 
+/**
+ * 估計以後的成績用這組：定案的數字有一部分是挑出來的，所以把 27 個數字同時隨機調整約 25%，取 240 組的中間值
+ * previous 是 2026/12/23 以前的版本，用同樣的方法算
+ */
+const EXPECTED = { annual: '+22%', drawdown: '-21%', previous: '+20%、-23%', sets: 240 };
+
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
-const WORST = { months: 12, period: '2008/05～2009/05', losingYears: 2, years: 19, worst12Months: '-10%', losingStreak: 9, worstDay: '-7.6%', worstDrawdown: '-20%', worstTrade: '-33%' };
+const WORST = { months: 15, period: '2018/06～2019/08', losingYears: 2, years: 19, worst12Months: '-11%', losingStreak: 9, worstDay: '-7.6%', worstDrawdown: '-20%', worstTrade: '-31%' };
 
 const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', REBOUND: '反彈單抱滿' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
@@ -51,6 +57,7 @@ export class PlanComponent {
   /** 一份占總資金幾 % */
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
+  readonly expected = EXPECTED;
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;

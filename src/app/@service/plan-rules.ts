@@ -47,7 +47,8 @@ export const PLAN_RULES = {
     marketDropPercent: 8, // 0050 跌超過幾 % 才啟動
     stockDays: 5, // 個股看幾個交易日的漲跌
     stockDropPercent: 20, // 個股跌超過幾 % 才買；只跌 15%～20% 的，回測沒有賺頭
-    slots: 3, // 最多同時持有幾檔，每檔都買一份
+    slots: 3, // 最多同時持有幾檔
+    sizePercent: 5, // 每檔投入總資金幾 %；買到 8% 年化會再高一點，但回撤也會變大
     holdDays: 3, // 買進那天算第 1 天，抱滿幾個交易日，隔天開盤賣
     lockedPercent: 9.5, // 開盤漲跌超過幾 % 當作鎖在漲跌停：漲停買不到，跌停賣不掉、順延一天
   },

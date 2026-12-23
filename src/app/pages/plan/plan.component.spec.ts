@@ -75,7 +75,7 @@ describe('PlanComponent', () => {
 
   describe('急跌反彈單', () => {
     const loser = (code: string, name: string, action: ReboundCandidate['action']): ReboundCandidate => ({
-      code, name, lastPrice: 70, changePercent: -28.5, action, buyPercent: action === 'BUY' ? 8.3 : 0, restrictedUntil: null,
+      code, name, lastPrice: 70, changePercent: -28.5, action, buyPercent: action === 'BUY' ? 5 : 0, restrictedUntil: null,
     });
     const held = (name: string, heldDays: number): ReboundHolding => ({
       code: '5000', name, entryDate: '2026/01/02', entryPrice: 60, lastPrice: 66, returnPercent: 9.1, weightPercent: 9, heldDays, isLeaving: heldDays >= 3,
@@ -95,7 +95,8 @@ describe('PlanComponent', () => {
     it('啟動時列出要買的、抱幾天，以及風險', () => {
       const text = withRebound({ isActive: true, marketChangePercent: -9.2, candidates: [loser('6000', '跌最深', 'BUY'), loser('6001', '第四名', 'WAIT')] });
       expect(text).toContain('大盤急跌，只買反彈單');
-      expect(text).toContain('開盤買進跌最深6000反彈單，參考價70，投入總資金的8.3%，抱3天就賣');
+      expect(text).toContain('開盤買進跌最深6000反彈單，參考價70，投入總資金的5%，抱3天就賣');
+      expect(text).toContain('最多3檔，每檔總資金的5%');
       expect(text).toContain('買進那天算第1天，第3天收盤後，隔天開盤就賣');
       expect(text).toContain('做過26筆，平均+7.8%、勝率81%');
       expect(text).toContain('第四名6001-28.5%70先等');
