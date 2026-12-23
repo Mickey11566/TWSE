@@ -19,3 +19,39 @@ body {
 .price-flat {
   color: #8a6a6a;
 }
+
+/* 滑鼠游標：可以點的是手指，停用的是禁止，有補充說明的是問號 */
+button,
+summary,
+select,
+[role='button'],
+input[type='checkbox'],
+label:has(input[type='checkbox']) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+
+th[title],
+header span[title] {
+  cursor: help;
+}
+
+/* 分頁、篩選這類切換按鈕：滑過會變色；已選取的（白字或白底）維持不變 */
+@media (hover: hover) {
+  .tap:enabled:hover:not(.text-white, .bg-white),
+  a.tap:hover:not(.text-white) {
+    background-color: #ead9d5;
+    color: #4a1c1c;
+  }
+}
+
+/* 用鍵盤 Tab 移動時，看得出目前在哪個按鈕 */
+:is(a, button, summary, select, [role='button']):focus-visible {
+  outline: 2px solid #8f2d1e;
+  outline-offset: 2px;
+}

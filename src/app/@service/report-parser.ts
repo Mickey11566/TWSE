@@ -64,7 +64,7 @@ export function parseReport(html: string): Report {
         });
       } else if (tag === 'H3') {
         add({ kind: 'heading', text: cleanText(el.textContent) }, '');
-      } else if (el.matches('.stats')) {
+      } else if (el.matches('.stats, .kpis')) {
         add({ kind: 'stats', items: parseStats(el) }, '');
       } else if (tag === 'TABLE') {
         const table = parseTable(el);
@@ -144,10 +144,10 @@ function safeHref(href: string | null): string | undefined {
 }
 
 function parseStats(el: Element): ReportStat[] {
-  return Array.from(el.querySelectorAll('.stat-card')).map((card) => {
-    const value = card.querySelector('.value');
+  return Array.from(el.querySelectorAll('.stat-card, .kpi')).map((card) => {
+    const value = card.querySelector('.value, .kv');
     return {
-      label: cleanText(card.querySelector('.label')?.textContent),
+      label: cleanText(card.querySelector('.label, .kl')?.textContent),
       value: cleanText(value?.textContent),
       tone: value ? toneOf(value) : '',
     };

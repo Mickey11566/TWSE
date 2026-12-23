@@ -49,6 +49,13 @@ describe('parseReport', () => {
     expect(stats.items.map((s) => s.tone)).toEqual(['up', 'down']);
   });
 
+  it('模擬交易頁的績效格也讀得到', () => {
+    const r = parseReport('<div class="wrap"><h2>過去兩個月</h2><div class="kpis"><div class="kpi"><div class="kl">報酬率</div><div class="kv">-10.9%</div></div></div></div>');
+    const b = r.sections[0].blocks[0];
+    if (b.kind !== 'stats') return fail('應為 stats');
+    expect(b.items.map((s) => [s.label, s.value])).toEqual([['報酬率', '-10.9%']]);
+  });
+
   it('表格保留燈號，並擋掉不安全的連結', () => {
     const b = block(1);
     if (b.kind !== 'table') return fail('應為 table');

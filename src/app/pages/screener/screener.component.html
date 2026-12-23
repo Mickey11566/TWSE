@@ -191,7 +191,7 @@
                 [class.bg-[#4a1c1c]]="activeTab() === 'WATCHLIST'"
                 [class.text-white]="activeTab() === 'WATCHLIST'"
                 [class.text-[#635050]]="activeTab() !== 'WATCHLIST'"
-                class="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
+                class="tap flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
               >
                 <span>三條件入選紀錄</span>
                 <span
@@ -209,7 +209,7 @@
                 [class.bg-[#4a1c1c]]="activeTab() === 'SCANNER'"
                 [class.text-white]="activeTab() === 'SCANNER'"
                 [class.text-[#635050]]="activeTab() !== 'SCANNER'"
-                class="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
+                class="tap flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all"
               >
                 <span>全台股雙金叉掃描器</span>
                 @if (isScanning) {
@@ -226,7 +226,7 @@
                 [ngModel]="searchKeyword()"
                 (ngModelChange)="searchKeyword.set($event)"
                 placeholder="搜尋代碼、名稱…"
-                class="w-36 sm:w-44 rounded-md border border-[#e0d4d2] px-3 py-1.5 text-xs outline-none focus:border-[#4a1c1c] bg-[#faf6f5]"
+                class="hover:border-[#4a1c1c] w-36 sm:w-44 rounded-md border border-[#e0d4d2] px-3 py-1.5 text-xs outline-none focus:border-[#4a1c1c] bg-[#faf6f5]"
               />
               <button
                 (click)="openAddDialog()"
@@ -251,7 +251,7 @@
                   <select
                     [(ngModel)]="scanScope"
                     [disabled]="isScanning"
-                    class="rounded-md border border-[#dac1b6] bg-white px-2.5 py-1 text-xs font-semibold text-[#422c27] outline-none"
+                    class="hover:border-[#4a1c1c] rounded-md border border-[#dac1b6] bg-white px-2.5 py-1 text-xs font-semibold text-[#422c27] outline-none"
                   >
                     <option value="HOT_100">
                       熱門焦點股 (前 100 大成交量)
@@ -345,7 +345,7 @@
                 [class.text-white]="filterType() === 'DOUBLE_GOLD'"
                 [class.bg-[#f5efee]]="filterType() !== 'DOUBLE_GOLD'"
                 [class.text-[#4a1c1c]]="filterType() !== 'DOUBLE_GOLD'"
-                class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
               >
                 雙黃金交叉 (共振)
               </button>
@@ -355,7 +355,7 @@
                 [class.text-white]="filterType() === 'RSI_GOLD'"
                 [class.bg-[#f5efee]]="filterType() !== 'RSI_GOLD'"
                 [class.text-[#5e4b4b]]="filterType() !== 'RSI_GOLD'"
-                class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
               >
                 RSI 金叉
               </button>
@@ -365,7 +365,7 @@
                 [class.text-white]="filterType() === 'MACD_GOLD'"
                 [class.bg-[#f5efee]]="filterType() !== 'MACD_GOLD'"
                 [class.text-[#5e4b4b]]="filterType() !== 'MACD_GOLD'"
-                class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
               >
                 MACD 金叉
               </button>
@@ -375,7 +375,7 @@
                 [class.text-white]="filterType() === 'TRIPLE'"
                 [class.bg-[#f5efee]]="filterType() !== 'TRIPLE'"
                 [class.text-[#4a1c1c]]="filterType() !== 'TRIPLE'"
-                class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
                 title="MACD 柱狀體翻正 + 布林通道開口 + 站上上揚 20 日線，且成交量 ≥ 500 張"
               >
                 三條件起漲 (動能+波動+趨勢)
@@ -393,7 +393,7 @@
                 [class.text-white]="filterType() === 'ALL'"
                 [class.bg-[#f5efee]]="filterType() !== 'ALL'"
                 [class.text-[#5e4b4b]]="filterType() !== 'ALL'"
-                class="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
               >
                 全部顯示
               </button>
@@ -408,7 +408,7 @@
               [class.bg-[#f5efee]]="!filterByMa5Bias()"
               [class.text-[#705e5e]]="!filterByMa5Bias()"
               [class.border-[#e0d4d2]]="!filterByMa5Bias()"
-              class="rounded-md border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer"
+              class="tap rounded-md border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer"
               title="排除短線過熱或偏離過大的股票，僅保留股價不偏離 MA5 超過 5% 的安全起漲標的"
             >
               <span>股價偏離 MA5 ≦ 5%</span>
@@ -435,7 +435,7 @@
                     [class.shadow-xs]="tradeStatusFilter() === opt.key"
                     [class.text-[#4a1c1c]]="tradeStatusFilter() === opt.key"
                     [class.text-[#705e5e]]="tradeStatusFilter() !== opt.key"
-                    class="rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
+                    class="tap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
                   >
                     {{ opt.label }}
                     <span class="ml-1 font-mono text-[11px] opacity-80">{{ tradeCounts()[opt.key] }}</span>
@@ -445,7 +445,7 @@
               <button
                 (click)="runFullBacktest()"
                 [disabled]="fullBacktestProgress() !== null || isScanning || isLoadingTwse"
-                class="rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c] disabled:opacity-40"
+                class="rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] enabled:hover:border-[#4a1c1c] disabled:opacity-40"
                 title="平常不用按，每個交易日會自動更新。想看盤中的結果時再用（約 20 秒）"
               >
                 用即時股價重算
@@ -483,7 +483,7 @@
               class="grid grid-cols-[1.25fr_1fr_1fr_1fr_20px] items-center gap-2 sm:grid-cols-[1.5fr_1fr_1fr_1.3fr_40px] sm:gap-3 border-b border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-xs font-semibold text-[#705e5e]"
             >
               <span>股票 / 入選日</span>
-              <span class="text-right" title="訊號隔天的開盤價">買進價</span>
+              <span class="cursor-help text-right" title="訊號隔天的開盤價">買進價</span>
               <span class="text-right">報酬<span class="hidden sm:inline">（扣成本）</span></span>
               <span class="text-right">結果<span class="hidden sm:inline"> / 達成日</span></span>
               <span></span>
@@ -588,7 +588,7 @@
                     <button
                       (click)="runFullBacktest()"
                       [disabled]="fullBacktestProgress() !== null"
-                      class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#662222] disabled:opacity-40"
+                      class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white shadow-xs enabled:hover:bg-[#662222] disabled:opacity-40"
                     >
                       回測全部電子股
                     </button>
@@ -775,7 +775,7 @@
 
       <!-- 右側面板 (5 cols): 選取股票的深度技術指標與 SVG 圖表 -->
       <div class="scroll-mt-4 lg:col-span-5" #detailPanel>
-        <button (click)="scrollToTop()" class="mb-3 text-xs font-semibold text-[#4a1c1c] underline underline-offset-4 lg:hidden">↑ 回到清單</button>
+        <button (click)="scrollToTop()" class="hover:opacity-70 mb-3 text-xs font-semibold text-[#4a1c1c] underline underline-offset-4 lg:hidden">↑ 回到清單</button>
         @if (selectedStock(); as stock) {
           <article
             class="rounded-xl border border-[#e8dedd] bg-white p-5 shadow-xs space-y-4.5 sticky top-20"
@@ -832,7 +832,7 @@
                   <button
                     (click)="refreshStockMetrics()"
                     [disabled]="isLoadingEps || isLoadingInstitutional"
-                    class="rounded border border-[#e0d4d2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4a1c1c] hover:border-[#8f2d1e] disabled:opacity-50"
+                    class="rounded border border-[#e0d4d2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4a1c1c] enabled:hover:border-[#8f2d1e] disabled:opacity-50"
                   >
                     {{ isLoadingEps || isLoadingInstitutional ? "更新中…" : "更新資料" }}
                   </button>
@@ -1362,13 +1362,13 @@
             [(ngModel)]="newStockCode"
             (keyup.enter)="searchManualStock()"
             placeholder="例如：2330 或 台積電"
-            class="min-w-0 flex-1 rounded-md border border-[#e0d4d2] px-3 py-2 text-sm outline-none focus:border-[#4a1c1c]"
+            class="hover:border-[#4a1c1c] min-w-0 flex-1 rounded-md border border-[#e0d4d2] px-3 py-2 text-sm outline-none focus:border-[#4a1c1c]"
             [disabled]="isSearchingManual"
           />
           <button
             (click)="searchManualStock()"
             [disabled]="isSearchingManual || !newStockCode.trim()"
-            class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#662222] disabled:opacity-50"
+            class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white enabled:hover:bg-[#662222] disabled:opacity-50"
           >
             {{ isSearchingManual ? "計算中…" : "查詢分析" }}
           </button>
@@ -1466,14 +1466,14 @@
         <div class="flex justify-end gap-2 pt-2">
           <button
             (click)="closeAddDialog()"
-            class="rounded-md px-4 py-2 text-xs font-semibold text-[#705e5e]"
+            class="hover:bg-[#f5efee] hover:text-[#4a1c1c] rounded-md px-4 py-2 text-xs font-semibold text-[#705e5e]"
           >
             取消
           </button>
           <button
             (click)="confirmAddManualStock()"
             [disabled]="!manualSearchResult"
-            class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#662222] disabled:opacity-40"
+            class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white enabled:hover:bg-[#662222] disabled:opacity-40"
           >
             查看詳細圖表
           </button>
@@ -1489,7 +1489,7 @@
       class="fixed bottom-6 right-6 left-6 sm:left-auto z-40 flex items-center justify-between gap-4 rounded-lg bg-[#3b1919] px-4 py-2.5 text-xs font-semibold text-white shadow-xl border border-white/10 animate-fade-in"
     >
       <span>{{ toastMessage }}</span>
-      @if (toastUndo) { <button (click)="undoToast()" class="shrink-0 underline underline-offset-4">復原</button> }
+      @if (toastUndo) { <button (click)="undoToast()" class="hover:opacity-70 shrink-0 underline underline-offset-4">復原</button> }
     </div>
   }
 </div>

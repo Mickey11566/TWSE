@@ -5,6 +5,9 @@ import { FormsModule } from '@angular/forms';
 import { catchError, map, of } from 'rxjs';
 import { BLOCK_WARRANT_BASE, BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
 import { ReportService } from '../../@service/report.service';
+import { BackToTopComponent } from '../../shared/back-to-top.component';
+import { BLOCK_LEGENDS } from '../../shared/legend';
+import { LegendComponent } from '../../shared/legend.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 import type {
@@ -21,10 +24,11 @@ const DIRECTIONS = { buy: '買', sell: '賣', neutral: '中性' };
 @Component({
   selector: 'app-block-warrant',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, PageHeaderComponent, ReportSectionComponent],
+  imports: [DecimalPipe, FormsModule, BackToTopComponent, LegendComponent, PageHeaderComponent, ReportSectionComponent],
   templateUrl: './block-warrant.component.html',
 })
 export class BlockWarrantComponent {
+  readonly legends = BLOCK_LEGENDS;
   readonly verdicts = VERDICTS;
   readonly directions = DIRECTIONS;
   readonly summary = VERDICTS.filter((v) => v.key !== 'unclear');
@@ -80,10 +84,22 @@ export class BlockWarrantComponent {
       .sort((a, b) => rank(a.verdict) - rank(b.verdict) || b.blk_value - a.blk_value);
   });
 
+  /** 有搜尋但目前判定下沒結果時，其他判定裡符合的檔數 */
+  readonly hiddenMatches = computed(() => {
+    const keyword = this.keyword().trim();
+    if (!keyword || this.filter() === 'ALL') return 0;
+    return this.records().filter((r) => r.code.includes(keyword) || r.name.includes(keyword)).length;
+  });
+
   readonly resonance = computed(() => {
     const data = this.data();
     return data ? buildResonance(data) : [];
   });
+
+  /** 再按一次同一張卡片就回到「有訊號」 */
+  toggleFilter(key: Verdict): void {
+    this.filter.update((f) => (f === key ? 'SIGNAL' : key));
+  }
 
   selectWindow(key: string): void {
     this.pickedWindow.set(key);

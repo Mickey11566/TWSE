@@ -5,6 +5,7 @@ import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 
 import { removeBaseline } from '../../@service/remove-baseline';
 import { ReportService } from '../../@service/report.service';
 import { StockInfoService } from '../../@service/stock-info.service';
+import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 import { SignalCompareComponent } from './signal-compare.component';
@@ -32,7 +33,7 @@ const CARD_STATS = ['年化報酬率', '最大回撤', 'Sharpe Ratio'];
 @Component({
   selector: 'app-quant',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent],
+  imports: [RouterLink, RouterLinkActive, BackToTopComponent, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent],
   templateUrl: './quant.component.html',
 })
 export class QuantComponent {
@@ -63,6 +64,15 @@ export class QuantComponent {
     const { key, report } = this.state();
     return key === 'overview' || key === 'compare' ? '' : (report?.footer.map((r) => r.text).join('').trim() ?? '');
   });
+
+  /** 「法人籌碼排行（外資／投信…）」→「法人籌碼排行」 */
+  shortTitle(title: string): string {
+    return title.split(/[（(]/)[0].trim();
+  }
+
+  jumpTo(index: number): void {
+    document.getElementById(`section-${index}`)?.scrollIntoView({ behavior: 'smooth' });
+  }
 
   private load(key: string): Observable<ViewState> {
     const tab = TABS.find((t) => t.key === key) ?? TABS[0];

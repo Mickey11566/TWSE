@@ -18,7 +18,7 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
     <div class="relative">
       <svg
         [attr.viewBox]="'0 0 ' + width() + ' ' + height"
-        class="block w-full touch-pan-y"
+        class="block w-full cursor-crosshair touch-pan-y"
         role="img"
         [attr.aria-label]="'折線圖：' + names()"
         (pointermove)="onMove($event)"
@@ -64,7 +64,7 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
         </li>
       }
     </ul>
-    <p class="mt-2 text-[11px] text-[#8c7a77]">起點 = 100，圖例數字為最新值{{ c.log ? '；縱軸為對數刻度' : '' }}</p>
+    <p class="mt-2 text-[11px] text-[#705e5e]">起點 = 100，圖例數字為最新值{{ c.log ? '；縱軸為對數刻度' : '' }}</p>
   `,
 })
 export class LineChartComponent implements OnInit {

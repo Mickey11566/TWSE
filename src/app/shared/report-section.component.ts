@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input } from '@angular/core';
 import { stockCodeOf } from '../@service/report-parser';
 import { yahooUrl } from '../@service/stock-info.service';
-import { headingLabel, isShortColumn, legendsOf, lightLabel } from './legend';
+import { headingLabel, isShortColumn, legendsOf, lightLabel, STAT_HINTS } from './legend';
 import { LegendComponent } from './legend.component';
 import { InstitutionalRankComponent } from './institutional-rank.component';
 import { LineChartComponent } from './line-chart.component';
@@ -26,6 +26,7 @@ export class ReportSectionComponent {
 
   readonly legends = computed(() => legendsOf(this.section()));
 
+  readonly statHints = STAT_HINTS;
   readonly headingLabel = headingLabel;
   readonly isShortColumn = isShortColumn;
   readonly lightLabel = lightLabel;

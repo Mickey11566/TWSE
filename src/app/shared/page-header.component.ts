@@ -29,7 +29,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
                 [routerLinkActiveOptions]="{ exact: link.path === '/' }"
                 ariaCurrentWhenActive="page"
                 [class.text-[#635050]]="!active.isActive"
-                class="whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
+                class="tap whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
               >{{ link.label }}</a>
             }
           </nav>

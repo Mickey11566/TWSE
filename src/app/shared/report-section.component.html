@@ -33,6 +33,7 @@
                 <dd class="mt-1 font-mono text-xl font-extrabold text-[#241c1c]">
                   <span [class]="toneClass(stat.tone)">{{ stat.value }}</span>
                 </dd>
+                @if (statHints[stat.label]; as hint) { <dd class="mt-1 text-[11px] leading-snug text-[#705e5e]">{{ hint }}</dd> }
               </div>
             }
           </dl>
@@ -43,17 +44,17 @@
             <table class="w-full text-sm">
               <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-[#705e5e]">
                 <tr>
-                  @for (label of table.head; track $index) {
-                    <th class="whitespace-nowrap px-3 py-2 font-semibold" [class.text-right]="table.numeric[$index]" [class.text-left]="!table.numeric[$index]">{{ label }}</th>
+                  @for (label of table.head; track $index; let first = $first) {
+                    <th class="whitespace-nowrap px-3 py-2 font-semibold" [class.sticky]="first" [class.left-0]="first" [class.bg-[#faf6f5]]="first" [class.text-right]="table.numeric[$index]" [class.text-left]="!table.numeric[$index]">{{ label }}</th>
                   }
                 </tr>
               </thead>
               <tbody class="divide-y divide-[#f0e7e5]">
                 @for (row of table.rows; track $index) {
-                  <tr class="hover:bg-[#fdf9f7]" [class.text-[#8c7a77]]="row.muted">
-                    @for (cell of row.cells; track $index) {
+                  <tr class="bg-white hover:bg-[#fdf9f7]" [class.text-[#8c7a77]]="row.muted">
+                    @for (cell of row.cells; track $index; let first = $first) {
                       @let code = stockCodeOf(table, $index, cell);
-                      <td class="px-3 py-2" [class.whitespace-nowrap]="isShortColumn(table.head[$index])" [class.text-right]="table.numeric[$index]" [class.font-mono]="table.numeric[$index]" [style.min-width.px]="cell.bar !== undefined ? 160 : null">
+                      <td class="px-3 py-2" [class.sticky]="first" [class.left-0]="first" [class.bg-inherit]="first" [class.min-w-56]="table.head[$index] === '歷史績效'" [class.whitespace-nowrap]="isShortColumn(table.head[$index])" [class.text-right]="table.numeric[$index]" [class.font-mono]="table.numeric[$index]" [style.min-width.px]="cell.bar !== undefined ? 160 : null">
                         @if (cell.bar !== undefined) {
                           <div class="h-3 rounded-r" [style.width.%]="cell.bar" [class.bg-[#c23f2d]]="cell.tone === 'up'" [class.bg-[#16805f]]="cell.tone !== 'up'"></div>
                         } @else if (code) {
@@ -98,14 +99,14 @@
           </div>
         }
         @case ("image") {
-          <img [src]="assetBase() + block.src" [alt]="block.alt" class="w-full rounded-lg border border-[#ede4e3]" loading="lazy" />
+          <img [src]="assetBase() + block.src" [alt]="block.alt" class="w-full rounded-lg border border-[#ede4e3]" />
         }
         @case ("chart") { <app-line-chart [chart]="block.chart" /> }
         @case ("ranking") { <app-institutional-rank /> }
       }
     }
     @if (!hasData()) {
-      <p class="text-xs text-[#8c7a77]">本次報表沒有這段資料。</p>
+      <p class="text-xs text-[#705e5e]">本次報表沒有這段資料。</p>
     }
   </div>
 </article>
