@@ -32,7 +32,8 @@ test('補上缺的月份，並更新最新一個月；新上市的股票前面�
   const result = await run('2026/12/11');
   assert.deepEqual([result.months, urls], [['2026/08', '2026/09', '2026/10', '2026/11'], ['115_10', '115_11']]);
   assert.deepEqual([result.revenue[1000], result.revenue[1001], result.revenue[9999]], [[1, 2, 1010, 1011], [null, null, 5, 5], [null, null, null, null]]);
-  assert.deepEqual(store.months.length, 2); // 不改到原本的資料
+  assert.deepEqual([store.months.length, store.since], [2, undefined]); // 不改到原本的資料
+  assert.deepEqual(result.since, { '2026/10': '2026/12/11' }); // 10 月的早該在 11/11 知道；11 月的準時拿到，不用記
   // 已經是最新的：還是重抓那個月，公司可能更正
   assert.deepEqual((await run('2026/11/10')).revenue[1000], [1, 1009]);
 });
@@ -44,9 +45,9 @@ test('觀測站抓不到就改用開放資料；都抓不到就先用舊的', as
     throw new Error('連不上');
   };
   const run = (getJson) => updateRevenue(store, { codes: [], today: '2026/12/20', getText: fail, getJson });
-  assert.deepEqual(await run(async () => rows), { months: ['2026/10', '2026/11'], revenue: { 1000: [7, 9] } });
-  assert.deepEqual(await run(fail), store);
-  assert.deepEqual(await run(async () => rows.map((r) => ({ ...r, 資料年月: '11510' }))), store); // 開放資料還沒更新
+  assert.deepEqual(await run(async () => rows), { months: ['2026/10', '2026/11'], revenue: { 1000: [7, 9] }, since: { '2026/11': '2026/12/20' } });
+  assert.deepEqual(await run(fail), { ...store, since: {} });
+  assert.deepEqual(await run(async () => rows.map((r) => ({ ...r, 資料年月: '11510' }))), { ...store, since: {} }); // 開放資料還沒更新
 });
 
 test('近 3 個月營收和去年同期比；11 日才換成新的月份，資料不夠是 null', () => {
@@ -59,6 +60,9 @@ test('近 3 個月營收和去年同期比；11 日才換成新的月份，資�
   assert.deepEqual(growth('1000', '2027/01/20'), [-10]); // 新的月份還沒抓到，先用手上最新的
   assert.deepEqual([growth('2000', '2026/12/11'), growth('9999', '2026/12/11')], [[null], [null]]);
   assert.deepEqual(dailyRevenueGrowth(null, '1000', ['2026/12/11']), [null]);
+  // 11 月的營收晚到 12/15 才拿到：之前那幾天照舊的算，事後不會變
+  const late = { ...store, since: { '2026/11': '2026/12/15' } };
+  assert.deepEqual(dailyRevenueGrowth(late, '1000', ['2026/12/11', '2026/12/14', '2026/12/15']).map(Math.round), [10, 10, -10]);
 });
 
 test('歷史檔挑比較新的，格式不對的不用', () => {

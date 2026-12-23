@@ -5,6 +5,7 @@ import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 const MOPS = 'https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_'; // 公開資訊觀測站，公司一申報就更新
 const OPEN_DATA = 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L'; // 備援；每月 17 日左右才更新
 const PUBLISH_DAY = 11; // 每個月 10 日前要公布上個月的營收，所以 11 日起才當作知道
+const publishDate = (month) => `${shiftMonth(month, 1)}/${PUBLISH_DAY}`;
 const MIN_COMPANIES = 500; // 少於這個數字代表檔案不完整
 
 /** YYYY/MM 往前或往後幾個月 */
@@ -19,7 +20,10 @@ export function latestMonth(date) {
   return shiftMonth(date.slice(0, 7), Number(date.slice(8)) >= PUBLISH_DAY ? -1 : -2);
 }
 
-/** 格式：{ months: ['2026/11'], revenue: { 代號: [千元] } }，月份由舊到新；null 代表沒資料 */
+/**
+ * 格式：{ months: ['2026/11'], revenue: { 代號: [千元] }, since: { '2026/11': '2026/12/15' } }，月份由舊到新；null 代表沒資料
+ * since 只記「11 日過後才拿到」的月份是哪天拿到的：模擬要照當時看得到的資料算，事後補到的不能改變過去的買賣
+ */
 export const isRevenue = (data) => Array.isArray(data?.months) && data.months.length > 0 && typeof data.revenue === 'object';
 
 /** 兩份歷史檔挑比較新的；格式不對的不用 */
@@ -69,6 +73,7 @@ async function fetchMonth(month, { getText, getJson }) {
  */
 export async function updateRevenue(store, { codes, today, getText, getJson }) {
   const months = [...store.months];
+  const since = { ...store.since };
   const revenue = Object.fromEntries(
     [...new Set([...Object.keys(store.revenue), ...codes])].map((code) => [code, [...(store.revenue[code] ?? new Array(months.length).fill(null))]]),
   );
@@ -77,14 +82,17 @@ export async function updateRevenue(store, { codes, today, getText, getJson }) {
     let month = months.at(-1) < latest ? shiftMonth(months.at(-1), 1) : latest;
     for (; month <= latest; month = shiftMonth(month, 1)) {
       const values = await fetchMonth(month, { getText, getJson });
-      if (month > months.at(-1)) months.push(month);
+      if (month > months.at(-1)) {
+        months.push(month);
+        if (today > publishDate(month)) since[month] = today;
+      }
       const at = months.indexOf(month);
       for (const [code, list] of Object.entries(revenue)) list[at] = values.get(code) ?? list[at] ?? null;
     }
   } catch (e) {
     console.warn(`::warning::${latest} 的營收抓不到，先用舊的：${e.message}`);
   }
-  return { months, revenue };
+  return { months, revenue, since };
 }
 
 /**
@@ -105,7 +113,8 @@ export function dailyRevenueGrowth(store, code, dates) {
   };
   const cache = new Map();
   return dates.map((date) => {
-    const month = [latestMonth(date), store.months.at(-1)].sort()[0];
+    let month = [latestMonth(date), store.months.at(-1)].sort()[0];
+    while (store.since?.[month] > date) month = shiftMonth(month, -1);
     if (!cache.has(month)) cache.set(month, growth(month));
     return cache.get(month);
   });
