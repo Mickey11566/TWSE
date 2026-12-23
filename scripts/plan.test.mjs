@@ -60,6 +60,22 @@ test('收盤跌破才賣，隔天開盤成交；分得出停損和移動停利',
   assert.deepEqual([gain.exitReason, gain.exitDate], ['TRAILING', fullDates[321]]);
 });
 
+test('執行計畫：最高價、出場價，以及在出場價賣掉是停利還是停損', () => {
+  const entry = rising[240] * 1.001;
+  const two = (value) => Number(value.toFixed(2));
+  const net = (price) => two(((price * 0.993575) / (entry * 1.003425) - 1) * 100); // 扣掉手續費、稅、滑價
+  const plan = (closes) => buildPlan([stock(1, {}, closes)], upMarket).holdings[0];
+  // 只漲 2% 就停住：最高價回落 15% 還比停損價低，所以用停損價，賣掉是賠的
+  const small = plan(rising.map((c, i) => (i > 260 ? rising[260] : c)));
+  assert.deepEqual([small.highPrice, small.stopPrice, small.stopReturnPercent], [two(rising[260]), two(entry * 0.9), net(entry * 0.9)]);
+  // 大漲之後：改用最高價回落 15%，賣掉是賺的
+  const high = rising.at(-1) * 1.5;
+  const big = plan(rising.map((c, i) => (i > 300 ? c * 1.5 : c)));
+  assert.deepEqual([big.highPrice, big.stopPrice, big.stopReturnPercent], [two(high), two(high * 0.85), net(high * 0.85)]);
+  assert.deepEqual([small.stopBasis, big.stopBasis], ['STOP', 'TRAILING']);
+  assert.ok(small.stopReturnPercent < 0 && big.stopReturnPercent > 0);
+});
+
 test('今天跌破的標示明天賣，空出來的位子由下一順位補上', () => {
   const stocks = Array.from({ length: 13 }, (_, i) => stock(101 + i, { volatility: 2 + i, volume: 1_000_000 + i * 1000 }));
   stocks[0] = stock(101, { volatility: 2 }, rising.map((c, i) => (i === DAYS - 1 ? c * 0.8 : c)));

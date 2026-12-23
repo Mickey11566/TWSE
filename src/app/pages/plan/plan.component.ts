@@ -8,7 +8,7 @@ import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
-import type { PlanCandidate, PlanData, PlanExitReason } from '../../models/plan.model';
+import type { PlanCandidate, PlanData, PlanExitReason, PlanHolding } from '../../models/plan.model';
 
 /** 長期驗證成績：2026/12/23 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
@@ -18,6 +18,9 @@ const LONG_TERM = [
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+13.5%', drawdown: '-24%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
 ];
+
+/** 1234.5 → 1,234.5 */
+const comma = (value: number) => value.toLocaleString('en-US');
 
 const EXIT_REASONS: Record<PlanExitReason, string> = { STOP: '停損', TRAILING: '從高點回落' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
@@ -33,6 +36,8 @@ const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDIN
 export class PlanComponent {
   readonly rules = PLAN_RULES;
   readonly excludedNames = PLAN_RULES.excluded.map((s) => s.name).join('、');
+  readonly stopLossRate = (100 - PLAN_RULES.stopLossPercent) / 100;
+  readonly trailingRate = (100 - PLAN_RULES.trailingPercent) / 100;
   readonly longTerm = LONG_TERM;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
@@ -53,6 +58,19 @@ export class PlanComponent {
 
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);
+
+  /** 出場價是怎麼算出來的 */
+  basis(h: PlanHolding): string {
+    if (h.stopBasis === 'TRAILING') return `最高收盤價 ${comma(h.highPrice)} × ${this.trailingRate}`;
+    // 買進後有配息時，停損價會扣掉股利，和「買進價 × 0.9」不一樣
+    const hasDividend = Math.abs(h.entryPrice * this.stopLossRate - h.stopPrice) > h.stopPrice * 0.005;
+    return `買進價 ${comma(h.entryPrice)} × ${this.stopLossRate}${hasDividend ? '，已扣掉配息' : ''}`;
+  }
+
+  /** 現價離出場價還有幾 % */
+  bufferPercent(h: PlanHolding): number {
+    return (1 - h.stopPrice / h.lastPrice) * 100;
+  }
 
   signed(value: number): string {
     return value > 0 ? '+' : '';

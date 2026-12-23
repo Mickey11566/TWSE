@@ -121,6 +121,14 @@
         <div class="border-b border-[#e8dedd] p-4">
           <h2 class="text-sm font-bold text-[#4a1c1c]">模擬持股</h2>
           <p class="mt-1 text-xs text-muted">從 {{ d.startDate }} 空手開始，每天照規則操作的結果。這些是之前就該買的，現在不要追。</p>
+          <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
+            <h3 class="font-bold text-[#4a1c1c]">判斷基準</h3>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4">
+              <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，隔天開盤賣。</li>
+              <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或買進後最高收盤價 × {{ trailingRate }}（從高點回落 {{ rules.trailingPercent }}%）。</li>
+              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 19% 降到 13%～16%。</li>
+            </ul>
+          </div>
         </div>
         @if (d.holdings.length) {
           <div class="overflow-x-auto">
@@ -151,6 +159,30 @@
                     <td class="px-3 text-right font-mono">{{ h.entryPrice | number }}</td>
                     <td class="px-4 text-right font-mono">{{ h.weightPercent | number: "1.1-1" }}%</td>
                   </tr>
+                  <!-- 執行計畫：收盤落在哪個區間、要做什麼；highPrice 是新欄位，舊資料沒有就不顯示 -->
+                  @if (h.highPrice) {
+                    <tr>
+                      <td colspan="6" class="px-4 pb-3.5">
+                        <ul class="grid max-w-[calc(100vw-4rem)] gap-1.5 whitespace-normal text-xs sm:max-w-none sm:grid-cols-3" [attr.aria-label]="h.name + '的執行計畫'">
+                          <li class="rounded-lg border px-3 py-2" [class]="h.exitReason ? 'border-[#1d6b47] bg-[#eef6f1]' : 'border-[#e8dedd]'">
+                            <p class="text-muted">收盤跌破 <b class="font-mono text-body">{{ h.stopPrice | number }}</b></p>
+                            <p class="mt-0.5 font-bold">隔天開盤賣 · {{ h.stopReturnPercent > 0 ? "停利" : "停損" }}約 <span [class]="tone(h.stopReturnPercent)">{{ signed(h.stopReturnPercent) }}{{ h.stopReturnPercent | number: "1.0-0" }}%</span></p>
+                            <p class="mt-0.5 text-muted">{{ h.exitReason ? "現在在這裡，下個交易日就賣" : "＝" + basis(h) }}</p>
+                          </li>
+                          <li class="rounded-lg border px-3 py-2" [class]="h.exitReason ? 'border-[#e8dedd]' : 'border-[#4a1c1c] bg-[#fdf7f5]'">
+                            <p class="text-muted"><b class="font-mono text-body">{{ h.stopPrice | number }}</b> ～ <b class="font-mono text-body">{{ h.highPrice | number }}</b></p>
+                            <p class="mt-0.5 font-bold">續抱，不用動作</p>
+                            @if (!h.exitReason) { <p class="mt-0.5 text-muted">現在在這裡，離出場價還有 {{ bufferPercent(h) | number: "1.0-0" }}%</p> }
+                          </li>
+                          <li class="rounded-lg border border-[#e8dedd] px-3 py-2">
+                            <p class="text-muted">收盤超過 <b class="font-mono text-body">{{ h.highPrice | number }}</b>（創新高）</p>
+                            <p class="mt-0.5 font-bold">續抱，出場價提高</p>
+                            <p class="mt-0.5 text-muted">新出場價＝新高 × {{ trailingRate }}</p>
+                          </li>
+                        </ul>
+                      </td>
+                    </tr>
+                  }
                 }
               </tbody>
             </table>
@@ -210,7 +242,7 @@
             <ol class="mt-1.5 list-decimal space-y-1 pl-4">
               <li>交易日晚上 7 點後看最上面的<b>「下個交易日要做的事」</b>。</li>
               <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，金額照建議資金。</li>
-              <li>自己的出場價：買進價 × {{ (100 - rules.stopLossPercent) / 100 }}，和買進後最高收盤價 × {{ (100 - rules.trailingPercent) / 100 }}，取高的。</li>
+              <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價 × {{ trailingRate }}，取高的。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
               <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
             </ol>

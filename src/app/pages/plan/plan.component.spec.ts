@@ -6,7 +6,8 @@ import { PlanComponent } from './plan.component';
 import type { PlanCandidate, PlanData, PlanHolding } from '../../models/plan.model';
 
 const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHolding => ({
-  code: '1000', name, entryDate: '2026/01/02', entryPrice: 100, lastPrice: 88, returnPercent: -12.7, weightPercent: 8, stopPrice: 90, exitReason,
+  code: '1000', name, entryDate: '2026/01/02', entryPrice: 100, lastPrice: 88, returnPercent: -12.7, weightPercent: 8,
+  highPrice: 104, stopPrice: 90, stopBasis: 'STOP', stopReturnPercent: -10.9, exitReason,
 });
 const candidate = (code: string, name: string, action: PlanCandidate['action']): PlanCandidate => ({
   code, name, lastPrice: 50, volatility: 3, averageAmount: 50_000_000, weightPercent: 8.3, action,
@@ -53,6 +54,18 @@ describe('PlanComponent', () => {
     const text = render({ ...plan, market: { ...plan.market, isUp: false }, holdings: [], candidates: [candidate('2000', '候選', 'WAIT')] });
     expect(text).toContain('先不買新股');
     expect(text).toContain('不用動作');
+  });
+
+  it('模擬持股列出三個價格區間要做的事，並標出現在在哪一格', () => {
+    const profit: PlanHolding = { ...holding('賺錢的', null), code: '1001', lastPrice: 220, highPrice: 220, stopPrice: 187, stopBasis: 'TRAILING', stopReturnPercent: 85.3 };
+    const small: PlanHolding = { ...holding('剛買的', null), code: '1002', lastPrice: 100 };
+    const paid: PlanHolding = { ...small, code: '1003', name: '配過息的', stopPrice: 85 };
+    const text = render({ ...plan, holdings: [holding('要賣的', 'STOP'), profit, small, paid] });
+    expect(text).toContain('收盤跌破90隔天開盤賣·停損約-11%現在在這裡，下個交易日就賣');
+    expect(text).toContain('收盤跌破187隔天開盤賣·停利約+85%＝最高收盤價220×0.85187～220續抱，不用動作現在在這裡，離出場價還有15%');
+    expect(text).toContain('收盤超過220（創新高）續抱，出場價提高');
+    expect(text).toContain('＝買進價100×0.990～104');
+    expect(text).toContain('＝買進價100×0.9，已扣掉配息85～104');
   });
 
   it('資料格式不對時顯示讀不到', () => {

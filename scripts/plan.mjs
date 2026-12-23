@@ -45,8 +45,10 @@ function rankCandidates(stocks, date) {
   return list.sort((a, b) => score(a) - score(b) || a.stock.code.localeCompare(b.stock.code));
 }
 
-/** 出場價（還原股價）：停損價和移動停利價，取高的 */
-const stopPrice = (h) => Math.max(h.price * (1 - RULES.stopLossPercent / 100), h.high * (1 - RULES.trailingPercent / 100));
+/** 停損價、移動停利價（還原股價）；出場價是兩個裡面較高的 */
+const lossPrice = (h) => h.price * (1 - RULES.stopLossPercent / 100);
+const trailingPrice = (h) => h.high * (1 - RULES.trailingPercent / 100);
+const stopPrice = (h) => Math.max(lossPrice(h), trailingPrice(h));
 
 /**
  * 從空手開始，每天照規則操作
@@ -87,7 +89,7 @@ function simulate(days, isSkipped = () => false) {
       const i = h.stock.index.get(date);
       if (i !== undefined) {
         h.close = h.stock.closes[i];
-        if (h.close <= stopPrice(h)) h.exitReason ??= h.close <= h.price * (1 - RULES.stopLossPercent / 100) ? 'STOP' : 'TRAILING';
+        if (h.close <= stopPrice(h)) h.exitReason ??= h.close <= lossPrice(h) ? 'STOP' : 'TRAILING';
         h.high = Math.max(h.high, h.close);
       }
       equity += h.shares * h.close;
@@ -116,6 +118,8 @@ const netReturn = (h, price) => round(((price * SELL_COST) / (h.price * BUY_COST
 
 const toHolding = (h, equity) => {
   const rawClose = h.stock.rawCloses.at(-1);
+  const toRaw = (price) => round((price * rawClose) / h.stock.closes.at(-1)); // 還原股價 → 現在看到的股價
+  const exit = stopPrice(h);
   return {
     code: h.stock.code,
     name: h.stock.name,
@@ -124,7 +128,10 @@ const toHolding = (h, equity) => {
     lastPrice: round(rawClose),
     returnPercent: netReturn(h, h.close),
     weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
-    stopPrice: round((stopPrice(h) * rawClose) / h.stock.closes.at(-1)),
+    highPrice: toRaw(h.high),
+    stopPrice: toRaw(exit),
+    stopBasis: lossPrice(h) >= trailingPrice(h) ? 'STOP' : 'TRAILING',
+    stopReturnPercent: netReturn(h, exit),
     exitReason: h.exitReason,
   };
 };

@@ -10,7 +10,10 @@ export interface PlanHolding {
   lastPrice: number;
   returnPercent: number;
   weightPercent: number; // 目前占總資金幾 %
-  stopPrice: number; // 收盤跌破這個價格，隔天開盤賣
+  highPrice: number; // 買進後的最高收盤價；再創新高，出場價就跟著提高
+  stopPrice: number; // 出場價：收盤跌破這個價格，隔天開盤賣
+  stopBasis: PlanExitReason; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價
+  stopReturnPercent: number; // 在出場價賣掉的報酬；大於 0 是停利，小於 0 是停損
   exitReason: PlanExitReason | null; // 有值代表已經跌破，下個交易日開盤要賣
 }
 
