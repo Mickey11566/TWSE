@@ -1,0 +1,10 @@
+# 網站的安全標頭（Cloudflare Pages 會讀這個檔；API 代理的標頭在 cloudflare/proxy.js）
+# 要連新的外部網站時，把它加到 connect-src，不然瀏覽器會擋下來
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://mickey11566.github.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# 同步進來的報表原始檔：畫面只當文字讀，有人直接打開時不執行裡面的程式
+/quant/*
+  Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self'

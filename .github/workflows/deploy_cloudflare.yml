@@ -14,17 +14,27 @@ concurrency:
   group: deploy-cloudflare
   cancel-in-progress: false
 
+# 只需要讀程式碼，不給寫入權限
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '22'
+          persist-credentials: false # 後面的步驟不需要 GitHub 權限
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
-      - run: npm run deploy:cf
+      - run: npm run build:trades
+      - run: npm run build
+      # 部署金鑰只給上傳這一步，前面安裝和建置用到的套件都讀不到
+      - run: npm run upload:cf
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

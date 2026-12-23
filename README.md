@@ -1,6 +1,6 @@
 # Stock
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 19.0.5.
+用 Angular 22 開發，需要 Node 22.22.3 以上（或 24.15、26 以上）。第一次下載或套件更新後，先執行 `npm ci`。
 
 ## Development server
 
@@ -102,14 +102,22 @@ For more information on using the Angular CLI, including detailed command refere
 WordPress.com 免費／個人方案不能裝外掛、不能嵌 iframe，所以把工具放在 Cloudflare Pages（免費），WordPress 頁面放連結按鈕。
 
 1. 到 https://dash.cloudflare.com/sign-up 註冊帳號（免費）
-2. 第一次部署前登入：`npx wrangler@3 login`（會開瀏覽器按允許）
+2. 第一次部署前登入：`npx wrangler login`（會開瀏覽器按允許）
 3. 部署：`npm run deploy:cf`，完成後會印出網址（例如 `https://twse-screener.pages.dev`）
 4. WordPress.com 編輯頁面 → 加「按鈕」區塊 → 連結填上一步的網址
 
 說明：
 - `functions/` 是 Cloudflare 的 API 代理，路徑和 `proxy.conf.json` 一樣（`/twse-api`、`/twse-data`、`/yahoo-api`），程式不用改。
-- 代理邏輯在 `cloudflare/proxy.js`，只允許白名單路徑，快取 10 分鐘。
+- 代理邏輯在 `cloudflare/proxy.js`，只允許畫面會用到的網址，快取 10 分鐘。
 - 更新畫面後重跑 `npm run deploy:cf` 即可。
+
+## 資安設定
+
+- **安全標頭**（`public/_headers`）：網頁只執行本站自己的程式，也不能被別的網站嵌入。要連新的外部網站時，把它加到 `connect-src`，不然瀏覽器會擋下來。
+- **不要寫行內程式**：`<script>` 內容、`onclick` 屬性都會被擋。`angular.json` 的 `inlineCritical` 也因此關掉。
+- **API 代理**：只放行畫面會用到的網址。`cloudflare/proxy.js` 和 WordPress 外掛要一起改，`npm run test:scripts` 會檢查兩邊相同。
+- **部署金鑰**：只給 `deploy_cloudflare.yml` 最後的上傳步驟。`wrangler` 的版本鎖在 `package-lock.json`，不要改回 `npx wrangler@3` 這種每次抓最新版的寫法。
+- **套件漏洞**：定期跑 `npm audit`。Angular 每個大版本大約維護一年半，過期後就不再修補漏洞，要跟著升級。
 
 ## 準時觸發每日更新（Cloudflare Worker）
 
@@ -124,8 +132,8 @@ GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 �
 1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
    - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`
    - Permissions：只加 **Actions → Read and write**
-2. 部署：`npx wrangler@3 deploy -c cloudflare/scheduler/wrangler.toml`
-3. 存入金鑰（貼上後按 Enter）：`npx wrangler@3 secret put GITHUB_TOKEN -c cloudflare/scheduler/wrangler.toml`
+2. 部署：`npx wrangler deploy -c cloudflare/scheduler/wrangler.toml`
+3. 存入金鑰（貼上後按 Enter）：`npx wrangler secret put GITHUB_TOKEN -c cloudflare/scheduler/wrangler.toml`
 
 - 測試：`node --test cloudflare/scheduler/worker.test.mjs`
 - 執行紀錄：Cloudflare 後台 → Workers → `twse-scheduler` → Logs
