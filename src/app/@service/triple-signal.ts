@@ -20,7 +20,7 @@ export const TRIPLE_SIGNAL_CONFIG = {
 };
 
 /** 抓取股價與回測的期間；改期間只要改這裡（range 用 Yahoo 的格式，例如 6mo、1y、2y、5y） */
-export const HISTORY_PERIOD = { range: '2y', label: '近 2 年' };
+export const HISTORY_PERIOD = { range: '5y', label: '近 5 年' };
 
 /** 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null */
 export function parseYahooChart(res: any): StockHistory | null {

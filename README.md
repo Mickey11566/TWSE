@@ -69,7 +69,7 @@ For more information on using the Angular CLI, including detailed command refere
 | 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00、22:00 更新） |
 
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
-- 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 2 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新，平日 21:23 另有備援部署；抓取失敗會沿用線上的舊結果。
+- 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 5 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新，平日 21:23 另有備援部署；抓取失敗會沿用線上的舊結果。
 - 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整。
 - `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。
 - 圖示與顏色說明的文字在 `src/app/shared/legend.ts`，門檻和 wocker 相同，wocker 改了要一起改。
