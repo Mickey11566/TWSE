@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
-import { freshnessNote } from '../../@service/data-freshness';
+import { freshnessNote, isChipStale } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
@@ -68,6 +68,12 @@ export class PlanComponent {
   readonly note = computed(() => {
     const plan = this.data();
     return plan ? freshnessNote(plan.dataDate, this.now()) : null;
+  });
+
+  /** 籌碼資料太久沒更新 */
+  readonly isChipStale = computed(() => {
+    const plan = this.data();
+    return !!plan && isChipStale(plan.chipDate ?? null, plan.dataDate);
   });
 
   /** 下個交易日開盤要賣、要買的 */

@@ -97,6 +97,12 @@ describe('PlanComponent', () => {
     expect(text).toContain('偏弱法人-5%先等');
   });
 
+  it('籌碼太久沒更新時提醒先照普通處理', () => {
+    expect(render({ ...plan, chipDate: '2025/12/12' })).toContain('籌碼資料超過兩週沒更新');
+    TestBed.resetTestingModule();
+    expect(render({ ...plan, chipDate: '2026/01/02' })).not.toContain('籌碼資料超過兩週沒更新');
+  });
+
   it('出場價照籌碼狀態算；之前提高過的寫只升不降', () => {
     const strong: PlanHolding = { ...holding('強的', null), highPrice: 200, stopPrice: 164, stopBasis: 'TRAILING', chip: chip('STRONG', 18) };
     const kept: PlanHolding = { ...holding('提高過', null), code: '1001', highPrice: 200, stopPrice: 180, stopBasis: 'KEPT', chip: chip('NORMAL', 15) };

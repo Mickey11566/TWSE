@@ -103,6 +103,7 @@
 
       <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
         <h2 class="text-sm font-bold text-[#4a1c1c]">籌碼狀態怎麼看@if (d.chipDate) { <span class="ml-2 text-xs font-normal text-muted">用到 {{ d.chipDate }} 那週，每週更新一次</span> }</h2>
+        @if (isChipStale()) { <p role="status" class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">籌碼資料超過兩週沒更新，狀態可能不準。先照「普通」處理：從高點回落 {{ rules.trailingPercent }}% 就賣。</p> }
         <p class="mt-1 text-xs text-muted">看法人在買還是在賣、散戶借多少錢買。用來決定停利要放寬還是縮緊，不用來選股。</p>
         <div class="mt-3 overflow-x-auto">
           <table class="w-full max-w-2xl text-xs">

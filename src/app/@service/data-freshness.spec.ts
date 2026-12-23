@@ -1,4 +1,4 @@
-import { freshnessNote } from './data-freshness';
+import { freshnessNote, isChipStale } from './data-freshness';
 
 /** 台灣時間 → Date */
 const tw = (text: string) => new Date(`${text}:00+08:00`);
@@ -29,5 +29,17 @@ describe('freshnessNote', () => {
   it('星期一收盤前看星期五的資料：不警告', () => {
     expect(freshnessNote('2026/12/25', tw('2026-12-28T08:00'))).toBeNull();
     expect(freshnessNote('2026/12/25', tw('2026-12-28T12:00'))?.isWarning).toBeFalse();
+  });
+});
+
+describe('isChipStale', () => {
+  it('正常用上一週的資料：不提醒，春節連假隔兩週也不提醒', () => {
+    expect(isChipStale('2026/12/18', '2026/12/28')).toBeFalse();
+    expect(isChipStale('2027/02/04', '2027/02/19')).toBeFalse();
+  });
+
+  it('兩週都沒更新，或完全沒有籌碼資料：要提醒', () => {
+    expect(isChipStale('2026/12/18', '2027/01/04')).toBeTrue();
+    expect(isChipStale(null, '2026/12/28')).toBeTrue();
   });
 });

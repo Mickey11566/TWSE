@@ -3,6 +3,8 @@ import type { FreshnessNote } from '../models/plan.model';
 /** 每個交易日約 18:45 更新，最晚抓 19:30；單位是分鐘 */
 const UPDATED_BY = 19 * 60 + 30;
 const MARKET_OPEN = 9 * 60;
+/** 籌碼每週更新，平常最多差 11 天；連假那週會差到 15 天 */
+const CHIP_MAX_DAYS = 16;
 
 /**
  * 操作單是不是最新的；沒問題就回傳 null
@@ -25,6 +27,11 @@ export function freshnessNote(dataDate: string, now = new Date()): FreshnessNote
     return { isWarning: false, text: `這是 ${dataDate} 收盤後的操作單，給今天用的。今晚 7 點左右會換成新的。` };
   }
   return null;
+}
+
+/** 籌碼資料是不是太舊了；沒有籌碼資料也算 */
+export function isChipStale(chipDate: string | null, dataDate: string): boolean {
+  return !chipDate || (Date.parse(dataDate) - Date.parse(chipDate)) / 86_400_000 > CHIP_MAX_DAYS;
 }
 
 const isWeekend = (date: Date) => date.getUTCDay() % 6 === 0;
