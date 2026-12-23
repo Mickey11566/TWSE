@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { BACKTEST_CONFIGS } from '../../@service/backtest';
 import { PORTFOLIO_SLOTS } from '../../@service/portfolio';
 import { YEAR_FILTER } from '../../@service/triple-signal';
@@ -16,7 +17,7 @@ const LONG_TERM = [
 @Component({
   selector: 'app-strategy-guide',
   standalone: true,
-  imports: [CollapsibleComponent],
+  imports: [RouterLink, CollapsibleComponent],
   host: { class: 'block' },
   templateUrl: './strategy-guide.component.html',
 })

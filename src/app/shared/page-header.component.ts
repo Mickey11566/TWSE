@@ -1,7 +1,7 @@
 import { Component, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
-/** 三個畫面共用的標題列；右側額外資訊用內容投影放進來 */
+/** 各畫面共用的標題列；右側額外資訊用內容投影放進來 */
 @Component({
   selector: 'app-page-header',
   standalone: true,
@@ -46,6 +46,7 @@ export class PageHeaderComponent {
 
   readonly links = [
     { path: '/', label: '台股雷達' },
+    { path: '/plan', label: '操作單' },
     { path: '/quant', label: 'AI 量化策略' },
     { path: '/block-warrant', label: '鉅額權證' },
   ];

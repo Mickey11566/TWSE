@@ -1,0 +1,65 @@
+/** 出場原因：比買進價低太多、從最高點回落太多 */
+export type PlanExitReason = 'STOP' | 'TRAILING';
+
+/** 模擬持股；價格是實際股價，報酬含股利、已扣成本 */
+export interface PlanHolding {
+  code: string;
+  name: string;
+  entryDate: string; // YYYY/MM/DD
+  entryPrice: number;
+  lastPrice: number;
+  returnPercent: number;
+  weightPercent: number; // 目前占總資金幾 %
+  stopPrice: number; // 收盤跌破這個價格，隔天開盤賣
+  exitReason: PlanExitReason | null; // 有值代表已經跌破，下個交易日開盤要賣
+}
+
+/** 今天符合條件的股票，照優先順序排 */
+export interface PlanCandidate {
+  code: string;
+  name: string;
+  lastPrice: number;
+  volatility: number; // 平均每天震幅占股價幾 %
+  averageAmount: number; // 20 日平均成交額（元）
+  weightPercent: number; // 建議投入資金幾 %
+  action: 'BUY' | 'HOLDING' | 'WAIT'; // 明天要買、已經持有、沒有空位先等
+}
+
+/** 已出場的交易 */
+export interface PlanTrade {
+  code: string;
+  name: string;
+  entryDate: string;
+  entryPrice: number;
+  exitDate: string;
+  exitPrice: number;
+  returnPercent: number;
+  exitReason: PlanExitReason;
+}
+
+export interface PlanStats {
+  annualPercent: number; // 平均年化報酬
+  totalPercent: number; // 累積報酬
+  maxDrawdownPercent: number; // 最大回撤，用每天的淨值算（負數）
+}
+
+/** 每日排程算好的操作單（scripts/plan.mjs 產生） */
+export interface PlanData {
+  generatedAt: string;
+  dataDate: string; // 股價到哪一天
+  startDate: string; // 回測從哪一天開始
+  market: { close: number; average: number; isUp: boolean }; // 0050 收盤、季線（實際股價）
+  cashPercent: number; // 目前現金占幾 %
+  holdings: PlanHolding[];
+  candidates: PlanCandidate[];
+  closed: PlanTrade[]; // 新的在前面
+  stats: PlanStats & {
+    annualRange: [number, number]; // 多次模擬的年化，去掉頭尾各 10%
+    winRate: number; // 已出場中賺錢的比例 %
+    averageWinPercent: number;
+    averageLossPercent: number;
+    /** 最賺的一筆，以及完全不買這檔時的年化；用來看成績是不是只靠一檔 */
+    best: { name: string; returnPercent: number; annualWithout: number } | null;
+  };
+  marketStats: PlanStats; // 同期 0050 買進持有（含息）
+}

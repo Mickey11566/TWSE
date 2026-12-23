@@ -207,8 +207,8 @@ export function calcBollinger(values: number[], period = 20, k = 2): { upper: nu
   return { upper, middle, lower };
 }
 
-/** 最近 days 天（含今天）的最大值 */
-function rollingMax(values: number[], days: number): number[] {
+/** 今天和前 days 天之中的最大值 */
+export function rollingMax(values: number[], days: number): number[] {
   return values.map((_, i) => {
     let max = -Infinity;
     for (let j = Math.max(0, i - days); j <= i; j++) if (values[j] > max) max = values[j];

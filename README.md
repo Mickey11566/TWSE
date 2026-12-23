@@ -63,6 +63,7 @@ For more information on using the Angular CLI, including detailed command refere
 | 畫面 | 網址 | 資料 |
 |---|---|---|
 | 台股雷達 | `/#/` | TWSE、Yahoo API；入選紀錄讀 `data/triple-trades.json`（部署時算好） |
+| 操作單 | `/#/plan` | `data/plan.json`（部署時算好） |
 | AI 量化策略 | `/#/quant` | `public/quant/*.html`，由 wocker 專案每日同步覆蓋，**不要手改** |
 | 訊號對照 | `/#/quant/compare` | 比對 AI 執行單、鉅額權證主窗、台股雷達（Yahoo 股價） |
 | 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 更新） |
@@ -73,12 +74,18 @@ For more information on using the Angular CLI, including detailed command refere
 - 台股雷達規則（作多）：三條件（MACD 翻正、布林開口、站上上揚月線、量 500 張以上）＋收盤離一年高點 5% 以內 → 隔天開盤買；收盤比買進價低 10%，或從最高收盤價回落 15% → 隔天開盤賣。最多 12 檔，波動小的先買、買多一點。
   - 進場濾網在 `triple-signal.ts` 的 `YEAR_FILTER`，出場規則在 `backtest.ts` 的 `BACKTEST_CONFIGS`，檔數與部位在 `portfolio.ts`。
   - 數字來自 2026/12/23 的研究：上市、上櫃、電子、非電子各分 2008–2017、2017–2026 共八組資料，整體都有效才採用。附近的數字成績差不多，不要再為了回測成績微調。
-  - 試過沒採用：固定停利、大盤 200 日線濾網、SURGE PRO 出場規則、月營收、加碼、期貨避險、波動度控管。
+  - 試過沒採用：固定停利、大盤 200 日線濾網、SURGE PRO 出場規則、月營收、加碼、期貨避險、波動度控管、日週月均線與上下影線（當選股條件或出場條件都沒有變好）、週線 MACD 進場（年化多 1.6%，但單獨檢查沒有比較準）。
+  - 進場條件影響很小：同月份、波動相近的近高點股票，不管有沒有三條件訊號，之後的報酬差不多。要再改善，先看出場、部位和選股範圍，不用再加進場指標。
+- 操作單規則：0050 在季線上時，從離一年高點 5% 以內、站上月線、量 500 張以上、日均成交額 3 千萬以上的上市電子股，挑「波動名次＋成交額名次」最小的補滿 12 檔；出場和台股雷達相同（-10% 停損、回落 15%）。
+  - 數字都在 `src/app/@service/plan-rules.ts`，計算在 `scripts/plan.mjs`，畫面在 `src/app/pages/plan/`。
+  - 和台股雷達的差別：不等三條件訊號，每天都從近高點的股票挑；加了大盤濾網，並排除實際上買不到的冷門股。
+  - 研究結果（2008～2026 年）：年化 18.4%、回撤 -18%；台股雷達同樣滑價是 16.7%、-23%，只買日均 3 千萬以上的是 13.5%、-24%。2017～2021 年操作單比較差（11% 對 19%）。
+  - 畫面上的近 5 年成績是漏掉 15% 股票、跑 100 次的中間值；持股清單是每天照做的那一次。
 - 作空：條件反過來，離一年低點 10% 以內；盤中漲 7% 或從最低收盤價反彈 10% 就回補。回測平均仍小賠，只當風險提醒；沒算平盤以下禁空、強制回補與標借費。
 - 選股只含個股：`isCommonStock()` 排除 00 開頭的 ETF；0050 只用在對照。
 - 報酬含股利（用還原股價），並扣手續費、證交稅、滑價；減資等超過漲跌幅限制的跳空會抹平。
-- 策略對照：同一支指令也會拿均線、20 日突破、KD、RSI 策略來比（`scripts/indicator-strategies.mjs`、`strategy-compare.mjs`），出場與資金規則相同；每次隨機漏掉 15% 訊號、跑 100 次取中間成績。SURGE PRO 只讀報表的月報酬。
-- 畫面上的策略說明在 `strategy-guide.component.*`；其中「長期驗證成績」是固定數字，改規則時要重新研究並更新。
+- 策略對照：同一支指令也會拿均線、20 日突破、KD、RSI 策略來比（`scripts/indicator-strategies.mjs`、`strategy-compare.mjs`），出場與資金規則相同；每次隨機漏掉 15% 訊號、跑 100 次取中間成績；漏不漏由「第幾次、股票、日期」決定，同一份資料重算結果相同。SURGE PRO 只讀報表的月報酬。
+- 畫面上的策略說明在 `strategy-guide.component.*` 和 `plan.component.*`；其中「長期驗證成績」是固定數字，改規則時要重新研究並更新。
 - 排程程式的測試：`npm run test:scripts`。
 - 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整；會多抓 1 年股價來算一年高點。
 - `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。

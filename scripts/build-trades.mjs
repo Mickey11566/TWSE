@@ -1,4 +1,4 @@
-// 部署前先算好「回測全部電子股」，存成 public/data/triple-trades.json，網頁打開就能直接看
+// 部署前先算好「回測全部電子股」和「操作單」，存到 public/data/，網頁打開就能直接看
 // 用法：npm run build:trades（需要 Node 22.18 以上，才能直接執行 .ts）
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { backtestSide } from '../src/app/@service/backtest.ts';
@@ -9,10 +9,13 @@ import {
   parseYahooChart,
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
+import { buildPlan } from './plan.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
-const OUT = new URL('../public/data/triple-trades.json', import.meta.url);
-const LIVE = 'https://twse-screener.pages.dev/data/triple-trades.json';
+const OUT = new URL('../public/data/', import.meta.url);
+const LIVE = 'https://twse-screener.pages.dev/data/';
+const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
+const PLAN_FILE = 'plan.json'; // 操作單
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
@@ -52,25 +55,23 @@ async function electronicStocks() {
 const twNow = new Date(Date.now() + 8 * 3600_000).toISOString();
 const unfinishedDay = twNow.slice(11, 13) < '14' ? twNow.slice(0, 10).replaceAll('-', '/') : null;
 
-/** 抓一檔的股價並跑三條件回測（作多、作空） */
-async function backtest({ code, name }) {
-  const history = parseYahooChart(
-    await getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery()}`),
-  );
-  if (!history) return null; // 剛上市，資料不足
-  if (history.fullDates.at(-1) === unfinishedDay) {
+/** 抓一檔的股價；剛上市、資料不足時回傳 null */
+async function loadHistory(code) {
+  const history = parseYahooChart(await getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery()}`));
+  if (history?.fullDates.at(-1) === unfinishedDay) {
     for (const v of Object.values(history)) if (Array.isArray(v)) v.pop();
   }
+  return history;
+}
+
+/** 一檔股票的三條件回測（作多、作空） */
+async function backtest({ code, name }) {
+  const history = await loadHistory(code);
+  if (!history) return null;
   const trades = ['LONG', 'SHORT'].flatMap((side) =>
     backtestSide(code, name, history, findTripleSignalIndexes(history, side), side),
   );
   return { code, name, history, trades };
-}
-
-/** 0050 還原股價（含息），當作大盤對照 */
-async function marketHistory() {
-  const history = parseYahooChart(await getJson(`${YAHOO}/0050.TW?${yahooHistoryQuery()}`));
-  return { dates: history.fullDates, closes: history.closes.map((c, i) => c * history.adjusts[i]) };
 }
 
 /** 今天不能融券的股票（停券，或融券限額是 0）；抓不到就不標示 */
@@ -88,10 +89,11 @@ async function noShortCodes(stocks) {
   }
 }
 
-/** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄 */
-async function compareStrategies(results) {
+/** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄；market 是 0050 */
+function compareStrategies(results, market) {
   try {
-    return buildCompare(results, await marketHistory());
+    const closes = market.closes.map((c, i) => c * market.adjusts[i]); // 還原股價（含息）
+    return buildCompare(results, { dates: market.fullDates, closes });
   } catch (e) {
     console.warn(`::warning::策略對照算不出來，網頁會先不顯示：${e.message}`);
     return undefined;
@@ -123,27 +125,42 @@ async function build() {
   const dataDate = results.map((r) => r.history.fullDates.at(-1)).sort().at(-1) ?? '';
   const trades = results.flatMap((r) => r.trades);
   trades.sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
-  const [compare, noShortSelling] = await Promise.all([compareStrategies(results), noShortCodes(stocks)]);
-  return { generatedAt: new Date().toISOString(), dataDate, total: stocks.length, failed, trades, noShortSelling, compare };
+  const [market, noShortSelling] = await Promise.all([loadHistory('0050').catch(() => null), noShortCodes(stocks)]);
+  const info = { generatedAt: new Date().toISOString(), dataDate };
+  console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
+  await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
+  await saveOrKeepLive(PLAN_FILE, 'holdings', () => {
+    if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
+    return { ...info, ...buildPlan(results, market) };
+  });
 }
 
-async function save(data) {
-  await mkdir(new URL('.', OUT), { recursive: true });
-  await writeFile(OUT, JSON.stringify(data));
-  console.log(`股價到 ${data.dataDate}，${data.total} 檔（失敗 ${data.failed}），${data.trades.length} 筆紀錄`);
+async function save(file, data) {
+  await mkdir(OUT, { recursive: true });
+  await writeFile(new URL(file, OUT), JSON.stringify(data));
+}
+
+/** 算不出來不能擋住網站部署：沿用線上上一次的結果；線上也沒有就刪掉檔案，網頁會顯示讀不到 */
+async function saveOrKeepLive(file, listKey, create) {
+  try {
+    await save(file, await create());
+  } catch (e) {
+    console.warn(`::warning::${file} 算不出來，改用線上舊結果：${e.message}`);
+    try {
+      const live = await getJson(LIVE + file);
+      if (!Array.isArray(live[listKey])) throw new Error('格式不對');
+      await save(file, live);
+    } catch (e2) {
+      console.warn(`::warning::線上也沒有 ${file}：${e2.message}`);
+      await rm(new URL(file, OUT), { force: true });
+    }
+  }
 }
 
 try {
-  await save(await build());
+  await build();
 } catch (e) {
-  // 回測失敗不能擋住網站部署：沿用線上上一次的結果
-  console.warn(`::warning::回測失敗，改用線上舊結果：${e.message}`);
-  try {
-    const live = await getJson(LIVE);
-    if (!Array.isArray(live.trades)) throw new Error('格式不對');
-    await save(live);
-  } catch (e2) {
-    console.warn(`::warning::線上也沒有舊結果，網頁會改用瀏覽器自己抓：${e2.message}`);
-    await rm(OUT, { force: true });
-  }
+  const fail = () => Promise.reject(e);
+  await saveOrKeepLive(TRADES_FILE, 'trades', fail);
+  await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
 }

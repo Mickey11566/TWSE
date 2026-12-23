@@ -1,0 +1,210 @@
+// 算「操作單」：大盤在季線上時，從貼近一年高點的股票裡，挑波動小、還沒被炒熱的補滿 12 檔
+// 規則的數字在 src/app/@service/plan-rules.ts
+import { PLAN_RULES as RULES, planWeight } from '../src/app/@service/plan-rules.ts';
+import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
+import { fixedRandom } from './strategy-compare.mjs';
+
+const RUNS = 100;
+const SKIP_RATE = 0.15;
+const CANDIDATE_LIMIT = 20;
+const BUY_COST = 1 + (RULES.feePercent + RULES.slippagePercent) / 100;
+const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePercent) / 100;
+
+const round = (value, digits = 2) => Number(value.toFixed(digits));
+const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : 0);
+
+/** 先算好每天要用的數字；opens、closes 是還原股價（含息），rawOpens、rawCloses 是實際股價 */
+function prepare({ code, name, history }) {
+  const { adjusts, volumes, volatility, fullDates, startIndex } = history;
+  const opens = history.opens.map((p, i) => p * adjusts[i]);
+  const closes = history.closes.map((p, i) => p * adjusts[i]);
+  const ma = calcSMA(closes, RULES.stockMaDays);
+  const high = rollingMax(closes, RULES.yearHighDays);
+  const amount = calcSMA(history.closes.map((c, i) => c * volumes[i]), 20);
+  const isCandidate = (i) =>
+    i >= Math.max(startIndex, RULES.yearHighDays) &&
+    volumes[i] >= RULES.minVolumeLots * 1000 &&
+    amount[i] >= RULES.minAverageAmount &&
+    closes[i] > ma[i] &&
+    closes[i] > high[i] * (1 - RULES.nearHighPercent / 100);
+  const index = new Map(fullDates.map((date, i) => [date, i]));
+  return { code, name, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isCandidate, index };
+}
+
+/** 某一天的候選股，優先的排前面：波動名次＋成交額名次，加起來越小越優先 */
+function rankCandidates(stocks, date) {
+  const list = stocks.flatMap((stock) => {
+    const i = stock.index.get(date);
+    return i !== undefined && stock.isCandidate(i) ? [{ stock, volatility: stock.volatility[i], amount: stock.amount[i] }] : [];
+  });
+  const rankBy = (key) => new Map([...list].sort((a, b) => a[key] - b[key]).map((c, rank) => [c, rank]));
+  const calm = rankBy('volatility');
+  const quiet = rankBy('amount');
+  const score = (c) => calm.get(c) + quiet.get(c);
+  return list.sort((a, b) => score(a) - score(b) || a.stock.code.localeCompare(b.stock.code));
+}
+
+/** 出場價（還原股價）：停損價和移動停利價，取高的 */
+const stopPrice = (h) => Math.max(h.price * (1 - RULES.stopLossPercent / 100), h.high * (1 - RULES.trailingPercent / 100));
+
+/**
+ * 從空手開始，每天照規則操作
+ * @param days 每個交易日的 { date, isUp, candidates }，由舊到新
+ * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
+ */
+function simulate(days, isSkipped = () => false) {
+  let cash = 1;
+  let equity = 1;
+  let orders = [];
+  const holding = new Map();
+  const closed = [];
+  const curve = [];
+  for (const { date, isUp, candidates } of days) {
+    // 開盤先賣：昨天收盤已經跌破出場價的；停牌就等下一個交易日
+    for (const h of [...holding.values()]) {
+      const i = h.stock.index.get(date);
+      if (!h.exitReason || i === undefined) continue;
+      cash += h.shares * h.stock.opens[i] * SELL_COST;
+      closed.push({ ...h, exitIndex: i });
+      holding.delete(h.stock.code);
+    }
+    // 開盤再買：照昨天收盤的順序補滿空位
+    for (const { stock, volatility } of orders) {
+      if (holding.size >= RULES.slots) break;
+      const i = stock.index.get(date);
+      if (i === undefined || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
+      const target = (equity * planWeight(volatility)) / 100;
+      const cost = Math.min(target, cash);
+      if (cost < target * 0.3) break; // 剩下的錢太少，買了也沒意義
+      cash -= cost;
+      const price = stock.opens[i];
+      holding.set(stock.code, { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), high: price, close: price, exitReason: null });
+    }
+    // 收盤：跌破出場價就記下來，明天開盤賣
+    equity = cash;
+    for (const h of holding.values()) {
+      const i = h.stock.index.get(date);
+      if (i !== undefined) {
+        h.close = h.stock.closes[i];
+        if (h.close <= stopPrice(h)) h.exitReason ??= h.close <= h.price * (1 - RULES.stopLossPercent / 100) ? 'STOP' : 'TRAILING';
+        h.high = Math.max(h.high, h.close);
+      }
+      equity += h.shares * h.close;
+    }
+    curve.push(equity);
+    orders = isUp ? candidates : [];
+  }
+  return { cash, equity, holding, closed, orders, curve };
+}
+
+/** 每日淨值 → 年化、累積、最大回撤 % */
+function curveStats(dates, curve) {
+  const years = (new Date(dates.at(-1)) - new Date(dates[0])) / (365.25 * 86_400_000);
+  const total = curve.at(-1) / curve[0];
+  let peak = 0;
+  let drawdown = 0;
+  for (const value of curve) {
+    peak = Math.max(peak, value);
+    drawdown = Math.min(drawdown, value / peak - 1);
+  }
+  return { annualPercent: round((total ** (1 / years) - 1) * 100, 1), totalPercent: round((total - 1) * 100, 1), maxDrawdownPercent: round(drawdown * 100, 1) };
+}
+
+/** 扣掉成本後的報酬 % */
+const netReturn = (h, price) => round(((price * SELL_COST) / (h.price * BUY_COST) - 1) * 100);
+
+const toHolding = (h, equity) => {
+  const rawClose = h.stock.rawCloses.at(-1);
+  return {
+    code: h.stock.code,
+    name: h.stock.name,
+    entryDate: h.stock.dates[h.entryIndex],
+    entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+    lastPrice: round(rawClose),
+    returnPercent: netReturn(h, h.close),
+    weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
+    stopPrice: round((stopPrice(h) * rawClose) / h.stock.closes.at(-1)),
+    exitReason: h.exitReason,
+  };
+};
+
+const toTrade = (h) => ({
+  code: h.stock.code,
+  name: h.stock.name,
+  entryDate: h.stock.dates[h.entryIndex],
+  entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+  exitDate: h.stock.dates[h.exitIndex],
+  exitPrice: round(h.stock.rawOpens[h.exitIndex]),
+  returnPercent: netReturn(h, h.stock.opens[h.exitIndex]),
+  exitReason: h.exitReason,
+});
+
+/**
+ * @param stocks [{ code, name, history }]，history 是 parseYahooChart 的結果
+ * @param market 0050 的 history
+ */
+export function buildPlan(stocks, market) {
+  const prepared = stocks.map(prepare);
+  const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
+  const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
+
+  const firstDate = market.fullDates[Math.max(market.startIndex, RULES.marketMaDays)];
+  const days = market.fullDates.flatMap((date, i) =>
+    date < firstDate ? [] : [{ date, isUp: marketCloses[i] >= marketMa[i], candidates: rankCandidates(prepared, date) }],
+  );
+  const dates = days.map((d) => d.date);
+
+  const main = simulate(days);
+  // 每次隨機漏掉 15% 的股票，跑很多次取中間成績，避免只是剛好買到某幾檔；excluded 是完全不買的股票
+  const manyRuns = (excluded) => {
+    const runs = Array.from({ length: RUNS }, (_, run) => {
+      const isSkipped = (code, date) => code === excluded || fixedRandom(`${run} ${code} ${date}`) < SKIP_RATE;
+      return curveStats(dates, simulate(days, isSkipped).curve);
+    });
+    return (key, ratio) => runs.map((r) => r[key]).sort((a, b) => a - b)[Math.floor(RUNS * ratio)];
+  };
+  const at = manyRuns();
+
+  // 明天買得到幾檔：扣掉明天要賣的之後，還有幾個空位
+  const holdings = [...main.holding.values()].map((h) => toHolding(h, main.equity));
+  let free = RULES.slots - holdings.filter((h) => !h.exitReason).length;
+  const candidates = days.at(-1).candidates.slice(0, CANDIDATE_LIMIT).map(({ stock, volatility, amount }) => {
+    const isHolding = main.holding.has(stock.code);
+    const isBuy = !isHolding && days.at(-1).isUp && free > 0;
+    if (isBuy) free--;
+    return {
+      code: stock.code,
+      name: stock.name,
+      lastPrice: round(stock.rawCloses.at(-1)),
+      volatility: round(volatility),
+      averageAmount: Math.round(amount),
+      weightPercent: round(planWeight(volatility), 1),
+      action: isHolding ? 'HOLDING' : isBuy ? 'BUY' : 'WAIT',
+    };
+  });
+
+  const closed = main.closed.map(toTrade).sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
+  const wins = closed.filter((t) => t.returnPercent > 0);
+  const losses = closed.filter((t) => t.returnPercent <= 0);
+  const [best] = [...wins].sort((a, b) => b.returnPercent - a.returnPercent);
+  const scale = market.closes.at(-1) / marketCloses.at(-1);
+  return {
+    startDate: dates[0],
+    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: days.at(-1).isUp },
+    cashPercent: round((main.cash / main.equity) * 100, 1),
+    holdings,
+    candidates,
+    closed,
+    stats: {
+      annualPercent: at('annualPercent', 0.5),
+      totalPercent: at('totalPercent', 0.5),
+      maxDrawdownPercent: at('maxDrawdownPercent', 0.5),
+      annualRange: [at('annualPercent', 0.1), at('annualPercent', 0.9)],
+      winRate: round((wins.length / (closed.length || 1)) * 100, 1),
+      averageWinPercent: round(average(wins.map((t) => t.returnPercent)), 1),
+      averageLossPercent: round(average(losses.map((t) => t.returnPercent)), 1),
+      best: best ? { name: best.name, returnPercent: best.returnPercent, annualWithout: manyRuns(best.code)('annualPercent', 0.5) } : null,
+    },
+    marketStats: curveStats(dates, marketCloses.slice(-dates.length)),
+  };
+}

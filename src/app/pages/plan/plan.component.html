@@ -1,0 +1,261 @@
+<div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
+  <app-page-header title="操作單" [badge]="'最多 ' + rules.slots + ' 檔'" subtitle="每個交易日晚上更新：下個交易日要賣什麼、買什麼">
+    @if (data(); as d) {
+      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-[#4a3939]" title="用到哪一天的收盤價">資料基準日 {{ d.dataDate }}</span>
+    }
+  </app-page-header>
+
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    @if (data(); as d) {
+      <!-- 第一眼：能不能買、下個交易日要做什麼 -->
+      <section
+        class="rounded-xl border p-4.5 shadow-xs"
+        [class]="d.market.isUp ? 'border-[#e8c7b8] bg-[#fffaf8]' : 'border-amber-300 bg-amber-50'"
+      >
+        <h2 class="text-base font-bold text-[#4a1c1c]">{{ d.market.isUp ? "大盤在季線上，可以買新股" : "大盤在季線下，先不買新股" }}</h2>
+        <p class="mt-1 text-xs text-[#523d3d]">
+          0050 收盤 <b class="font-mono">{{ d.market.close }}</b>，季線（{{ rules.marketMaDays }} 日均線）<b class="font-mono">{{ d.market.average }}</b>。
+          @if (!d.market.isUp) { 手上的股票照出場價處理就好。 }
+        </p>
+
+        <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日要做的事</h3>
+        @if (sells().length + buys().length === 0) {
+          <p class="mt-1.5 text-sm text-[#523d3d]">不用動作。</p>
+        } @else {
+          <ul class="mt-2 space-y-1.5 text-sm">
+            @for (h of sells(); track h.code) {
+              <li>
+                <span class="mr-2 rounded bg-[#1d6b47] px-2 py-0.5 text-xs font-bold text-white">開盤賣出</span>
+                <b>{{ h.name }}</b><span class="ml-1.5 font-mono text-xs text-[#705e5e]">{{ h.code }}</span>
+                <span class="ml-1 text-xs text-[#705e5e]">收盤 {{ h.lastPrice }}，跌破出場價 {{ h.stopPrice }}（{{ exitReasons[h.exitReason!] }}）</span>
+              </li>
+            }
+            @for (c of buys(); track c.code) {
+              <li>
+                <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
+                <b>{{ c.name }}</b><span class="ml-1.5 font-mono text-xs text-[#705e5e]">{{ c.code }}</span>
+                <span class="ml-1 text-xs text-[#705e5e]">投入總資金的 {{ c.weightPercent }}%</span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">平均年化報酬（近 5 年回測）</p>
+          <p class="mt-2 font-mono text-3xl font-extrabold" [class]="tone(d.stats.annualPercent)">{{ signed(d.stats.annualPercent) }}{{ d.stats.annualPercent | number: "1.1-1" }}%</p>
+          <p class="mt-2 text-xs text-[#705e5e]">
+            同期 0050 {{ signed(d.marketStats.annualPercent) }}{{ d.marketStats.annualPercent | number: "1.1-1" }}%
+            @if (d.stats.best; as best) { · 不買{{ best.name }}剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}% }
+            <br /><b>長期（2008 年起）約 {{ longTerm[0].annual }}，以這個為準</b>
+          </p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">最大回撤（近 5 年回測）</p>
+          <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.stats.maxDrawdownPercent | number: "1.1-1" }}%</p>
+          <p class="mt-2 text-xs text-[#705e5e]">從最高點最多跌多少 · 同期 0050 {{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%</p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">勝率（已出場 {{ d.closed.length }} 筆）</p>
+          <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.stats.winRate | number: "1.0-1" }}%</p>
+          <p class="mt-2 text-xs text-[#705e5e]">
+            賺的平均 <b class="price-up">+{{ d.stats.averageWinPercent | number: "1.0-1" }}%</b>，賠的平均
+            <b class="price-down">{{ d.stats.averageLossPercent | number: "1.0-1" }}%</b>
+          </p>
+        </article>
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <p class="text-xs font-semibold text-[#705e5e]">模擬持股</p>
+          <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.holdings.length }}<span class="ml-1 font-sans text-xs font-medium text-[#7a605a]">／ {{ rules.slots }} 檔</span></p>
+          <p class="mt-2 text-xs text-[#705e5e]">現金 {{ d.cashPercent | number: "1.0-0" }}%</p>
+        </article>
+      </section>
+
+      <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
+        <div class="border-b border-[#e8dedd] p-4">
+          <h2 class="text-sm font-bold text-[#4a1c1c]">今天的排名</h2>
+          <p class="mt-1 text-xs text-[#705e5e]">
+            @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
+            股票離一年高點 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
+          </p>
+        </div>
+        @if (d.candidates.length) {
+          <div class="overflow-x-auto">
+            <table class="w-full whitespace-nowrap text-sm">
+              <thead class="bg-[#f8f4f3] text-xs text-[#705e5e]">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">股票</th>
+                  <th class="px-3 text-right font-semibold">收盤</th>
+                  <th class="px-3 text-right font-semibold" title="投入總資金的幾 %">建議資金</th>
+                  <th class="px-3 text-right font-semibold">模擬組合</th>
+                  <th class="px-3 text-right font-semibold" title="平均每天的震幅占股價幾 %">波動</th>
+                  <th class="px-4 text-right font-semibold" title="20 日平均成交額">日均成交額</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of d.candidates; track c.code; let i = $index) {
+                  <tr class="border-t border-[#f2e9e8]">
+                    <td class="px-4 py-2.5">
+                      <span class="mr-2 inline-block w-5 text-right font-mono text-xs text-[#8c7a77]">{{ i + 1 }}</span>
+                      <a [href]="yahooUrl(c.code, 'TWSE')" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]"><b>{{ c.name }}</b><span class="ml-1.5 font-mono text-xs text-[#705e5e]">{{ c.code }}</span></a>
+                    </td>
+                    <td class="px-3 text-right font-mono">{{ c.lastPrice | number }}</td>
+                    <td class="px-3 text-right font-mono font-bold">{{ c.weightPercent | number: "1.1-1" }}%</td>
+                    <td class="px-3 text-right text-xs" [class.font-bold]="c.action === 'BUY'" [class.price-up]="c.action === 'BUY'">{{ actions[c.action] }}</td>
+                    <td class="px-3 text-right font-mono">{{ c.volatility | number: "1.1-1" }}%</td>
+                    <td class="px-4 text-right font-mono">{{ c.averageAmount / 1e8 | number: "1.1-1" }} 億</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="p-6 text-center text-sm text-[#705e5e]">今天沒有符合條件的股票。</p>
+        }
+      </section>
+
+      <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
+        <div class="border-b border-[#e8dedd] p-4">
+          <h2 class="text-sm font-bold text-[#4a1c1c]">模擬持股</h2>
+          <p class="mt-1 text-xs text-[#705e5e]">從 {{ d.startDate }} 空手開始，每天照規則操作的結果。這些是之前就該買的，現在不要追。</p>
+        </div>
+        @if (d.holdings.length) {
+          <div class="overflow-x-auto">
+            <table class="w-full whitespace-nowrap text-sm">
+              <thead class="bg-[#f8f4f3] text-xs text-[#705e5e]">
+                <tr>
+                  <th class="px-4 py-2.5 text-left font-semibold">股票／買進日</th>
+                  <th class="px-3 text-right font-semibold">買進價</th>
+                  <th class="px-3 text-right font-semibold">現價</th>
+                  <th class="px-3 text-right font-semibold" title="含股利、已扣成本">報酬</th>
+                  <th class="px-3 text-right font-semibold">占資金</th>
+                  <th class="px-4 text-right font-semibold" title="收盤跌破這個價格，隔天開盤賣">出場價</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (h of d.holdings; track h.code) {
+                  <tr class="border-t border-[#f2e9e8]">
+                    <td class="px-4 py-2.5">
+                      <a [href]="yahooUrl(h.code, 'TWSE')" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]"><b>{{ h.name }}</b><span class="ml-1.5 font-mono text-xs text-[#705e5e]">{{ h.code }}</span></a>
+                      <p class="mt-0.5 font-mono text-[11px] text-[#705e5e]">{{ h.entryDate }}</p>
+                    </td>
+                    <td class="px-3 text-right font-mono">{{ h.entryPrice | number }}</td>
+                    <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
+                    <td class="px-3 text-right font-mono font-bold" [class]="tone(h.returnPercent)">{{ signed(h.returnPercent) }}{{ h.returnPercent | number: "1.1-1" }}%</td>
+                    <td class="px-3 text-right font-mono">{{ h.weightPercent | number: "1.1-1" }}%</td>
+                    <td class="px-4 text-right font-mono">
+                      {{ h.stopPrice | number }}
+                      @if (h.exitReason) { <span class="ml-1 rounded bg-[#1d6b47] px-1.5 py-0.5 font-sans text-[11px] font-bold text-white">已跌破</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="p-6 text-center text-sm text-[#705e5e]">目前空手。</p>
+        }
+      </section>
+
+      <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
+        <h2 class="border-b border-[#e8dedd] p-4 text-sm font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-[#705e5e]">{{ d.closed.length }} 筆，新的在前面</span></h2>
+        <div class="overflow-x-auto">
+          <table class="w-full whitespace-nowrap text-sm">
+            <thead class="bg-[#f8f4f3] text-xs text-[#705e5e]">
+              <tr>
+                <th class="px-4 py-2.5 text-left font-semibold">股票</th>
+                <th class="px-3 text-right font-semibold">買進</th>
+                <th class="px-3 text-right font-semibold">賣出</th>
+                <th class="px-3 text-right font-semibold" title="含股利、已扣成本">報酬</th>
+                <th class="px-4 text-right font-semibold">原因</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of d.closed.slice(0, closedLimit()); track t.code + t.entryDate) {
+                <tr class="border-t border-[#f2e9e8]">
+                  <td class="px-4 py-2.5"><b>{{ t.name }}</b><span class="ml-1.5 font-mono text-xs text-[#705e5e]">{{ t.code }}</span></td>
+                  <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-[11px] text-[#705e5e]">{{ t.entryDate }}</p></td>
+                  <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-[11px] text-[#705e5e]">{{ t.exitDate }}</p></td>
+                  <td class="px-3 text-right font-mono font-bold" [class]="tone(t.returnPercent)">{{ signed(t.returnPercent) }}{{ t.returnPercent | number: "1.1-1" }}%</td>
+                  <td class="px-4 text-right text-xs text-[#705e5e]">{{ exitReasons[t.exitReason] }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (d.closed.length > closedLimit()) {
+          <button (click)="closedLimit.set(closedLimit() + closedPageSize)" class="tap w-full border-t border-[#e8dedd] py-3 text-xs font-bold text-[#4a1c1c]">
+            再顯示 {{ closedPageSize }} 筆（還有 {{ d.closed.length - closedLimit() }} 筆）
+          </button>
+        }
+      </section>
+
+      <app-collapsible title="規則與建議做法" key="plan-guide">
+        <div class="mt-3 grid gap-x-8 gap-y-5 text-xs leading-relaxed text-[#523d3d] md:grid-cols-2">
+          <section>
+            <h3 class="font-bold text-[#4a1c1c]">規則（上市電子股，不含 ETF）</h3>
+            <ol class="mt-1.5 list-decimal space-y-1 pl-4">
+              <li><b>看大盤</b>：0050 收盤在季線之上，才買新股。</li>
+              <li><b>挑強勢</b>：離一年最高點 {{ rules.nearHighPercent }}% 以內、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
+              <li><b>排順序</b>：波動小、成交額小（還沒被炒熱）的優先，補滿 {{ rules.slots }} 檔。</li>
+              <li><b>停損</b>：收盤比買進價低 {{ rules.stopLossPercent }}%，隔天開盤賣。</li>
+              <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%，隔天開盤賣。</li>
+            </ol>
+          </section>
+          <section>
+            <h3 class="font-bold text-[#4a1c1c]">建議做法</h3>
+            <ol class="mt-1.5 list-decimal space-y-1 pl-4">
+              <li>交易日晚上 7 點後看最上面的<b>「下個交易日要做的事」</b>。</li>
+              <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，金額照建議資金。</li>
+              <li>自己的出場價：買進價 × {{ (100 - rules.stopLossPercent) / 100 }}，和買進後最高收盤價 × {{ (100 - rules.trailingPercent) / 100 }}，取高的。</li>
+              <li>賣掉後空出來的位子，再照當天的排名補。</li>
+              <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
+            </ol>
+          </section>
+        </div>
+
+        <details class="mt-4 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">長期驗證成績（2008～2026 年）</summary>
+          <table class="mt-2 w-full max-w-xl">
+            <thead>
+              <tr class="border-b border-[#e8dedd] text-[#705e5e]">
+                <th class="py-1.5 pr-2 text-left font-semibold">策略</th>
+                <th class="whitespace-nowrap px-2 text-right font-semibold">年化報酬</th>
+                <th class="whitespace-nowrap pl-2 text-right font-semibold">最大回撤</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of longTerm; track row.name) {
+                <tr class="border-b border-[#f2e9e8]" [class.font-bold]="row.isMine">
+                  <td class="py-1.5 pr-2">{{ row.name }}</td>
+                  <td class="px-2 text-right font-mono price-up">{{ row.annual }}</td>
+                  <td class="pl-2 text-right font-mono">{{ row.drawdown }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="mt-2 text-[#705e5e]">含股利、已扣手續費和稅，滑價依成交額抓單邊 0.1%～0.5%，回撤用每日淨值算。這是 2026/12/23 的研究結果，不會每天更新。</p>
+        </details>
+
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]" open>
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">使用前要知道的限制</summary>
+          <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
+            <li>近 5 年的年化特別高，不能當成以後的預期。</li>
+            @if (d.stats.best; as best) {
+              <li>獲利靠少數大漲的股票：近 5 年最賺的是{{ best.name }}（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 14.5%。</li>
+            }
+            <li>不是每段時間都比較好：2017～2021 年年化約 11%，比三條件的 19% 差。</li>
+            <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
+            <li>規則是看過歷史資料後選的，而且只算現在還上市的公司，成績偏樂觀。</li>
+          </ul>
+        </details>
+        <p class="mt-3 text-[11px] text-[#705e5e]">以上依回測結果整理，不是投資建議。</p>
+      </app-collapsible>
+    } @else if (data() === null) {
+      <p class="rounded-xl border border-[#e8dedd] bg-white p-8 text-center text-sm text-[#705e5e]">讀不到操作單資料，請稍後重新整理。</p>
+    } @else {
+      <p class="rounded-xl border border-[#e8dedd] bg-white p-8 text-center text-sm text-[#705e5e]">載入中…</p>
+    }
+  </main>
+  <app-back-to-top />
+</div>

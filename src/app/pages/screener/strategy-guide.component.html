@@ -36,6 +36,7 @@
           <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
           <li>「持有中」是之前就該買的，現在不要追。</li>
         </ol>
+        <p class="mt-2">想每天照著做，建議看<a routerLink="/plan" class="font-bold text-[#8f2d1e] underline underline-offset-4">「操作單」</a>：回測的回撤較小，也排除了買不到的冷門股。</p>
       }
     </section>
   </div>
@@ -89,13 +90,29 @@
   @if (!isShort()) {
     <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
       <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用的方法</summary>
-      <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
-        <li><b>固定停利 20%、30%</b>：會大漲的股票太早賣掉，年化少 4%～6%。</li>
-        <li><b>大盤跌破 200 日線就不買</b>：回撤只少 1%，年化也少 2%。</li>
-        <li><b>SURGE PRO 的出場規則</b>：25 天到期就賣，套在這裡會賠錢。</li>
-        <li><b>月營收成長</b>：在電子股沒有幫助，成長最多的反而最差。</li>
-        <li><b>加碼、期貨避險、依波動減碼</b>：年化和回撤沒辦法同時變好。</li>
-      </ul>
+      <p class="mt-2">重點：獲利主要來自<b>「貼近一年高點」</b>和<b>「讓賺的股票繼續漲」</b>，多加進場條件幫助不大。</p>
+      <div class="mt-2 grid gap-x-8 gap-y-3 leading-relaxed md:grid-cols-2">
+        <section>
+          <h4 class="font-semibold text-[#4a1c1c]">選股與進場</h4>
+          <ul class="mt-1 list-disc space-y-1 pl-4">
+            <li><b>再加均線條件</b>（季線、半年線、年線，日週月 MA20）：選到的股票 99% 以上已經站上，加了沒差別；要求多頭排列，年化反而少約 1%。</li>
+            <li><b>看上下影線</b>：不買長上影線，年化少約 1%；只買長下影線，少約 6%。影線長短和之後的漲跌幾乎無關。</li>
+            <li><b>週線 MACD 翻正也買</b>：回測年化多 1.6%，但單獨檢查並沒有比較準，可能只是運氣。</li>
+            <li><b>月營收成長</b>：在電子股沒有幫助，成長最多的反而最差。</li>
+            <li><b>大盤跌破 200 日線就不買</b>：回撤只少 1%，年化也少 2%。</li>
+          </ul>
+        </section>
+        <section>
+          <h4 class="font-semibold text-[#4a1c1c]">出場與資金</h4>
+          <ul class="mt-1 list-disc space-y-1 pl-4">
+            <li><b>固定停利 20%、30%</b>：會大漲的股票太早賣掉，年化少 4%～6%。</li>
+            <li><b>跌破月線或季線就賣</b>：賣太早，年化少 2%～5%。</li>
+            <li><b>出現長上影線就賣</b>：年化少 3%～5%。</li>
+            <li><b>SURGE PRO 的出場規則</b>：25 天到期就賣，套在這裡會賠錢。</li>
+            <li><b>加碼、期貨避險、依波動減碼</b>：年化和回撤沒辦法同時變好。</li>
+          </ul>
+        </section>
+      </div>
     </details>
   }
 
@@ -105,6 +122,7 @@
       <li>規則是看過歷史資料後選出來的，未來成績通常會比回測差。</li>
       <li>只算現在還上市的公司，已下市的沒算進去，成績偏樂觀。</li>
       <li>大約六成的交易會賠錢，獲利靠少數大漲的股票，漏買就會差很多。</li>
+      <li>獲利有一大部分來自成交量小的股票：只買日均成交額 3 千萬以上的，長期年化會從約 17% 降到 13.5%。</li>
       <li>回測中會連賠 12 次左右，也曾約兩年沒有創新高（例如 2021/04～2023/05）。</li>
       <li>收盤才判斷停損，遇到連續跌停，單筆虧損可能超過 10%（回測最多賠 25%）。</li>
     </ul>
