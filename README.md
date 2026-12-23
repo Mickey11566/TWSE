@@ -85,6 +85,26 @@ WordPress.com 免費／個人方案不能裝外掛、不能嵌 iframe，所以�
 - 代理邏輯在 `cloudflare/proxy.js`，只允許白名單路徑，快取 10 分鐘。
 - 更新畫面後重跑 `npm run deploy:cf` 即可。
 
+## 準時觸發每日更新（Cloudflare Worker）
+
+GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 分鐘檢查一次（平日 18:00～20:50），時間到了就啟動更新；失敗會重試，每天最多 3 次。
+
+| 更新 | 時間 |
+|---|---|
+| 法人籌碼 | 18:00 |
+| AI 報表（wocker） | 法人完成後，最晚等到 19:30 |
+| 鉅額權證 | 19:00 |
+
+1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
+   - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`
+   - Permissions：只加 **Actions → Read and write**
+2. 部署：`npx wrangler@3 deploy -c cloudflare/scheduler/wrangler.toml`
+3. 存入金鑰（貼上後按 Enter）：`npx wrangler@3 secret put GITHUB_TOKEN -c cloudflare/scheduler/wrangler.toml`
+
+- 測試：`node --test cloudflare/scheduler/worker.test.mjs`
+- 執行紀錄：Cloudflare 後台 → Workers → `twse-scheduler` → Logs
+- 金鑰到期後要重做步驟 1、3，不然不會觸發（GitHub 原本的排程仍會當備援）。
+
 ## 部署到 WordPress（自架站）
 
 1. 打包：`npm run build:wp`，產出 `dist/twse-screener.zip`
