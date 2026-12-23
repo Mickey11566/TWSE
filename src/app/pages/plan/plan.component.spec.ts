@@ -45,7 +45,7 @@ describe('PlanComponent', () => {
     const text = render(plan);
     expect(text).toContain('可以買新股');
     expect(text).toContain('開盤賣出要賣的');
-    expect(text).toContain('開盤買進要買的');
+    expect(text).toContain('開盤買進要買的2000參考價50，投入總資金的8.3%');
     expect(text).not.toContain('開盤買進排隊的');
     expect(text).toContain('不買大賺的剩+20.0%');
   });
@@ -54,6 +54,19 @@ describe('PlanComponent', () => {
     const text = render({ ...plan, market: { ...plan.market, isUp: false }, holdings: [], candidates: [candidate('2000', '候選', 'WAIT')] });
     expect(text).toContain('先不買新股');
     expect(text).toContain('不用動作');
+  });
+
+  it('說明建議資金怎麼算，並用排名第一的股票示範', () => {
+    const first = (volatility: number, weightPercent: number) =>
+      render({ ...plan, candidates: [{ ...candidate('2000', '示範股', 'BUY'), volatility, weightPercent }] });
+    const text = first(4, 6.3);
+    expect(text).toContain('一份＝總資金÷12檔＝8.3%');
+    expect(text).toContain('最少0.4份（3.3%），最多1.5份（12.5%）');
+    expect(text).toContain('例如示範股：3÷4＝0.75份，所以是總資金的6.3%');
+    TestBed.resetTestingModule();
+    expect(first(1.5, 12.5)).toContain('3÷1.5＝2.00份，超過上限，改成1.5份，所以是總資金的12.5%');
+    TestBed.resetTestingModule();
+    expect(first(10, 3.3)).toContain('3÷10＝0.30份，低於下限，改成0.4份，所以是總資金的3.3%');
   });
 
   it('模擬持股列出三個價格區間要做的事，並標出現在在哪一格', () => {

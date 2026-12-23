@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
-import { PLAN_RULES } from '../../@service/plan-rules';
+import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -38,6 +38,9 @@ export class PlanComponent {
   readonly excludedNames = PLAN_RULES.excluded.map((s) => s.name).join('、');
   readonly stopLossRate = (100 - PLAN_RULES.stopLossPercent) / 100;
   readonly trailingRate = (100 - PLAN_RULES.trailingPercent) / 100;
+  readonly sizing = PLAN_SIZING;
+  /** 一份占總資金幾 % */
+  readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
@@ -58,6 +61,14 @@ export class PlanComponent {
 
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);
+
+  /** 用一檔股票示範建議資金怎麼算 */
+  sizingExample(c: PlanCandidate): string {
+    const { baseVolatility, min, max } = this.sizing;
+    const units = baseVolatility / c.volatility;
+    const limit = units > max ? `，超過上限，改成 ${max} 份` : units < min ? `，低於下限，改成 ${min} 份` : '';
+    return `${baseVolatility} ÷ ${c.volatility} ＝ ${units.toFixed(2)} 份${limit}，所以是總資金的 ${c.weightPercent}%`;
+  }
 
   /** 出場價是怎麼算出來的 */
   basis(h: PlanHolding): string {

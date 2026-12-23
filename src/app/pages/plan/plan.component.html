@@ -34,10 +34,16 @@
               <li>
                 <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
                 <app-stock-link [code]="c.code" [name]="c.name" />
-                <span class="ml-1 text-xs text-muted">投入總資金的 {{ c.weightPercent }}%</span>
+                <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.weightPercent }}%</span>
               </li>
             }
           </ul>
+          @if (buys().length) {
+            <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
+              <li>參考價是資料基準日的收盤價。開盤就直接買，不用等到這個價格；過去約八成的成交價差在 2% 以內。</li>
+              <li>比例看股票穩不穩，越穩買越多；算法在下面「今天的排名」。</li>
+            </ul>
+          }
         }
       </section>
 
@@ -81,6 +87,17 @@
             @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
             股票離一年高點 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
           </p>
+          <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
+            <h3 class="font-bold text-[#4a1c1c]">建議資金怎麼算</h3>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4">
+              <li><b>一份</b>＝總資金 ÷ {{ rules.slots }} 檔 ＝ {{ unitPercent | number: "1.1-1" }}%。總資金是現金加上手上股票的市值。</li>
+              <li><b>買幾份</b>＝{{ sizing.baseVolatility }}% ÷ 這檔的波動，越穩買越多。最少 {{ sizing.min }} 份（{{ unitPercent * sizing.min | number: "1.1-1" }}%），最多 {{ sizing.max }} 份（{{ unitPercent * sizing.max | number: "1.1-1" }}%）。</li>
+              <li><b>波動</b>＝近 14 天平均每天的震幅 ÷ 股價。這樣每檔漲跌對總資金的影響會差不多。</li>
+              @if (d.candidates[0]; as first) {
+                <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
+              }
+            </ul>
+          </div>
         </div>
         @if (d.candidates.length) {
           <div class="overflow-x-auto">

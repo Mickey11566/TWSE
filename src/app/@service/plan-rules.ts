@@ -24,10 +24,11 @@ export const PLAN_RULES = {
 };
 
 /** 波動 3% 的股票買一份（資金 ÷ 檔數）；越穩買越多，最多 1.5 份、最少 0.4 份 */
-const SIZING = { baseVolatility: 3, min: 0.4, max: 1.5 };
+export const PLAN_SIZING = { baseVolatility: 3, min: 0.4, max: 1.5 };
 
 /** 建議投入資金的比例 % */
 export function planWeight(volatility: number): number {
-  const units = Math.min(SIZING.max, Math.max(SIZING.min, SIZING.baseVolatility / volatility));
+  const { baseVolatility, min, max } = PLAN_SIZING;
+  const units = Math.min(max, Math.max(min, baseVolatility / volatility));
   return (units / PLAN_RULES.slots) * 100;
 }
