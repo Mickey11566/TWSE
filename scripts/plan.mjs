@@ -3,7 +3,7 @@
 // 大盤急跌時，另外用閒錢買跌最深的幾檔，抱幾天就賣（反彈單）；規則的數字在 src/app/@service/plan-rules.ts
 // 成交時間：賣單都在開盤；一般買單在收盤（台股常常盤中弱、隔夜強，收盤買比較便宜），反彈單在開盤買
 import { PLAN_RULES as RULES, planWeight, trailingPercentOf } from '../src/app/@service/plan-rules.ts';
-import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
+import { calcSMA, priceWarnings, rollingMax } from '../src/app/@service/triple-signal.ts';
 import { dailyChips } from './chips.mjs';
 import { dailyRevenueGrowth } from './revenue.mjs';
 import { fixedRandom } from './strategy-compare.mjs';
@@ -19,43 +19,11 @@ const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePerce
 const round = (value, digits = 2) => Number(value.toFixed(digits));
 const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : 0);
 
-/** 每天往回看，最近一次發生是哪一天（index）；從來沒有是 -Infinity */
-function lastHit(length, isHit) {
-  let last = -Infinity;
-  return Array.from({ length }, (_, i) => {
-    if (isHit(i)) last = i;
-    return last;
-  });
-}
-
-/** 警訊：回傳「第 i 天有哪些警訊」的函式；growth 是每天看到的 3 個月營收年增率 */
-function warningsOf({ highs, lows, closes, volumes, adjusts, fullDates }, growth) {
-  const { farPercent, days, climax, plunge } = RULES.warning;
-  const prices = closes.map((c, i) => c * adjusts[i]);
-  const average = calcSMA(prices, RULES.marketMaDays);
-  const averageVolume = calcSMA(volumes, 20);
-  const isHuge = (i, times) => volumes[i] > averageVolume[i - 1] * times;
-
-  // 爆量見頂：量暴增、盤中創新高，收盤卻在當天的下半部
-  const tops = closes.map((c, i) => Math.max(highs[i], c) * adjusts[i]);
-  const highest = rollingMax(tops, climax.highDays - 1); // 含今天共 highDays 天
-  const isLowerHalf = (i) => {
-    const low = Math.min(lows[i], closes[i]);
-    return closes[i] - low < (Math.max(highs[i], closes[i]) - low) * climax.closePosition;
-  };
-  const climaxDay = lastHit(closes.length, (i) => i >= climax.highDays && isHuge(i, climax.volumeTimes) && tops[i] >= highest[i] && isLowerHalf(i));
-  // 爆量長黑：一天大跌又爆量
-  const plungeDay = lastHit(closes.length, (i) => i > 20 && isHuge(i, plunge.volumeTimes) && (prices[i] / prices[i - 1] - 1) * 100 < -plunge.dropPercent);
-
-  return (i) => {
-    const far = (prices[i] / average[i] - 1) * 100;
-    return [
-      growth[i] !== null && growth[i] < 0 && { type: 'REVENUE', percent: round(growth[i], 1) },
-      far > farPercent && { type: 'FAR', percent: round(far, 1) },
-      i - climaxDay[i] < days && { type: 'CLIMAX', date: fullDates[climaxDay[i]] },
-      i - plungeDay[i] < days && { type: 'PLUNGE', date: fullDates[plungeDay[i]] },
-    ].filter(Boolean);
-  };
+/** 警訊：股價警訊，再加上營收轉弱；growth 是每天看到的 3 個月營收年增率 */
+function warningsOf(history, growth) {
+  const priceWarningsAt = priceWarnings(history);
+  const isWeak = (i) => growth[i] !== null && growth[i] < 0;
+  return (i) => [...(isWeak(i) ? [{ type: 'REVENUE', percent: round(growth[i], 1) }] : []), ...priceWarningsAt(i)];
 }
 
 /** 先算好每天要用的數字；opens、closes 是還原股價（含息），rawOpens、rawCloses 是實際股價 */

@@ -26,7 +26,7 @@ export function byPriority(a: TradeRecord, b: TradeRecord): number {
 /**
  * 模擬資金組合，回傳每個交易日收盤後的淨值（起點 1）
  * - 滿了或沒錢就不買，同一檔不重複買；同一天多檔時依 byPriority 先後買
- * - 作多是開盤賣、開盤買，賣掉的錢當天可以用；作空是盤中回補，隔天才能用
+ * - 作多是開盤賣、收盤買，賣掉的錢當天可以用；作空是盤中回補，隔天才能用
  * @param priceRatio 某筆交易在某天的「收盤價 ÷ 進場價」（含股利），當天沒交易就回傳 undefined
  * @param calendar 全部交易日，YYYY/MM/DD 由舊到新
  */

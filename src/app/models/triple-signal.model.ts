@@ -41,6 +41,13 @@ export interface TripleSeries {
   yearLow: number[];
 }
 
+/** 股價警訊：FAR 比季線高太多、CLIMAX 爆量見頂、PLUNGE 爆量長黑 */
+export interface PriceWarning {
+  type: 'FAR' | 'CLIMAX' | 'PLUNGE';
+  percent?: number; // FAR：比季線高幾 %
+  date?: string; // CLIMAX、PLUNGE 發生的日期
+}
+
 export interface StockHistory {
   closes: number[];
   opens: number[];
@@ -51,6 +58,7 @@ export interface StockHistory {
   volumes: number[]; // 每日成交量（股）
   adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
+  warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊
   startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標
   latestClose?: number;
   latestChange?: number;

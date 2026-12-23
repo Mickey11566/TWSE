@@ -806,10 +806,10 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       return this.nonEmptyGroups([{ key: filter, title: '', trades: closed.filter((t) => t.status === filter) }]);
     }
     const pending = list.filter((t) => t.status === 'PENDING').sort(byPriority);
-    const act = this.isShort() ? '融券賣出' : '買進';
+    const act = this.isShort() ? '開盤融券賣出' : '收盤買進';
     const holding = [
       { key: 'X', title: '準備出場：下個交易日開盤賣出', trades: list.filter((t) => t.status === 'EXITING') },
-      { key: 'P', title: `待進場：下個交易日開盤${act}，由上往下優先`, trades: pending },
+      { key: 'P', title: `待進場：下個交易日${act}，由上往下優先`, trades: pending },
       { key: 'W', title: '已跌破出場價：先等收紅再賣', trades: list.filter((t) => t.status === 'WAITING') },
       { key: 'H', title: '持有中', trades: list.filter((t) => t.status === 'OPEN') },
     ];

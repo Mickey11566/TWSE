@@ -1,3 +1,5 @@
+import type { PriceWarning } from './triple-signal.model';
+
 /** 資料是不是最新的提醒 */
 export interface FreshnessNote {
   isWarning: boolean; // true：資料可能過期，不要照著做
@@ -21,11 +23,9 @@ export interface PlanChip {
   trailingPercent: number; // 收盤從最高點回落幾 % 就賣；有警訊的已經縮緊
 }
 
-/** 警訊：REVENUE 營收轉弱、FAR 比季線高太多、CLIMAX 爆量見頂、PLUNGE 爆量長黑 */
-export interface PlanWarning {
-  type: 'REVENUE' | 'FAR' | 'CLIMAX' | 'PLUNGE';
-  percent?: number; // REVENUE：近 3 個月營收比去年同期多幾 %（負數）；FAR：比季線高幾 %
-  date?: string; // CLIMAX、PLUNGE 發生的日期
+/** 警訊：股價警訊，再加上 REVENUE 營收轉弱（percent 是近 3 個月營收比去年同期多幾 %，負數） */
+export interface PlanWarning extends Omit<PriceWarning, 'type'> {
+  type: PriceWarning['type'] | 'REVENUE';
 }
 
 /** 模擬持股；價格是實際股價，報酬含股利、已扣成本 */

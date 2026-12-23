@@ -227,9 +227,9 @@
         <h3 class="mt-3 text-xs font-bold text-[#4a1c1c]">四種警訊：有任何一種，上面的回落幅度都再少 {{ rules.warning.tightenPercent }}%<span class="ml-1 font-normal text-muted">（同時有好幾種也只少一次）</span></h3>
         <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
           <li><b>營收轉弱</b>：近 {{ rules.warning.revenueMonths }} 個月營收合計，比去年同期少。@if (d.revenueMonth) { 目前用到 {{ d.revenueMonth }}，每月 11 日換新的一個月。 }</li>
-          <li><b>漲太多</b>：收盤比季線高 {{ rules.warning.farPercent }}% 以上。</li>
-          <li><b>爆量見頂</b>：量超過前 20 天平均的 {{ rules.warning.climax.volumeTimes }} 倍、盤中創 {{ rules.warning.climax.highDays }} 天新高，收盤卻在當天的下半部。之後 {{ rules.warning.days }} 個交易日都算。</li>
-          <li><b>爆量長黑</b>：一天跌超過 {{ rules.warning.plunge.dropPercent }}%，量超過前 20 天平均的 {{ rules.warning.plunge.volumeTimes }} 倍。之後 {{ rules.warning.days }} 個交易日都算。</li>
+          <li><b>漲太多</b>：收盤比季線高 {{ priceWarning.farPercent }}% 以上。</li>
+          <li><b>爆量見頂</b>：量超過前 20 天平均的 {{ priceWarning.climax.volumeTimes }} 倍、盤中創 {{ priceWarning.climax.highDays }} 天新高，收盤卻在當天的下半部。之後 {{ priceWarning.days }} 個交易日都算。</li>
+          <li><b>爆量長黑</b>：一天跌超過 {{ priceWarning.plunge.dropPercent }}%，量超過前 20 天平均的 {{ priceWarning.plunge.volumeTimes }} 倍。之後 {{ priceWarning.days }} 個交易日都算。</li>
         </ul>
       </section>
 
@@ -554,7 +554,7 @@
               <li>獲利靠少數大漲的股票：{{ d.startDate.slice(0, 4) }} 年以後最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化也剩 20%。</li>
             }
             <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[4].drawdown }} 變成 {{ longTerm[0].drawdown }}，不過年化多 0.7%。</li>
-            <li>不是每段時間都比較好：2017～2021 年年化約 16%，比三條件的 18% 差。</li>
+            <li>不是每段時間都比較好：2017～2021 年年化約 16%，比三條件的 20% 差。</li>
             <li>{{ rules.slots }} 檔全是電子股，產業一起跌時分散不了。</li>
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
             <li>沒有算股利的所得稅和二代健保補充保費，實際會少一點。</li>

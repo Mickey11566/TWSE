@@ -5,6 +5,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
 import { freshnessNote, isChipStale } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
+import { PRICE_WARNING } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -18,8 +19,8 @@ const LONG_TERM = [
   { name: '操作單，跌破隔天就賣', annual: '+24.2%', drawdown: '-21%', isMine: false },
   { name: '操作單，不看籌碼', annual: '+23.1%', drawdown: '-21%', isMine: false },
   { name: '操作單，連電信三雄也買', annual: '+26.1%', drawdown: '-16%', isMine: false },
-  { name: '台股雷達三條件', annual: '+17.7%', drawdown: '-22%', isMine: false },
-  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.6%', drawdown: '-23%', isMine: false },
+  { name: '台股雷達三條件', annual: '+17.6%', drawdown: '-19%', isMine: false },
+  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+16.2%', drawdown: '-21%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
 ];
 
@@ -50,6 +51,7 @@ const CHIP_NAMES: Record<ChipState, string> = { STRONG: '偏強', NORMAL: '普�
 })
 export class PlanComponent {
   readonly rules = PLAN_RULES;
+  readonly priceWarning = PRICE_WARNING;
   readonly excludedNames = PLAN_RULES.excluded.map((s) => s.name).join('、');
   readonly stopLossRate = (100 - PLAN_RULES.stopLossPercent) / 100;
   readonly chipNames = CHIP_NAMES;

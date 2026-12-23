@@ -37,7 +37,7 @@
           @if (isShort()) {
             三條件起跌＋離一年低點 {{ yearFilter.nearPercent.SHORT }}% 以內，隔天開盤融券賣出，股價跌才賺
           } @else {
-            三條件起漲＋離一年高點 {{ yearFilter.nearPercent.LONG }}% 以內，隔天開盤買進，股價漲才賺
+            三條件起漲＋離一年高點 {{ yearFilter.nearPercent.LONG }}% 以內，隔天收盤買進，股價漲才賺
           }
         </p>
         <button
@@ -546,7 +546,7 @@
               class="hidden items-center gap-3 border-b border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-xs font-semibold text-muted sm:grid sm:grid-cols-[1.5fr_1fr_1fr_1.3fr_40px]"
             >
               <span>股票 / 入選日</span>
-              <span class="cursor-help text-right" title="訊號隔天的開盤價">{{ isShort() ? "放空價" : "買進價" }}</span>
+              <span class="cursor-help text-right" [title]="isShort() ? '訊號隔天的開盤價' : '訊號隔天的收盤價'">{{ isShort() ? "放空價" : "買進價" }}</span>
               <span class="text-right" title="已扣手續費、稅與滑價">淨報酬</span>
               <span class="text-right">結果 / 出場</span>
               <span></span>
@@ -637,6 +637,7 @@
                           >
                             {{ isShort() ? "漲破" : "跌破" }} <b class="font-mono">{{ t.stopPrice | number: "1.0-2" }}</b> {{ isShort() ? "補" : "賣" }}
                           </p>
+                          @if (t.isWarned) { <p class="whitespace-nowrap text-2xs font-bold text-amber-900" title="漲太多、爆量見頂或爆量長黑：回落幅度縮小，出場價比較高">有警訊</p> }
                         }
                       }
                       @if (t.exitDate) {
@@ -688,7 +689,7 @@
               @if (isShort()) {
                 規則：訊號隔天開盤融券賣出；盤中比放空價高 {{ rule.stopLossPercent }}%，或從放空後最低收盤價反彈 {{ rule.trailingPercent }}%，就回補。除息造成的下跌不算獲利。
               } @else {
-                規則：訊號隔天開盤買進；收盤比買進價低 {{ rule.stopLossPercent }}%，或從買進後最高收盤價回落 {{ rule.trailingPercent }}%，就等到收紅（收盤高於開盤）那天，隔天開盤賣出，最多等 {{ rule.exitWaitDays }} 個交易日。報酬含股利。
+                規則：訊號隔天收盤買進；收盤比買進價低 {{ rule.stopLossPercent }}%，或從買進後最高收盤價回落 {{ rule.trailingPercent }}%（有警訊 {{ rule.trailingPercent - rule.warningTightenPercent }}%），就等到收紅（收盤高於開盤）那天，隔天開盤賣出，最多等 {{ rule.exitWaitDays }} 個交易日。報酬含股利。
               }
               已扣手續費 {{ rule.feePercent }}%×2、證交稅 {{ rule.taxPercent }}%、滑價 {{ rule.slippagePercent }}%×2{{ isShort() ? "、融券手續費 " + rule.borrowFeePercent + "%（估計值）" : "" }}。
             </div>

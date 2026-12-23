@@ -3,7 +3,7 @@
  * 網頁和每日回測 scripts/build-trades.mjs 共用；Node 會直接執行這個檔，所以不要 import Angular
  */
 import type { TradeSide } from '../models/backtest.model';
-import type { StockHistory, TripleSeries, TripleSignal } from '../models/triple-signal.model';
+import type { PriceWarning, StockHistory, TripleSeries, TripleSignal } from '../models/triple-signal.model';
 
 /** 電子相關產業別代碼（證交所分類）
  * 24 半導體、25 電腦及週邊設備、26 光電、27 通信網路、
@@ -72,17 +72,21 @@ export function parseYahooChart(res: any): StockHistory | null {
   const latestChange = Number((last.close - prev.close).toFixed(2));
   const firstDay = new Date(last.date);
   firstDay.setFullYear(firstDay.getFullYear() - HISTORY_PERIOD.years);
-  const adjusts = calcAdjusts(bars.map((b) => b.close), bars.map((b) => b.adjust));
-  return {
+  const daily = {
     closes: bars.map((b) => b.close),
-    opens: bars.map((b) => b.open),
     highs: bars.map((b) => b.high),
     lows: bars.map((b) => b.low),
-    dates: bars.map((b) => `${b.date.getMonth() + 1}/${b.date.getDate()}`),
     fullDates: bars.map((b) => formatFullDate(b.date)),
     volumes: bars.map((b) => b.volume),
-    adjusts,
-    volatility: calcVolatility(bars, adjusts),
+    adjusts: calcAdjusts(bars.map((b) => b.close), bars.map((b) => b.adjust)),
+  };
+  const warningsAt = priceWarnings(daily);
+  return {
+    ...daily,
+    opens: bars.map((b) => b.open),
+    dates: bars.map((b) => `${b.date.getMonth() + 1}/${b.date.getDate()}`),
+    warned: bars.map((_, i) => warningsAt(i).length > 0),
+    volatility: calcVolatility(bars, daily.adjusts),
     startIndex: bars.findIndex((b) => b.date >= firstDay),
     latestClose: Number(last.close.toFixed(2)),
     latestChange,
@@ -125,6 +129,63 @@ function calcVolatility(
 /** Date → YYYY/MM/DD */
 function formatFullDate(d: Date): string {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 股價警訊的數字；台股雷達和操作單共用，附近的數字成績差不多，不用再微調 */
+export const PRICE_WARNING = {
+  maDays: 60, // 季線
+  farPercent: 50, // 漲太多：收盤比季線高幾 % 以上
+  days: 10, // 下面兩種發生後，幾個交易日內（含當天）都算
+  /** 爆量見頂：量突然暴增、盤中創新高，收盤卻掉到當天的下半部，代表有人趁高點大量賣出 */
+  climax: {
+    volumeTimes: 4, // 成交量超過前 20 天平均的幾倍
+    highDays: 60, // 盤中創幾個交易日的新高
+    closePosition: 0.5, // 收盤在當天高低點之間的位置，低於這個比例算收在下半部
+  },
+  /** 爆量長黑：一天大跌又爆量，代表有人急著賣 */
+  plunge: {
+    dropPercent: 5, // 一天跌超過幾 %
+    volumeTimes: 2, // 成交量超過前 20 天平均的幾倍
+  },
+};
+
+/** 每天往回看，最近一次發生是哪一天（index）；從來沒有是 -Infinity */
+function lastHit(length: number, isHit: (i: number) => boolean): number[] {
+  let last = -Infinity;
+  return Array.from({ length }, (_, i) => {
+    if (isHit(i)) last = i;
+    return last;
+  });
+}
+
+/** 回傳「第 i 天有哪些股價警訊」的函式；股價都用還原後的，除息不會被當成大跌 */
+export function priceWarnings(
+  history: Pick<StockHistory, 'closes' | 'highs' | 'lows' | 'volumes' | 'adjusts' | 'fullDates'>,
+): (i: number) => PriceWarning[] {
+  const { closes, highs, lows, volumes, adjusts, fullDates } = history;
+  const { maDays, farPercent, days, climax, plunge } = PRICE_WARNING;
+  const prices = closes.map((c, i) => c * adjusts[i]);
+  const average = calcSMA(prices, maDays);
+  const averageVolume = calcSMA(volumes, 20);
+  const isHuge = (i: number, times: number) => volumes[i] > averageVolume[i - 1] * times;
+
+  const tops = closes.map((c, i) => Math.max(highs[i], c) * adjusts[i]);
+  const highest = rollingMax(tops, climax.highDays - 1); // 含今天共 highDays 天
+  const isLowerHalf = (i: number) => {
+    const low = Math.min(lows[i], closes[i]);
+    return closes[i] - low < (Math.max(highs[i], closes[i]) - low) * climax.closePosition;
+  };
+  const climaxDay = lastHit(closes.length, (i) => i >= climax.highDays && isHuge(i, climax.volumeTimes) && tops[i] >= highest[i] && isLowerHalf(i));
+  const plungeDay = lastHit(closes.length, (i) => i > 20 && isHuge(i, plunge.volumeTimes) && (prices[i] / prices[i - 1] - 1) * 100 < -plunge.dropPercent);
+
+  return (i) => {
+    const warnings: PriceWarning[] = [];
+    const far = (prices[i] / average[i] - 1) * 100;
+    if (far > farPercent) warnings.push({ type: 'FAR', percent: Number(far.toFixed(1)) });
+    if (i - climaxDay[i] < days) warnings.push({ type: 'CLIMAX', date: fullDates[climaxDay[i]] });
+    if (i - plungeDay[i] < days) warnings.push({ type: 'PLUNGE', date: fullDates[plungeDay[i]] });
+    return warnings;
+  };
 }
 
 /**
