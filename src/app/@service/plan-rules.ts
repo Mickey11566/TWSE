@@ -10,6 +10,12 @@ export const PLAN_RULES = {
   stockMaDays: 20, // 收盤要在幾日均線之上
   minVolumeLots: 500, // 當天成交量至少幾張
   minAverageAmount: 30_000_000, // 20 日平均成交額至少幾元；太冷門的實際上買不到
+  /** 不買電信三雄：股價起伏太小，買了會占住位置好幾年。試過改用波動門檻，成績比較差 */
+  excluded: [
+    { code: '2412', name: '中華電' },
+    { code: '3045', name: '台灣大' },
+    { code: '4904', name: '遠傳' },
+  ],
   stopLossPercent: 10, // 收盤比買進價低幾 % 就賣
   trailingPercent: 15, // 收盤從買進後最高收盤價回落幾 % 就賣
   feePercent: 0.1425, // 手續費，買賣各一次

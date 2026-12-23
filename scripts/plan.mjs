@@ -7,6 +7,7 @@ import { fixedRandom } from './strategy-compare.mjs';
 const RUNS = 100;
 const SKIP_RATE = 0.15;
 const CANDIDATE_LIMIT = 20;
+const EXCLUDED = new Set(RULES.excluded.map((s) => s.code));
 const BUY_COST = 1 + (RULES.feePercent + RULES.slippagePercent) / 100;
 const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePercent) / 100;
 
@@ -144,7 +145,7 @@ const toTrade = (h) => ({
  * @param market 0050 的 history
  */
 export function buildPlan(stocks, market) {
-  const prepared = stocks.map(prepare);
+  const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map(prepare);
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
 

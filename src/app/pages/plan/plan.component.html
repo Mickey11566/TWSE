@@ -48,13 +48,16 @@
           <p class="mt-2 text-xs text-muted">
             同期 0050 {{ signed(d.marketStats.annualPercent) }}{{ d.marketStats.annualPercent | number: "1.1-1" }}%
             @if (d.stats.best; as best) { · 不買{{ best.name }}剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}% }
-            <br /><b>長期（2008 年起）約 {{ longTerm[0].annual }}，以這個為準</b>
+            <br /><b>長期約 {{ longTerm[0].annual }}，以這個為準</b>
           </p>
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-muted">最大回撤（近 5 年回測）</p>
           <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.stats.maxDrawdownPercent | number: "1.1-1" }}%</p>
-          <p class="mt-2 text-xs text-muted">從最高點最多跌多少 · 同期 0050 {{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%</p>
+          <p class="mt-2 text-xs text-muted">
+            從最高點最多跌多少 · 同期 0050 {{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%
+            <br /><b>長期約 {{ longTerm[0].drawdown }}，以這個為準</b>
+          </p>
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-muted">勝率（已出場 {{ d.closed.length }} 筆）</p>
@@ -193,7 +196,7 @@
       <app-collapsible title="規則與建議做法" key="plan-guide">
         <div class="mt-3 grid gap-x-8 gap-y-5 text-xs leading-relaxed text-body md:grid-cols-2">
           <section>
-            <h3 class="font-bold text-[#4a1c1c]">規則（上市電子股，不含 ETF）</h3>
+            <h3 class="font-bold text-[#4a1c1c]">規則（上市電子股，不含 ETF 和電信三雄）</h3>
             <ol class="mt-1.5 list-decimal space-y-1 pl-4">
               <li><b>看大盤</b>：0050 收盤在季線之上，才買新股。</li>
               <li><b>挑強勢</b>：離一年最高點 {{ rules.nearHighPercent }}% 以內、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
@@ -242,9 +245,10 @@
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li>近 5 年的年化特別高，不能當成以後的預期。</li>
             @if (d.stats.best; as best) {
-              <li>獲利靠少數大漲的股票：近 5 年最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 14.5%。</li>
+              <li>獲利靠少數大漲的股票：近 5 年最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 16%。</li>
             }
-            <li>不是每段時間都比較好：2017～2021 年年化約 11%，比三條件的 19% 差。</li>
+            <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[1].drawdown }} 變成 {{ longTerm[0].drawdown }}。</li>
+            <li>不是每段時間都比較好：2017～2021 年年化約 13%，比三條件的 19% 差。</li>
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
             <li>規則是看過歷史資料後選的，而且只算現在還上市的公司，成績偏樂觀。</li>
           </ul>

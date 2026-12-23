@@ -46,6 +46,11 @@ test('太冷門、離一年高點太遠、成交量太少的不買', () => {
   assert.deepEqual(codes(plan.candidates), ['4']);
 });
 
+test('電信三雄起伏太小，不買也不列入排名', () => {
+  const plan = buildPlan([stock(2412), stock(3045), stock(4904), stock(4)], upMarket);
+  assert.deepEqual([codes(plan.holdings), codes(plan.candidates)], [['4'], ['4']]);
+});
+
 test('收盤跌破才賣，隔天開盤成交；分得出停損和移動停利', () => {
   const fall = (from, rate) => rising.map((c, i) => (i >= from ? rising[from - 1] * rate : c));
   const loss = buildPlan([stock(1, {}, fall(245, 0.88))], upMarket).closed[0];
