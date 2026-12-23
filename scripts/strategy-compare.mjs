@@ -6,10 +6,14 @@ import { findStrategySignals, STRATEGY_KEYS } from './indicator-strategies.mjs';
 const RUNS = 100;
 const SKIP_RATE = 0.15;
 
-/** 固定種子的亂數，同樣的資料每次算出來都一樣 */
-function seededRandom(seed) {
-  let s = seed * 48271;
-  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+/** 把文字變成 0～1 的固定亂數，同樣的文字每次算出來都一樣 */
+export function fixedRandom(text) {
+  let hash = 2166136261;
+  for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  // 再打散兩次，避免相近的文字得到相近的數字
+  hash = Math.imul(hash ^ (hash >>> 15), 0x2c1b3c6d);
+  hash = Math.imul(hash ^ (hash >>> 12), 0x297a2d39);
+  return ((hash ^ (hash >>> 15)) >>> 0) / 2 ** 32;
 }
 
 const average = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
@@ -17,12 +21,10 @@ const average = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
 const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
 /**
- * @param results [{ code, name, history }]
+ * @param stocks [{ code, name, history }]
  * @param market 0050 的 { dates, closes }，closes 要用還原股價（含息）
  */
-export function buildCompare(results, market) {
-  // 照代號排好，隨機漏掉的訊號才不會跟著下載順序變
-  const stocks = [...results].sort((a, b) => a.code.localeCompare(b.code));
+export function buildCompare(stocks, market) {
   const byCode = new Map(
     stocks.map((s) => [s.code, { ...s, index: new Map(s.history.fullDates.map((d, i) => [d, i])) }]),
   );
@@ -57,10 +59,10 @@ export function buildCompare(results, market) {
   if (months.length < 12) throw new Error('不到 12 個完整月份，無法比較');
 
   // 每次隨機漏掉一些訊號，跑很多次取中間成績，避免成績只是剛好買到某幾檔
+  // 漏不漏只看「第幾次、哪一檔、哪一天」，所以多一個或少一個訊號，不會影響其他訊號
   const result = ({ trades, candidates }) => {
-    const runs = Array.from({ length: RUNS }, (_, seed) => {
-      const random = seededRandom(seed + 1);
-      const picked = candidates.filter(() => random() >= SKIP_RATE);
+    const runs = Array.from({ length: RUNS }, (_, run) => {
+      const picked = candidates.filter((t) => fixedRandom(`${run} ${t.code} ${t.signalDate}`) >= SKIP_RATE);
       const monthly = monthlyReturns(calendar, simulatePortfolio(picked, priceRatio, calendar), months);
       return { monthly, ...monthlyStats(monthly) };
     }).sort((a, b) => a.annualPercent - b.annualPercent);

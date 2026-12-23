@@ -40,3 +40,19 @@ test('策略對照：下載順序不同，算出來的成績也要相同', () =>
     for (const side of ['LONG', 'SHORT']) assert.ok(results[side].maxDrawdownPercent < 0, `${key} ${side} 沒有回撤`);
   }
 });
+
+test('策略對照：最後才多出來的訊號，不影響過去的成績', () => {
+  const stocks = Array.from({ length: 40 }, (_, i) => fakeStock(i + 1));
+  const market = { dates, closes: dates.map((_, i) => 100 + i) };
+  // 股價一直是 100，倒數第二天才突破，所以只在最後一天買進；代號排最前面，會第一個輪到
+  const late = fakeStock(999);
+  const closes = dates.map((_, i) => (i < dates.length - 2 ? 100 : 105));
+  late.code = '0999';
+  Object.assign(late.history, { closes, opens: closes, highs: closes, lows: closes });
+  const breakout = (list) => buildCompare(list, market).strategies.find((s) => s.key === 'breakout').results.LONG;
+  const before = breakout(stocks);
+  const after = breakout([late, ...stocks]);
+  assert.equal(after.trades, before.trades + 1);
+  assert.deepEqual(after.monthly, before.monthly);
+  assert.equal(after.maxDrawdownPercent, before.maxDrawdownPercent);
+});
