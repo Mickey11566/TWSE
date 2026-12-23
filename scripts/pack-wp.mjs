@@ -1,6 +1,6 @@
 // 把 Angular build 結果放進 WordPress 外掛，並打包成 dist/twse-screener.zip
 // 用法：npm run build:wp
-import { cpSync, existsSync, rmSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -21,6 +21,13 @@ mkdirSync(stage, { recursive: true });
 
 cpSync(pluginSrc, join(stage, 'twse-screener'), { recursive: true });
 cpSync(built, join(stage, 'twse-screener/app'), { recursive: true });
+
+// 報表原始檔只當文字讀。WordPress 網域有管理員的登入狀態，所以讓裡面的程式不能執行
+const quant = join(stage, 'twse-screener/app/quant');
+for (const name of readdirSync(quant).filter((n) => n.endsWith('.html'))) {
+  const file = join(quant, name);
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/<script\b[^>]*>/gi, '<script type="text/plain">'));
+}
 
 // Windows 內建的 tar.exe 可以產生 zip（路徑用 /，上傳到 Linux 主機也沒問題）
 const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'zip';

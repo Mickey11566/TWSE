@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TWSE 三條件起漲選股
  * Description: 用短代碼 [twse_screener] 把選股畫面放進頁面。內含 TWSE / Yahoo API 代理。
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires PHP: 7.4
  */
 
@@ -12,20 +12,25 @@ if (!defined('ABSPATH')) {
 
 /**
  * 允許代理的來源與路徑（白名單），避免被當成開放代理亂用。
+ * 要和 cloudflare/proxy.js 相同。cache：Yahoo 每檔股票的網址都不同，
+ * 存進資料庫可能被人塞爆，所以只交給瀏覽器快取。
  */
 function twse_screener_sources() {
     return [
         'twse-api' => [
             'host'  => 'https://openapi.twse.com.tw',
-            'paths' => '#^/v1/(opendata/(t187ap14_L|t187ap03_L)|exchangeReport/(STOCK_DAY_ALL|FMTQIK))(\?[A-Za-z0-9=&_.%-]*)?$#',
+            'paths' => '#^/v1/(opendata/(t187ap14_L|t187ap03_L)|exchangeReport/(STOCK_DAY_ALL|FMTQIK))$#D',
+            'cache' => true,
         ],
         'twse-data' => [
             'host'  => 'https://www.twse.com.tw',
-            'paths' => '#^/rwd/zh/fund/T86(\?[A-Za-z0-9=&_.%-]*)?$#',
+            'paths' => '#^/rwd/zh/fund/T86\?date=\d{8}&selectType=ALL&response=json$#D',
+            'cache' => true,
         ],
         'yahoo-api' => [
             'host'  => 'https://query1.finance.yahoo.com',
-            'paths' => '#^/v8/finance/chart/[0-9A-Z]{4,6}\.TWO?(\?[A-Za-z0-9=&_.%-]*)?$#',
+            'paths' => '#^/v8/finance/chart/[0-9A-Z]{4,6}\.TWO?\?interval=1d&period1=\d{9,10}&period2=\d{9,10}$#D',
+            'cache' => false,
         ],
     ];
 }
@@ -53,14 +58,23 @@ function twse_screener_proxy(WP_REST_Request $request) {
     if (!isset($sources[$src]) || !preg_match($sources[$src]['paths'], $path)) {
         return new WP_Error('twse_forbidden', '不允許的路徑', ['status' => 403]);
     }
+    // 法人資料只給最近 14 天（畫面最多往回找 7 天），避免有人亂填日期塞滿快取
+    if (preg_match('/date=(\d{8})/', $path, $m)) {
+        $oldest = wp_date('Ymd', time() - 14 * DAY_IN_SECONDS);
+        $newest = wp_date('Ymd', time() + DAY_IN_SECONDS); // 多留一天，網站時區可能不是台灣
+        if ($m[1] < $oldest || $m[1] > $newest) {
+            return new WP_Error('twse_forbidden', '日期超出範圍', ['status' => 403]);
+        }
+    }
 
     // 快取 10 分鐘，減少打外部 API 的次數
     $cache_key = 'twse_px_' . md5($src . $path);
-    $body      = get_transient($cache_key);
+    $body      = $sources[$src]['cache'] ? get_transient($cache_key) : false;
 
     if ($body === false) {
         $response = wp_remote_get($sources[$src]['host'] . $path, [
-            'timeout' => 20,
+            'timeout'     => 20,
+            'redirection' => 0, // 不跟著轉址，避免被帶到白名單以外的網站
             'headers' => [
                 'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 'Accept'     => 'application/json',
@@ -68,7 +82,7 @@ function twse_screener_proxy(WP_REST_Request $request) {
         ]);
 
         if (is_wp_error($response)) {
-            return new WP_Error('twse_upstream', $response->get_error_message(), ['status' => 502]);
+            return new WP_Error('twse_upstream', '連不到外部 API', ['status' => 502]);
         }
 
         $code = wp_remote_retrieve_response_code($response);
@@ -77,14 +91,18 @@ function twse_screener_proxy(WP_REST_Request $request) {
         if ($code !== 200) {
             return new WP_Error('twse_upstream', '外部 API 回應 ' . $code, ['status' => $code === 404 ? 404 : 502]);
         }
-        set_transient($cache_key, $body, 10 * MINUTE_IN_SECONDS);
+        if ($sources[$src]['cache']) {
+            set_transient($cache_key, $body, 10 * MINUTE_IN_SECONDS);
+        }
     }
 
     $data = json_decode($body, true);
     if ($data === null && json_last_error() !== JSON_ERROR_NONE) {
         return new WP_Error('twse_upstream', '外部 API 回傳的不是 JSON', ['status' => 502]);
     }
-    return rest_ensure_response($data);
+    $result = rest_ensure_response($data);
+    $result->header('Cache-Control', 'public, max-age=600');
+    return $result;
 }
 
 /**
