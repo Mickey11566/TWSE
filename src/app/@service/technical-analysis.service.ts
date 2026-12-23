@@ -3,6 +3,15 @@ import { Injectable } from '@angular/core';
 import { firstValueFrom, Observable } from 'rxjs';
 import { TwseDailyQuote, TwseService } from './twse.service';
 import { runBacktest, TradeRecord } from './backtest';
+import {
+  calcMACD,
+  calcTripleSignal,
+  findTripleSignalIndexes,
+  HISTORY_PERIOD,
+  parseYahooChart,
+  StockHistory,
+  TripleSignal,
+} from './triple-signal';
 
 export type SignalRating = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'NEUTRAL' | 'DEATH_CROSS';
 
@@ -62,53 +71,6 @@ export interface TechnicalIndicators {
   analyzedAt: Date;
 }
 
-/** 三條件選股的各項結果（XQ 日線選股腳本邏輯） */
-export interface TripleSignal {
-  // 條件一：MACD(12,26,9) 柱狀體今天 > 0、昨天 <= 0（用加權收盤價計算）
-  wOsc: number;
-  wOscPrev: number;
-  isMacdTurnPositive: boolean;
-  // 條件二：布林(20, 2) 帶寬變大，且上軌往上、下軌往下
-  bbUpper: number;
-  bbMiddle: number;
-  bbLower: number;
-  bbWidth: number; // (上軌 - 下軌) / 中軌，單位 %
-  bbWidthPrev: number;
-  isBollingerExpanding: boolean;
-  // 條件三：收盤 > MA20，且 MA20 比 N 天前高
-  ma20: number;
-  ma20Prev: number; // N 天前的 MA20
-  isAboveRisingMa20: boolean;
-  // 成交量門檻（張）
-  volumeLots: number;
-  isVolumeEnough: boolean;
-  // 全部成立
-  isAllMet: boolean;
-}
-
-/** 三條件選股參數 */
-export const TRIPLE_SIGNAL_CONFIG = {
-  bbPeriod: 20,
-  bbStdDev: 2,
-  ma20Period: 20,
-  ma20RisingDays: 1, // 均線上揚比較天數，想更嚴格可調成 3 或 5
-  minVolumeLots: 500, // 最低成交量（張），設 0 關閉
-};
-
-export interface StockHistory {
-  closes: number[];
-  opens: number[];
-  highs: number[];
-  lows: number[];
-  dates: string[];
-  fullDates: string[]; // YYYY/MM/DD，回測用
-  volumes: number[]; // 每日成交量（股）
-  latestClose?: number;
-  latestChange?: number;
-  latestChangePercent?: number;
-  latestDate?: string;
-}
-
 export interface ScanProgress {
   scanned: number;
   total: number;
@@ -126,6 +88,17 @@ export type ScanScope = 'HOT_50' | 'HOT_100' | 'TOP_300' | 'ALL_MARKET' | 'WATCH
 
 // v2：改成隔天開盤買進、扣成本，舊版紀錄格式不同所以換新的 key
 const TRADE_STORAGE_KEY = 'stockie_triple_trades_v2';
+/** 目前紀錄是什麼時候算的（ISO 時間） */
+const TRADE_TIME_KEY = 'stockie_triple_trades_time';
+
+/** 每日排程算好的回測結果（scripts/build-trades.mjs 產生） */
+export interface DailyTrades {
+  generatedAt: string; // ISO 時間
+  dataDate: string; // 股價到哪一天，YYYY/MM/DD
+  total: number; // 回測檔數
+  failed: number; // 抓不到股價的檔數
+  trades: TradeRecord[];
+}
 
 @Injectable({
   providedIn: 'root'
@@ -177,146 +150,6 @@ export class TechnicalAnalysisService {
   }
 
   /**
-   * 計算 EMA (指數平滑移動平均)
-   */
-  calcEMA(values: number[], period: number): number[] {
-    if (values.length === 0) return [];
-    const k = 2 / (period + 1);
-    const ema = [values[0]];
-    for (let i = 1; i < values.length; i++) {
-      ema.push(values[i] * k + ema[i - 1] * (1 - k));
-    }
-    return ema;
-  }
-
-  /**
-   * 計算 MACD (快線 DIF, 慢線 MACD, 柱狀圖 OSC)
-   */
-  calcMACD(closes: number[], fast: number = 12, slow: number = 26, signalPeriod: number = 9): {
-    dif: number[];
-    macd: number[];
-    osc: number[];
-  } | null {
-    if (closes.length < slow + signalPeriod) return null;
-
-    const emaFast = this.calcEMA(closes, fast);
-    const emaSlow = this.calcEMA(closes, slow);
-
-    const dif: number[] = [];
-    for (let i = 0; i < closes.length; i++) {
-      dif.push(Number((emaFast[i] - emaSlow[i]).toFixed(3)));
-    }
-
-    // DIF 從 slow-1 筆開始有意義
-    const difValidSlice = dif.slice(slow - 1);
-    const macdValid = this.calcEMA(difValidSlice, signalPeriod);
-
-    // 前面補空值以對齊長度
-    const macdFull: number[] = new Array(slow - 1).fill(0).concat(macdValid.map(v => Number(v.toFixed(3))));
-    const oscFull: number[] = [];
-
-    for (let i = 0; i < closes.length; i++) {
-      if (i < slow - 1) {
-        oscFull.push(0);
-      } else {
-        oscFull.push(Number((dif[i] - macdFull[i]).toFixed(3)));
-      }
-    }
-
-    return {
-      dif,
-      macd: macdFull,
-      osc: oscFull
-    };
-  }
-
-  /** 計算簡單移動平均，前 period-1 筆為 NaN */
-  calcSMA(values: number[], period: number): number[] {
-    return values.map((_, i) => {
-      if (i < period - 1) return NaN;
-      let sum = 0;
-      for (let j = i - period + 1; j <= i; j++) sum += values[j];
-      return sum / period;
-    });
-  }
-
-  /** 計算布林通道（用母體標準差） */
-  calcBollinger(values: number[], period = 20, k = 2): { upper: number[]; middle: number[]; lower: number[] } {
-    const middle = this.calcSMA(values, period);
-    const upper: number[] = [];
-    const lower: number[] = [];
-    values.forEach((_, i) => {
-      if (i < period - 1) {
-        upper.push(NaN);
-        lower.push(NaN);
-        return;
-      }
-      let sq = 0;
-      for (let j = i - period + 1; j <= i; j++) sq += (values[j] - middle[i]) ** 2;
-      const sd = Math.sqrt(sq / period);
-      upper.push(middle[i] + k * sd);
-      lower.push(middle[i] - k * sd);
-    });
-    return { upper, middle, lower };
-  }
-
-  /**
-   * 三條件選股：MACD 翻正 + 布林開口 + 站上上揚月線
-   * @param closes 收盤價
-   * @param weightedCloses 加權收盤價 (H + L + 2C) / 4，MACD 用這個算（同 XQ 內建 MACD）
-   * @param volumeShares 當日成交量（股）
-   */
-  calcTripleSignal(closes: number[], weightedCloses: number[], volumeShares: number): TripleSignal | null {
-    const cfg = TRIPLE_SIGNAL_CONFIG;
-    const n = closes.length;
-    if (n < Math.max(cfg.bbPeriod, cfg.ma20Period + cfg.ma20RisingDays) + 1) return null;
-
-    // 條件一：MACD 柱狀體由負轉正（今天 > 0、昨天 <= 0）
-    const wMacd = this.calcMACD(weightedCloses);
-    if (!wMacd) return null;
-    const wOsc = wMacd.osc[n - 1];
-    const wOscPrev = wMacd.osc[n - 2];
-    const isMacdTurnPositive = wOsc > 0 && wOscPrev <= 0;
-
-    // 條件二：布林通道往兩邊張開（帶寬變大 + 上軌上、下軌下）
-    const bb = this.calcBollinger(closes, cfg.bbPeriod, cfg.bbStdDev);
-    const width = (i: number) => (bb.upper[i] - bb.lower[i]) / bb.middle[i];
-    const bbWidth = width(n - 1);
-    const bbWidthPrev = width(n - 2);
-    const isBollingerExpanding =
-      bbWidth > bbWidthPrev && bb.upper[n - 1] > bb.upper[n - 2] && bb.lower[n - 1] < bb.lower[n - 2];
-
-    // 條件三：收盤站上 20 日線，且 20 日線向上
-    const ma = this.calcSMA(closes, cfg.ma20Period);
-    const ma20 = ma[n - 1];
-    const ma20Prev = ma[n - 1 - cfg.ma20RisingDays];
-    const isAboveRisingMa20 = closes[n - 1] > ma20 && ma20 > ma20Prev;
-
-    // 成交量門檻（1 張 = 1000 股）
-    const volumeLots = Math.floor(volumeShares / 1000);
-    const isVolumeEnough = cfg.minVolumeLots <= 0 || volumeLots >= cfg.minVolumeLots;
-
-    const r2 = (v: number) => Number(v.toFixed(2));
-    return {
-      wOsc: Number(wOsc.toFixed(3)),
-      wOscPrev: Number(wOscPrev.toFixed(3)),
-      isMacdTurnPositive,
-      bbUpper: r2(bb.upper[n - 1]),
-      bbMiddle: r2(bb.middle[n - 1]),
-      bbLower: r2(bb.lower[n - 1]),
-      bbWidth: r2(bbWidth * 100),
-      bbWidthPrev: r2(bbWidthPrev * 100),
-      isBollingerExpanding,
-      ma20: r2(ma20),
-      ma20Prev: r2(ma20Prev),
-      isAboveRisingMa20,
-      volumeLots,
-      isVolumeEnough,
-      isAllMet: isMacdTurnPositive && isBollingerExpanding && isAboveRisingMa20 && isVolumeEnough,
-    };
-  }
-
-  /**
    * 由 Yahoo Finance Proxy 取得個股日 K 線（含當日最新價）。
    * 抓不到或資料不足 30 天時回傳 null，不產生替代資料，也不快取，下次可重試。
    */
@@ -331,65 +164,12 @@ export class TechnicalAnalysisService {
     }
 
     try {
-      const url = `/yahoo-api/v8/finance/chart/${symbol}?interval=1d&range=6mo`;
+      const url = `/yahoo-api/v8/finance/chart/${symbol}?interval=1d&range=${HISTORY_PERIOD.range}`;
       const res = await firstValueFrom(this.http.get<any>(url));
-      if (res?.chart?.result?.[0]?.indicators?.quote?.[0]?.close) {
-        const timestamps: number[] = res.chart.result[0].timestamp || [];
-        const q = res.chart.result[0].indicators.quote[0];
-        const rawCloses: (number | null)[] = q.close;
-        const rawHighs: (number | null)[] = q.high || [];
-        const rawLows: (number | null)[] = q.low || [];
-        const rawVolumes: (number | null)[] = q.volume || [];
-        const rawOpens: (number | null)[] = q.open || [];
-
-        const validPairs = timestamps
-          .map((ts, idx) => ({
-            date: new Date(ts * 1000),
-            close: rawCloses[idx],
-            // 缺高低價時用收盤價代替
-            high: rawHighs[idx] ?? rawCloses[idx],
-            low: rawLows[idx] ?? rawCloses[idx],
-            volume: rawVolumes[idx] ?? 0,
-            // 缺開盤價時用收盤價代替
-            open: rawOpens[idx] ?? rawCloses[idx],
-          }))
-          .filter(p => p.close !== null && Number.isFinite(p.close)) as { date: Date; close: number; open: number; high: number; low: number; volume: number }[];
-
-        if (validPairs.length >= 30) {
-          const closes = validPairs.map(p => p.close);
-          const opens = validPairs.map(p => p.open);
-          const highs = validPairs.map(p => p.high);
-          const lows = validPairs.map(p => p.low);
-          const dates = validPairs.map(p => `${p.date.getMonth() + 1}/${p.date.getDate()}`);
-          const fullDates = validPairs.map(p => this.formatFullDate(p.date));
-          const volumes = validPairs.map(p => p.volume);
-
-          const lastPair = validPairs[validPairs.length - 1];
-          const prevPair = validPairs[validPairs.length - 2];
-          const latestClose = Number(lastPair.close.toFixed(2));
-          const latestChange = prevPair ? Number((lastPair.close - prevPair.close).toFixed(2)) : 0;
-          const latestChangePercent = prevPair && prevPair.close > 0
-            ? Number(((latestChange / prevPair.close) * 100).toFixed(2))
-            : 0;
-          const latestDate = this.formatFullDate(lastPair.date);
-
-          const result = {
-            closes,
-            opens,
-            highs,
-            lows,
-            dates,
-            fullDates,
-            volumes,
-            latestClose,
-            latestChange,
-            latestChangePercent,
-            latestDate,
-            timestamp: Date.now()
-          };
-          this.historyCache.set(symbol, result as any);
-          return result;
-        }
+      const history = parseYahooChart(res);
+      if (history) {
+        this.historyCache.set(symbol, { ...history, timestamp: Date.now() });
+        return history;
       }
     } catch (err) {
       console.warn(`[TechnicalAnalysis] 抓不到 ${symbol} 的股價:`, err);
@@ -428,7 +208,7 @@ export class TechnicalAnalysisService {
       const isRsiGoldenCross = isRsiJustCrossed || isRsiBullTrend;
 
       // 2. 計算 MACD
-      const macdRes = this.calcMACD(closes);
+      const macdRes = calcMACD(closes);
       if (!macdRes) return null;
 
       const difLen = macdRes.dif.length;
@@ -483,7 +263,7 @@ export class TechnicalAnalysisService {
 
       // 5. 三條件選股（MACD 用加權收盤價 (H + L + 2C) / 4）
       const weightedCloses = closes.map((c, i) => (history.highs[i] + history.lows[i] + 2 * c) / 4);
-      const triple = this.calcTripleSignal(closes, weightedCloses, quote.tradeVolume);
+      const triple = calcTripleSignal(closes, weightedCloses, quote.tradeVolume);
       if (!triple) return null;
 
       // 裁切最近 25 筆給圖表使用
@@ -552,27 +332,9 @@ export class TechnicalAnalysisService {
     }
   }
 
-  /** Date → YYYY/MM/DD */
-  private formatFullDate(d: Date): string {
-    return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
-  }
-
   // ==========================================
   // 三條件回測
   // ==========================================
-
-  /** 找出歷史中每一天是否符合三條件，回傳符合的 index */
-  findTripleSignalIndexes(history: StockHistory): number[] {
-    const { closes, highs, lows, volumes } = history;
-    const weighted = closes.map((c, i) => (highs[i] + lows[i] + 2 * c) / 4);
-    const result: number[] = [];
-    for (let i = 1; i < closes.length; i++) {
-      // 用「到第 i 天為止」的資料判斷，跟當天實際看到的一樣，不會偷看未來
-      const signal = this.calcTripleSignal(closes.slice(0, i + 1), weighted.slice(0, i + 1), volumes[i] ?? 0);
-      if (signal?.isAllMet) result.push(i);
-    }
-    return result;
-  }
 
   /** 對單檔股票跑回測；抓不到股價時回傳 null */
   async backtestStock(code: string, name: string): Promise<TradeRecord[] | null> {
@@ -585,7 +347,7 @@ export class TechnicalAnalysisService {
       highs: history.highs,
       lows: history.lows,
     };
-    return runBacktest(code, name, bars, this.findTripleSignalIndexes(history));
+    return runBacktest(code, name, bars, findTripleSignalIndexes(history));
   }
 
   // ==========================================
@@ -607,14 +369,39 @@ export class TechnicalAnalysisService {
   }
 
   /**
-   * 用新的回測結果更新紀錄：同一檔同一天的訊號會被覆蓋，
-   * 已經超出歷史資料範圍的舊紀錄保留原本結果
+   * 讀每日排程算好的結果；比目前的紀錄新才會取代。
+   * 沒有這個檔（例如本機開發）時回傳 null
    */
+  async loadDailyTrades(): Promise<DailyTrades | null> {
+    try {
+      const daily = await firstValueFrom(this.http.get<DailyTrades>('data/triple-trades.json'));
+      if (!daily?.generatedAt || !Array.isArray(daily.trades)) return null;
+      if (daily.generatedAt > (localStorage.getItem(TRADE_TIME_KEY) ?? '')) {
+        this.saveTrades(daily.trades);
+        this.markTradesTime(daily.generatedAt);
+      }
+      return daily;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 記下紀錄的計算時間，避免較舊的每日結果蓋掉手動回測 */
+  markTradesTime(time = new Date().toISOString()): void {
+    try {
+      localStorage.setItem(TRADE_TIME_KEY, time);
+    } catch {}
+  }
+
   /** 清空全部入選紀錄（全部重新回測前用） */
   clearTrades(): void {
     this.saveTrades([]);
   }
 
+  /**
+   * 用新的回測結果更新紀錄：同一檔同一天的訊號會被覆蓋，
+   * 已經超出歷史資料範圍的舊紀錄保留原本結果
+   */
   mergeTrades(code: string, latest: TradeRecord[]): TradeRecord[] {
     const key = (t: TradeRecord) => `${t.code}@${t.signalDate}`;
     const map = new Map(this.getStoredTrades().map((t) => [key(t), t]));

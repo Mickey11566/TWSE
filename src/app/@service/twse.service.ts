@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { map, Observable, shareReplay } from 'rxjs';
+import { ELECTRONICS_INDUSTRY_CODES } from './triple-signal';
 
 export interface TwseDailyQuote {
   code: string;
@@ -38,13 +39,6 @@ interface CompanyProfileRow {
   公司代號?: string;
   產業別?: string;
 }
-
-/**
- * 電子相關產業別代碼（證交所分類）
- * 24 半導體、25 電腦及週邊設備、26 光電、27 通信網路、
- * 28 電子零組件、29 電子通路、30 資訊服務、31 其他電子
- */
-export const ELECTRONICS_INDUSTRY_CODES = ['24', '25', '26', '27', '28', '29', '30', '31'];
 
 interface FmtqikRow {
   Date?: string;

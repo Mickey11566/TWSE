@@ -62,13 +62,15 @@ For more information on using the Angular CLI, including detailed command refere
 
 | 畫面 | 網址 | 資料 |
 |---|---|---|
-| 台股雷達 | `/#/` | TWSE、Yahoo API |
+| 台股雷達 | `/#/` | TWSE、Yahoo API；入選紀錄讀 `data/triple-trades.json`（部署時算好） |
 | AI 量化策略 | `/#/quant` | `public/quant/*.html`，由 wocker 專案每日同步覆蓋，**不要手改** |
 | 訊號對照 | `/#/quant/compare` | 比對 AI 執行單、鉅額權證主窗、台股雷達（Yahoo 股價） |
 | 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 更新） |
 | 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00、22:00 更新） |
 
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
+- 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 2 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新；抓取失敗會沿用線上的舊結果。
+- 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整。
 - 來源報表若改了版面，先看 `report-parser.ts` 要不要跟著調整。
 
 ## 部署到 Cloudflare Pages（給 WordPress.com 免費／個人方案用）

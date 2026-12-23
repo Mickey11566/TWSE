@@ -40,3 +40,6 @@ testem.log
 # System files
 .DS_Store
 Thumbs.db
+
+# 每次部署前重新產生（npm run build:trades）
+/public/data/

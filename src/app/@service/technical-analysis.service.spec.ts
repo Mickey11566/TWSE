@@ -1,59 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TradeRecord } from './backtest';
 import { TechnicalAnalysisService } from './technical-analysis.service';
-
-describe('TechnicalAnalysisService - 三條件選股', () => {
-  let service: TechnicalAnalysisService;
-
-  beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient()] });
-    service = TestBed.inject(TechnicalAnalysisService);
-  });
-
-  it('SMA 與布林中軌一致，上軌 > 中軌 > 下軌', () => {
-    const values = Array.from({ length: 30 }, (_, i) => 100 + Math.sin(i) * 3);
-    const sma = service.calcSMA(values, 20);
-    const bb = service.calcBollinger(values, 20, 2);
-    expect(Number.isNaN(sma[18])).toBeTrue();
-    expect(bb.middle[29]).toBeCloseTo(sma[29], 8);
-    expect(bb.upper[29]).toBeGreaterThan(bb.middle[29]);
-    expect(bb.lower[29]).toBeLessThan(bb.middle[29]);
-  });
-
-  it('盤整後最後一天大漲：三條件全部成立', () => {
-    // 40 天上升趨勢（月線向上）→ 8 天回檔（MACD 柱狀體轉負）→ 最後一天突破大漲
-    const closes: number[] = [];
-    for (let i = 0; i < 40; i++) closes.push(100 + i * 0.5);
-    for (let i = 1; i <= 8; i++) closes.push(119.5 - i * 0.6);
-    closes.push(132);
-
-    const r = service.calcTripleSignal(closes, closes, 800_000)!;
-    expect(r.isMacdTurnPositive).withContext(`osc ${r.wOscPrev} -> ${r.wOsc}`).toBeTrue();
-    expect(r.isBollingerExpanding).toBeTrue();
-    expect(r.isAboveRisingMa20).toBeTrue();
-    expect(r.volumeLots).toBe(800);
-    expect(r.isAllMet).toBeTrue();
-  });
-
-  it('成交量不足 500 張時不成立', () => {
-    const closes = Array.from({ length: 60 }, (_, i) => 100 + i);
-    const r = service.calcTripleSignal(closes, closes, 499_999)!;
-    expect(r.isVolumeEnough).toBeFalse();
-    expect(r.isAllMet).toBeFalse();
-  });
-
-  it('一路下跌：站上上揚月線不成立', () => {
-    const closes = Array.from({ length: 60 }, (_, i) => 200 - i);
-    const r = service.calcTripleSignal(closes, closes, 1_000_000)!;
-    expect(r.isAboveRisingMa20).toBeFalse();
-    expect(r.isAllMet).toBeFalse();
-  });
-
-  it('資料不足時回傳 null', () => {
-    expect(service.calcTripleSignal([1, 2, 3], [1, 2, 3], 0)).toBeNull();
-  });
-});
 
 describe('TechnicalAnalysisService - 抓不到股價', () => {
   let service: TechnicalAnalysisService;
@@ -94,5 +43,57 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
     const second = service.getStockHistory('2330');
     fail();
     expect(await second).toBeNull();
+  });
+});
+
+describe('TechnicalAnalysisService - 每日排程結果', () => {
+  let service: TechnicalAnalysisService;
+  let http: HttpTestingController;
+  let saved: Record<string, string | null>;
+  const KEYS = ['stockie_triple_trades_v2', 'stockie_triple_trades_time'];
+  const trade = (code: string) => ({ code, signalDate: '2026/12/01' }) as TradeRecord;
+
+  beforeEach(() => {
+    saved = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
+    KEYS.forEach((k) => localStorage.removeItem(k));
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    service = TestBed.inject(TechnicalAnalysisService);
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => {
+    http.verify();
+    KEYS.forEach((k) => (saved[k] === null ? localStorage.removeItem(k) : localStorage.setItem(k, saved[k]!)));
+  });
+
+  const load = (generatedAt: string, code: string) => {
+    const result = service.loadDailyTrades();
+    http
+      .expectOne('data/triple-trades.json')
+      .flush({ generatedAt, dataDate: '2026/12/22', total: 1, failed: 0, trades: [trade(code)] });
+    return result;
+  };
+  const codes = () => service.getStoredTrades().map((t) => t.code);
+
+  it('比目前紀錄新 → 取代', async () => {
+    service.saveTrades([trade('1111')]);
+    await load('2026-12-22T10:40:00.000Z', '2330');
+    expect(codes()).toEqual(['2330']);
+  });
+
+  it('手動回測比較新 → 保留手動的結果', async () => {
+    service.saveTrades([trade('1111')]);
+    service.markTradesTime('2026-12-22T12:00:00.000Z');
+    await load('2026-12-22T10:40:00.000Z', '2330');
+    expect(codes()).toEqual(['1111']);
+  });
+
+  it('沒有每日結果 → 回傳 null，紀錄不變', async () => {
+    service.saveTrades([trade('1111')]);
+    const result = service.loadDailyTrades();
+    http.expectOne('data/triple-trades.json').flush('', { status: 404, statusText: 'Not Found' });
+    expect(await result).toBeNull();
+    expect(codes()).toEqual(['1111']);
   });
 });

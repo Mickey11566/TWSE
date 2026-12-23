@@ -469,7 +469,7 @@
                   (click)="runFullBacktest()"
                   [disabled]="fullBacktestProgress() !== null || isScanning"
                   class="rounded-md bg-[#4a1c1c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#662222] disabled:opacity-40"
-                  title="清空紀錄後，對全部上市電子股重新回測近半年"
+                  [title]="'清空紀錄後，對全部上市電子股重新回測' + periodLabel"
                 >
                   回測全部電子股
                 </button>
@@ -588,7 +588,7 @@
                     <p class="font-semibold text-sm text-[#705e5e]">沒有符合篩選的紀錄</p>
                   } @else {
                     <p class="font-semibold text-sm text-[#705e5e]">還沒有入選紀錄</p>
-                    <p class="text-xs text-[#8c7a77]">按「回測全部電子股」，找出近半年每次符合三條件的日子並試算結果（約 20 秒）。</p>
+                    <p class="text-xs text-[#8c7a77]">按「回測全部電子股」，找出{{ periodLabel }}每次符合三條件的日子並試算結果（約 20 秒）。</p>
                     <button
                       (click)="runFullBacktest()"
                       [disabled]="fullBacktestProgress() !== null"
@@ -602,7 +602,8 @@
             </div>
 
             <div class="border-t border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-[11px] text-[#8c7a77]">
-              規則：訊號隔天開盤買進，停損 {{ backtestConfig.stopLossPercent }}% / 停利 {{ backtestConfig.takeProfitPercent }}%，
+              @if (dailyDataDate(); as date) { 每個交易日自動更新，股價到 {{ date }}。 }
+              期間：{{ periodLabel }}。規則：訊號隔天開盤買進，停損 {{ backtestConfig.stopLossPercent }}% / 停利 {{ backtestConfig.takeProfitPercent }}%，
               報酬已扣手續費 {{ backtestConfig.feePercent }}%×2 + 證交稅 {{ backtestConfig.taxPercent }}%。
             </div>
           </article>

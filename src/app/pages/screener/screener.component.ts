@@ -9,6 +9,7 @@ import {
   TechnicalAnalysisService,
   TechnicalIndicators,
 } from '../../@service/technical-analysis.service';
+import { HISTORY_PERIOD } from '../../@service/triple-signal';
 import { TwseDailyQuote, TwseService } from '../../@service/twse.service';
 import {
   DEFAULT_BACKTEST_CONFIG,
@@ -118,6 +119,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // 三條件入選紀錄與回測結果
   trades = signal<TradeRecord[]>([]);
   readonly backtestConfig = DEFAULT_BACKTEST_CONFIG;
+  readonly periodLabel = HISTORY_PERIOD.label;
+  /** 每日排程算好的結果，股價到哪一天；null = 沒有每日結果 */
+  dailyDataDate = signal<string | null>(null);
   tradeSummary = computed(() => summarizeTrades(this.filteredTrades()));
   /** 入選紀錄的狀態篩選 */
   tradeStatusFilter = signal<TradeStatusFilter>('ALL');
@@ -185,7 +189,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     // 先把上次存的入選紀錄顯示出來，不用等網路
     this.trades.set(this.techService.getStoredTrades());
-    this.loadInitialMarketData();
+    const daily = this.loadDailyTrades();
+    this.loadInitialMarketData(daily);
   }
 
   ngOnDestroy(): void {
@@ -197,7 +202,16 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // ==========================================
   // 初始化載入台股清單與觀察名單
   // ==========================================
-  private loadInitialMarketData(): void {
+  /** 換上每日排程算好的紀錄；沒有的話回傳 false */
+  private async loadDailyTrades(): Promise<boolean> {
+    const daily = await this.techService.loadDailyTrades();
+    if (!daily) return false;
+    this.dailyDataDate.set(daily.dataDate);
+    this.trades.set(this.techService.getStoredTrades());
+    return true;
+  }
+
+  private loadInitialMarketData(dailyLoaded: Promise<boolean>): void {
     this.loadFundamentalAndInstitutionalData();
 
     // 取得最新加權指數與成交金額
@@ -228,7 +242,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
         }),
       ),
     }).subscribe({
-      next: ({ quotes, electronics }) => {
+      next: async ({ quotes, electronics }) => {
         this.isLoadingTwse = false;
         this.electronicsCodes = electronics;
         // 篩選出 4 位數標準普通股、只留電子相關股票，並依成交量由大到小排序
@@ -237,8 +251,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
           .filter((q) => this.isElectronics(q.code))
           .sort((a, b) => b.tradeVolume - a.tradeVolume);
 
-        // 載入儲存的觀察名單
-        this.refreshWatchlist();
+        // 有每日結果就只載入右側選取的那檔，其他等點選再載；沒有才逐檔重抓
+        if (await dailyLoaded) this.loadStockDetail(this.selectedStockCode());
+        else this.refreshWatchlist();
       },
       error: (err) => {
         this.isLoadingTwse = false;
@@ -444,7 +459,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
           const indicators = await this.techService.analyzeStock(stock);
           if (indicators) {
             accumulated.push(indicators);
-            // 近半年內每一天只要符合三條件 → 以那天為入選日期加入紀錄並回測
+            // 抓取期間內每一天只要符合三條件 → 以那天為入選日期加入紀錄並回測
             recordedCount += (await this.recordBacktest(stock.code, stock.name)) ?? 0;
             if (indicators.isDoubleGoldenCross) doubleGoldCount++;
             if (indicators.isRsiGoldenCross) rsiGoldCount++;
@@ -489,9 +504,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }));
 
     this.showToast(
-      `掃描完成！共分析 ${scanned - failedCount} 檔${this.failedNote(failedCount)}，今天 ${tripleCount} 檔符合三條件；近半年共 ${recordedCount} 筆入選紀錄已回測`,
+      `掃描完成！共分析 ${scanned - failedCount} 檔${this.failedNote(failedCount)}，今天 ${tripleCount} 檔符合三條件；${this.periodLabel}共 ${recordedCount} 筆入選紀錄已回測`,
     );
-    if (recordedCount > 0) this.refreshWatchlist();
   }
 
   stopScan(): void {
@@ -552,6 +566,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     };
     await Promise.all(Array.from({ length: 5 }, () => worker()));
 
+    this.techService.markTradesTime();
     this.fullBacktestProgress.set(null);
     this.showToast(`全部電子股回測完成：${stocks.length - failedCount} 檔${this.failedNote(failedCount)}，共 ${this.trades().length} 筆紀錄`);
     this.refreshWatchlist();
@@ -560,8 +575,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   removeStockFromWatchlist(code: string, event?: Event): void {
     event?.stopPropagation();
     this.techService.removeFromWatchlist(code);
+    this.trades.set(this.techService.getStoredTrades());
+    this.watchlist.update((list) => list.filter((x) => x.code !== code));
     this.showToast(`已移除股票代號 ${code} 的入選紀錄`);
-    this.refreshWatchlist();
   }
 
   isWatched(code: string): boolean {
@@ -838,11 +854,10 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       return;
     }
     if (count === 0) {
-      this.showToast(`${name} (${code}) 近半年沒有符合三條件的日子`);
+      this.showToast(`${name} (${code}) ${this.periodLabel}沒有符合三條件的日子`);
       return;
     }
-    await this.refreshWatchlist();
-    this.selectedStockCode.set(code);
+    this.selectStock(code);
     this.activeTab.set('WATCHLIST');
     this.showToast(`${name} (${code}) 回測完成，共 ${count} 筆入選紀錄`);
   }
