@@ -2,23 +2,30 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { firstValueFrom, Observable } from 'rxjs';
 import { TwseService } from './twse.service';
-import { runBacktest } from './backtest';
+import { backtestSide } from './backtest';
 import {
   calcMACD,
   calcTripleSignal,
   findTripleSignalIndexes,
-  HISTORY_PERIOD,
   parseYahooChart,
+  yahooHistoryQuery,
 } from './triple-signal';
 import type { TradeRecord } from '../models/backtest.model';
 import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/technical-analysis.model';
 import type { StockHistory } from '../models/triple-signal.model';
 import type { TwseDailyQuote } from '../models/twse.model';
 
-// v2：改成隔天開盤買進、扣成本，舊版紀錄格式不同所以換新的 key
-const TRADE_STORAGE_KEY = 'stockie_triple_trades_v2';
+// v4：改用移動停利與新的進場濾網，舊紀錄不能混用所以換新的 key
+const TRADE_STORAGE_KEY = 'stockie_triple_trades_v4';
 /** 目前紀錄是什麼時候算的（ISO 時間） */
-const TRADE_TIME_KEY = 'stockie_triple_trades_time';
+const TRADE_TIME_KEY = 'stockie_triple_trades_time_v4';
+/** 舊版留下的紀錄，用不到了，清掉以免佔空間 */
+const OLD_KEYS = [
+  'stockie_triple_trades_v2',
+  'stockie_triple_trades_time',
+  'stockie_triple_trades_v3',
+  'stockie_triple_trades_time_v3',
+];
 
 @Injectable({
   providedIn: 'root'
@@ -30,7 +37,9 @@ export class TechnicalAnalysisService {
   constructor(
     private http: HttpClient,
     private twseService: TwseService
-  ) {}
+  ) {
+    OLD_KEYS.forEach((key) => localStorage.removeItem(key));
+  }
 
   /**
    * 計算 Wilder's RSI (相對強弱指標)
@@ -84,7 +93,7 @@ export class TechnicalAnalysisService {
     }
 
     try {
-      const url = `/yahoo-api/v8/finance/chart/${symbol}?interval=1d&range=${HISTORY_PERIOD.range}`;
+      const url = `/yahoo-api/v8/finance/chart/${symbol}?${yahooHistoryQuery()}`;
       const res = await firstValueFrom(this.http.get<any>(url));
       const history = parseYahooChart(res);
       if (history) {
@@ -183,7 +192,8 @@ export class TechnicalAnalysisService {
 
       // 5. 三條件選股（MACD 用加權收盤價 (H + L + 2C) / 4）
       const weightedCloses = closes.map((c, i) => (history.highs[i] + history.lows[i] + 2 * c) / 4);
-      const triple = calcTripleSignal(closes, weightedCloses, quote.tradeVolume);
+      const adjustedCloses = closes.map((c, i) => c * history.adjusts[i]);
+      const triple = calcTripleSignal(closes, weightedCloses, quote.tradeVolume, adjustedCloses);
       if (!triple) return null;
 
       // 裁切最近 25 筆給圖表使用
@@ -256,18 +266,14 @@ export class TechnicalAnalysisService {
   // 三條件回測
   // ==========================================
 
-  /** 對單檔股票跑回測；抓不到股價時回傳 null */
+  /** 對單檔股票跑作多與作空的回測；抓不到股價時回傳 null */
   async backtestStock(code: string, name: string): Promise<TradeRecord[] | null> {
     const history = await this.getStockHistory(code);
     if (!history) return null;
-    const bars = {
-      dates: history.fullDates,
-      opens: history.opens,
-      closes: history.closes,
-      highs: history.highs,
-      lows: history.lows,
-    };
-    return runBacktest(code, name, bars, findTripleSignalIndexes(history));
+    // 作多和作空分開算，不互相影響
+    return (['LONG', 'SHORT'] as const).flatMap((side) =>
+      backtestSide(code, name, history, findTripleSignalIndexes(history, side), side),
+    );
   }
 
   // ==========================================
@@ -333,7 +339,7 @@ export class TechnicalAnalysisService {
     const key = (t: TradeRecord) => `${t.code}@${t.signalDate}`;
     const map = new Map(this.getStoredTrades().map((t) => [key(t), t]));
     // 這檔股票的舊紀錄：若最新回測沒有它，但日期在新資料範圍內，代表已失效，移除
-    const earliest = latest.length > 0 ? latest[0].signalDate : null;
+    const earliest = latest.map((t) => t.signalDate).sort()[0] ?? null;
     for (const [k, t] of map) {
       if (t.code === code && earliest && t.signalDate >= earliest) map.delete(k);
     }

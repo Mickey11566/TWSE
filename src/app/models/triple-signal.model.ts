@@ -18,8 +18,17 @@ export interface TripleSignal {
   // 成交量門檻（張）
   volumeLots: number;
   isVolumeEnough: boolean;
-  // 全部成立
+  // 進場濾網：收盤離近一年最高（低）收盤價幾 %，用還原股價算
+  fromYearHigh: number; // 低於最高點幾 %，0 = 正在最高點
+  fromYearLow: number; // 高於最低點幾 %，0 = 正在最低點
+  isNearYearHigh: boolean;
+  isNearYearLow: boolean;
+  // 全部成立（作多）
   isAllMet: boolean;
+  // 作空：條件一、三反過來，改看近一年低點；布林開口與成交量相同
+  isMacdTurnNegative: boolean;
+  isBelowFallingMa20: boolean;
+  isAllMetShort: boolean;
 }
 
 /** 三條件會用到的整段指標；第 i 筆只用到第 i 天以前的資料 */
@@ -27,6 +36,9 @@ export interface TripleSeries {
   osc: number[];
   bb: { upper: number[]; middle: number[]; lower: number[] };
   ma: number[];
+  adjustedCloses: number[];
+  yearHigh: number[];
+  yearLow: number[];
 }
 
 export interface StockHistory {
@@ -37,6 +49,9 @@ export interface StockHistory {
   dates: string[];
   fullDates: string[]; // YYYY/MM/DD，回測用
   volumes: number[]; // 每日成交量（股）
+  adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
+  volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
+  startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標
   latestClose?: number;
   latestChange?: number;
   latestChangePercent?: number;

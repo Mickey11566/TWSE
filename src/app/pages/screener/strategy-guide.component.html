@@ -1,0 +1,113 @@
+<app-collapsible [title]="isShort() ? '策略說明與建議做法（作空）' : '策略說明與建議做法（作多）'" key="guide">
+  <div class="mt-3 grid gap-x-8 gap-y-5 text-xs leading-relaxed text-[#523d3d] md:grid-cols-2">
+    <section>
+      <h3 class="font-bold text-[#4a1c1c]">用的策略</h3>
+      @if (isShort()) {
+        <ol class="mt-1.5 list-decimal space-y-1 pl-4">
+          <li><b>選股</b>：MACD 柱狀體翻負、布林通道開口、跌破下彎月線，成交量 500 張以上。</li>
+          <li><b>只挑弱勢</b>：收盤價離近一年最低點 {{ nearPercent() }}% 以內。</li>
+          <li><b>停損</b>：比放空價高 {{ config().stopLossPercent }}% 就回補，盤中碰到就算。</li>
+          <li><b>移動停利</b>：從放空後最低的收盤價反彈 {{ config().trailingPercent }}% 就回補。</li>
+        </ol>
+      } @else {
+        <ol class="mt-1.5 list-decimal space-y-1 pl-4">
+          <li><b>選股</b>：MACD 柱狀體翻正、布林通道開口、站上上揚月線，成交量 500 張以上。</li>
+          <li><b>只挑強勢</b>：收盤價離近一年最高點 {{ nearPercent() }}% 以內。</li>
+          <li><b>停損</b>：收盤比買進價低 {{ config().stopLossPercent }}%，隔天開盤賣。</li>
+          <li><b>移動停利</b>：收盤從買進後最高點回落 {{ config().trailingPercent }}%，隔天開盤賣。</li>
+          <li><b>資金</b>：最多 {{ slots }} 檔，波動小的先買、也買多一點。</li>
+        </ol>
+      }
+    </section>
+
+    <section>
+      <h3 class="font-bold text-[#4a1c1c]">建議做法</h3>
+      @if (isShort()) {
+        <p class="mt-1.5">
+          <b>不建議照著放空。</b>
+          @if (averagePercent() !== null) { 回測平均每筆 {{ averagePercent() }}%，還沒算標借費和賣出限制。 }
+        </p>
+        <p class="mt-1.5">比較適合當<b>風險提醒</b>：手上的股票出現在這裡時，回「作多」確認它的出場價，收盤跌破就照規則賣。</p>
+      } @else {
+        <ol class="mt-1.5 list-decimal space-y-1 pl-4">
+          <li>交易日晚上 7 點後看<b>「待進場」</b>，由上往下優先。</li>
+          <li>隔天開盤買進，金額照<b>「建議」</b>的比例；滿 {{ slots }} 檔或沒錢就不買。</li>
+          <li>每天收盤後看<b>「持有中」的出場價</b>，收盤跌破就隔天開盤賣。</li>
+          <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
+          <li>「持有中」是之前就該買的，現在不要追。</li>
+        </ol>
+      }
+    </section>
+  </div>
+
+  @if (!isShort()) {
+    <details class="mt-4 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+      <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">長期驗證成績（2008～2026 年）</summary>
+      <table class="mt-2 w-full max-w-xl">
+        <thead>
+          <tr class="border-b border-[#e8dedd] text-[#705e5e]">
+            <th class="py-1.5 pr-2 text-left font-semibold">策略</th>
+            <th class="whitespace-nowrap px-2 text-right font-semibold">年化報酬</th>
+            <th class="whitespace-nowrap pl-2 text-right font-semibold">最大回撤</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of longTerm; track row.name) {
+            <tr class="border-b border-[#f2e9e8]" [class.font-bold]="row.isMine">
+              <td class="py-1.5 pr-2">{{ row.name }}</td>
+              <td class="px-2 text-right font-mono price-up">{{ row.annual }}</td>
+              <td class="pl-2 text-right font-mono">{{ row.drawdown }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="mt-2 leading-relaxed text-[#705e5e]">
+        上市電子股，含股利、已扣成本與滑價，回撤用每日淨值算。上市、上櫃、電子、非電子分成新舊兩個年代共八組資料，回撤都比舊規則小，平均年化 14.9%、回撤 -23%。這是 2026/12/23 的研究結果，不會每天更新。
+      </p>
+    </details>
+  }
+
+  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+    <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">對照的策略是什麼{{ isShort() ? "（作空時方向相反）" : "" }}</summary>
+    <dl class="mt-2 grid gap-x-3 gap-y-1.5 leading-relaxed sm:grid-cols-[7rem_1fr]">
+      <dt class="font-semibold">均線交叉</dt>
+      <dd>20 日線穿過 60 日線，看中期趨勢轉向。</dd>
+      <dt class="font-semibold">20 日突破</dt>
+      <dd>收盤突破前 20 天的最高價，追剛起漲的股票。</dd>
+      <dt class="font-semibold">KD、RSI</dt>
+      <dd>從超賣區回升時買，屬於撿便宜的做法。</dd>
+      <dt class="font-semibold">0050</dt>
+      <dd>買進後一直抱著。只當比較標準，選股清單不含任何 ETF。</dd>
+      <dt class="font-semibold">SURGE PRO</dt>
+      <dd>
+        別人的策略，只拿來比較。它只從一份手挑的知名股名單選股，等於事先知道誰會漲，成績偏高：本站用同樣規則重算，手挑名單年化約
+        31%，改成當時全市場成交額前 60 名約 21%，低於同期 0050 的 24%。
+      </dd>
+    </dl>
+  </details>
+
+  @if (!isShort()) {
+    <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+      <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用的方法</summary>
+      <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
+        <li><b>固定停利 20%、30%</b>：會大漲的股票太早賣掉，年化少 4%～6%。</li>
+        <li><b>大盤跌破 200 日線就不買</b>：回撤只少 1%，年化也少 2%。</li>
+        <li><b>SURGE PRO 的出場規則</b>：25 天到期就賣，套在這裡會賠錢。</li>
+        <li><b>月營收成長</b>：在電子股沒有幫助，成長最多的反而最差。</li>
+        <li><b>加碼、期貨避險、依波動減碼</b>：年化和回撤沒辦法同時變好。</li>
+      </ul>
+    </details>
+  }
+
+  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+    <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">使用前要知道的限制</summary>
+    <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
+      <li>規則是看過歷史資料後選出來的，未來成績通常會比回測差。</li>
+      <li>只算現在還上市的公司，已下市的沒算進去，成績偏樂觀。</li>
+      <li>大約六成的交易會賠錢，獲利靠少數大漲的股票，漏買就會差很多。</li>
+      <li>回測中會連賠 12 次左右，也曾約兩年沒有創新高（例如 2021/04～2023/05）。</li>
+      <li>收盤才判斷停損，遇到連續跌停，單筆虧損可能超過 10%（回測最多賠 25%）。</li>
+    </ul>
+  </details>
+  <p class="mt-3 text-[11px] text-[#705e5e]">以上依回測結果整理，不是投資建議。</p>
+</app-collapsible>

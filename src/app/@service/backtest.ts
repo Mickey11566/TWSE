@@ -1,153 +1,206 @@
 /**
- * 三條件起漲回測（純函式，方便單元測試）
+ * 出場規則與回測（純函式，方便單元測試），作多、作空共用
  *
- * 規則：
- * 1. 第 i 天收盤後算出符合三條件 → 「隔天（i+1）開盤價」買進
+ * 作多規則：
+ * 1. 第 i 天收盤後出現訊號 → 「隔天（i+1）開盤價」買進
  *    （收盤後才知道訊號，用當天收盤價買等於偷看答案）
  *    訊號出現在最後一天 → 還沒有隔天資料，狀態為「待進場」
- * 2. 從買進當天開始每天檢查：
- *    - 開盤就跳空跌破停損價 → 用開盤價停損；盤中跌到 → 用停損價
- *    - 開盤就跳空超過停利價 → 用開盤價停利；盤中漲到 → 用停利價
- *    - 同一天兩個都碰到 → 當作停損（保守估計）
+ * 2. 從買進當天起，每天收盤檢查；低於出場價就在「隔天開盤」賣出
+ *    出場價 = 取較高的那個：
+ *    - 停損：買進價 × (1 - 停損%)
+ *    - 移動停利：買進後最高的收盤價 × (1 - 回落%)，會跟著股價往上調
  * 3. 還沒出場的用最新收盤價計算目前報酬（持有中）
- * 4. 報酬會扣掉手續費與證交稅
+ * 4. 報酬含股利，並扣掉手續費、證交稅與滑價
  * 5. 同一檔股票持有中不會重複進場，出場後才會再找下一個訊號
+ *
+ * 作空：方向相反，並且盤中一碰到出場價就回補（虧損沒有上限，不等收盤）；
+ * 另外扣融券手續費；除息造成的下跌不算獲利，因為放空的人要補還股利
  */
 import type {
   BacktestConfig,
   BacktestSummary,
   DailyBars,
+  ExitReason,
   TradeRecord,
-  TradeStatus,
+  TradeSide,
 } from '../models/backtest.model';
+import type { StockHistory } from '../models/triple-signal.model';
 
-export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
-  stopLossPercent: 5,
-  takeProfitPercent: 20,
-  feePercent: 0.1425,
-  taxPercent: 0.3,
+const COST = { feePercent: 0.1425, taxPercent: 0.3, slippagePercent: 0.1 };
+
+/** 出場規則；數字來自 2008～2026 年、八組股票資料的研究，附近的數字成績都差不多，不用再微調 */
+export const BACKTEST_CONFIGS: Record<TradeSide, BacktestConfig> = {
+  LONG: { ...COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true, borrowFeePercent: 0 },
+  SHORT: { ...COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false, borrowFeePercent: 0.08 },
 };
 
 const round2 = (v: number) => Number(v.toFixed(2));
 
-/** 扣掉買賣成本後的報酬 % */
-export function netReturnPercent(entry: number, exit: number, config: BacktestConfig): number {
-  const cost = entry * (1 + config.feePercent / 100);
-  const proceeds = exit * (1 - (config.feePercent + config.taxPercent) / 100);
-  return ((proceeds - cost) / cost) * 100;
+/** 扣掉買賣成本後的報酬 %；作空以放空金額為基準 */
+export function netReturnPercent(
+  entry: number,
+  exit: number,
+  config: BacktestConfig,
+  side: TradeSide = 'LONG',
+): number {
+  const buyCost = (config.feePercent + config.slippagePercent) / 100;
+  const sellCost = (config.feePercent + config.taxPercent + config.slippagePercent) / 100;
+  if (side === 'SHORT') {
+    const proceeds = entry * (1 - sellCost - config.borrowFeePercent / 100);
+    return ((proceeds - exit * (1 + buyCost)) / entry) * 100;
+  }
+  const cost = entry * (1 + buyCost);
+  return ((exit * (1 - sellCost) - cost) / cost) * 100;
 }
 
 /**
  * 依訊號日逐筆模擬交易
- * @param signalIndexes 符合三條件的日子（bars 的 index，由小到大）
+ * @param signalIndexes 符合進場條件的日子（bars 的 index，由小到大）
  */
 export function runBacktest(
   code: string,
   name: string,
   bars: DailyBars,
   signalIndexes: number[],
-  config: BacktestConfig = DEFAULT_BACKTEST_CONFIG,
+  side: TradeSide = 'LONG',
+  config: BacktestConfig = BACKTEST_CONFIGS[side],
 ): TradeRecord[] {
   const trades: TradeRecord[] = [];
   const lastIndex = bars.closes.length - 1;
   if (lastIndex < 0) return trades;
-  const lastPrice = bars.closes[lastIndex];
+  const sign = side === 'SHORT' ? -1 : 1; // 作空時，價格往下才是賺
+  const lastPrice = round2(bars.closes[lastIndex]);
   let busyUntil = -1; // 持有到哪一天（index），這天以前的訊號略過
 
   for (const signalIndex of signalIndexes) {
     if (signalIndex < busyUntil || signalIndex > lastIndex) continue;
 
+    const volatility = bars.volatility?.[signalIndex];
+    const base = {
+      code,
+      name,
+      side,
+      signalDate: bars.dates[signalIndex],
+      volatility: Number.isFinite(volatility) ? round2(volatility!) : null,
+      lastPrice,
+    };
     const entryIndex = signalIndex + 1;
-    // 訊號在最後一天：明天才會買
+    // 訊號在最後一天：明天才會進場
     if (entryIndex > lastIndex) {
       trades.push({
-        code,
-        name,
-        signalDate: bars.dates[signalIndex],
+        ...base,
         entryDate: null,
         entryPrice: round2(bars.closes[signalIndex]),
         status: 'PENDING',
+        stopPrice: null,
+        exitReason: null,
         exitDate: null,
         exitPrice: null,
-        lastPrice: round2(lastPrice),
         grossReturnPercent: 0,
         returnPercent: 0,
       });
       break;
     }
 
-    const entryPrice = bars.opens[entryIndex];
-    const stopPrice = entryPrice * (1 - config.stopLossPercent / 100);
-    const targetPrice = entryPrice * (1 + config.takeProfitPercent / 100);
+    // 以下價格都換算成「進場當天的水準」（把之後的配息加回來），最後再換回當天看到的價格
+    const adjust = (i: number) => (bars.adjusts ? bars.adjusts[i] / bars.adjusts[entryIndex] : 1);
+    const entry = bars.opens[entryIndex];
+    const stopLoss = entry * (1 - (sign * config.stopLossPercent) / 100);
+    let best = entry; // 進場後最好的收盤價
+    const trailing = () => best * (1 - (sign * config.trailingPercent) / 100);
+    const isTrailing = () => sign * (trailing() - stopLoss) > 0;
+    const stop = () => (isTrailing() ? trailing() : stopLoss);
+    // 剛好跌到出場價也要算；Yahoo 的還原價有極小的誤差，所以放寬百萬分之一
+    const isHit = (price: number) => sign * (price - stop()) <= entry * 1e-6;
 
-    let status: TradeStatus = 'OPEN';
     let exitIndex = -1;
     let exitPrice: number | null = null;
+    let exiting = false; // 最後一天收盤才跌破，明天開盤要賣
+    let exitReason: ExitReason | null = null;
 
-    // 買進當天就開始檢查（開盤買進後盤中就可能碰到）
     for (let i = entryIndex; i <= lastIndex; i++) {
-      const open = bars.opens[i];
-      if (open <= stopPrice) {
-        status = 'STOP_LOSS';
-        exitPrice = open; // 跳空跌破，只能用開盤價賣
-      } else if (bars.lows[i] <= stopPrice) {
-        status = 'STOP_LOSS';
-        exitPrice = stopPrice;
-      } else if (open >= targetPrice) {
-        status = 'TAKE_PROFIT';
-        exitPrice = open; // 跳空大漲，用開盤價賣
-      } else if (bars.highs[i] >= targetPrice) {
-        status = 'TAKE_PROFIT';
-        exitPrice = targetPrice;
-      }
-      if (exitPrice !== null) {
+      const open = bars.opens[i] * adjust(i);
+      const close = bars.closes[i] * adjust(i);
+      const worst = (side === 'SHORT' ? bars.highs[i] : bars.lows[i]) * adjust(i);
+      if (!config.exitOnClose && (isHit(open) || isHit(worst))) {
         exitIndex = i;
+        exitPrice = isHit(open) ? open : stop(); // 跳空超過出場價，只能用開盤價
+      } else if (config.exitOnClose && isHit(close)) {
+        if (i === lastIndex) exiting = true;
+        else {
+          exitIndex = i + 1;
+          exitPrice = bars.opens[exitIndex] * adjust(exitIndex);
+        }
+      }
+      if (exiting || exitPrice !== null) {
+        exitReason = isTrailing() ? 'TRAILING' : 'STOP';
         break;
       }
+      if (sign * (close - best) > 0) best = close;
     }
 
-    const finalPrice = exitPrice ?? lastPrice;
+    const isClosed = exitPrice !== null;
+    const finalPrice = exitPrice ?? bars.closes[lastIndex] * adjust(lastIndex);
+    const returnPercent = round2(netReturnPercent(entry, finalPrice, config, side));
     trades.push({
-      code,
-      name,
-      signalDate: bars.dates[signalIndex],
+      ...base,
       entryDate: bars.dates[entryIndex],
-      entryPrice: round2(entryPrice),
-      status,
-      exitDate: exitIndex >= 0 ? bars.dates[exitIndex] : null,
-      exitPrice: exitPrice === null ? null : round2(exitPrice),
-      lastPrice: round2(lastPrice),
-      grossReturnPercent: round2(((finalPrice - entryPrice) / entryPrice) * 100),
-      returnPercent: round2(netReturnPercent(entryPrice, finalPrice, config)),
+      entryPrice: round2(entry),
+      status: isClosed ? (returnPercent > 0 ? 'PROFIT' : 'LOSS') : exiting ? 'EXITING' : 'OPEN',
+      stopPrice: isClosed ? null : round2(stop() / adjust(lastIndex)),
+      exitReason,
+      exitDate: isClosed ? bars.dates[exitIndex] : null,
+      exitPrice: isClosed ? round2(exitPrice! / adjust(exitIndex)) : null,
+      grossReturnPercent: round2(((sign * (finalPrice - entry)) / entry) * 100),
+      returnPercent,
     });
 
     // 出場當天之後的訊號才能再進場；持有中就不再進場
-    busyUntil = exitIndex >= 0 ? exitIndex : lastIndex + 1;
+    busyUntil = isClosed ? exitIndex : lastIndex + 1;
   }
 
   return trades;
 }
 
+/** 用股價資料回測單一方向 */
+export function backtestSide(
+  code: string,
+  name: string,
+  history: StockHistory,
+  signalIndexes: number[],
+  side: TradeSide,
+): TradeRecord[] {
+  return runBacktest(code, name, { ...history, dates: history.fullDates }, signalIndexes, side);
+}
+
+/** 是否已出場 */
+export function isClosed(trade: TradeRecord): boolean {
+  return trade.status === 'PROFIT' || trade.status === 'LOSS';
+}
+
 /** 獲利總結（報酬用「每筆投入相同金額」的方式加總，不含待進場） */
 export function summarizeTrades(all: TradeRecord[]): BacktestSummary {
   const trades = all.filter((t) => t.status !== 'PENDING');
-  const closed = trades.filter((t) => t.status !== 'OPEN');
-  const open = trades.filter((t) => t.status === 'OPEN');
-  const takeProfitCount = closed.filter((t) => t.status === 'TAKE_PROFIT').length;
-  const sum = (list: TradeRecord[], pick: (t: TradeRecord) => number) =>
+  const closed = trades.filter(isClosed);
+  const open = trades.filter((t) => !isClosed(t));
+  const profits = closed.filter((t) => t.status === 'PROFIT');
+  const losses = closed.filter((t) => t.status === 'LOSS');
+  const sum = (list: TradeRecord[], pick: (t: TradeRecord) => number = (t) => t.returnPercent) =>
     round2(list.reduce((acc, t) => acc + pick(t), 0));
-  const total = sum(trades, (t) => t.returnPercent);
+  const average = (list: TradeRecord[]) => (list.length > 0 ? round2(sum(list) / list.length) : null);
 
   return {
     totalTrades: trades.length,
     pendingCount: all.length - trades.length,
-    takeProfitCount,
-    stopLossCount: closed.length - takeProfitCount,
+    profitCount: profits.length,
+    lossCount: losses.length,
     openCount: open.length,
-    winRate: closed.length > 0 ? round2((takeProfitCount / closed.length) * 100) : null,
-    closedReturnPercent: sum(closed, (t) => t.returnPercent),
-    openReturnPercent: sum(open, (t) => t.returnPercent),
-    averageReturnPercent: trades.length > 0 ? round2(total / trades.length) : null,
-    costPercent: round2(sum(trades, (t) => t.grossReturnPercent) - total),
+    winRate: closed.length > 0 ? round2((profits.length / closed.length) * 100) : null,
+    averageWinPercent: average(profits),
+    averageLossPercent: average(losses),
+    closedReturnPercent: sum(closed),
+    openReturnPercent: sum(open),
+    averageReturnPercent: average(trades),
+    costPercent: round2(sum(trades, (t) => t.grossReturnPercent) - sum(trades)),
   };
 }

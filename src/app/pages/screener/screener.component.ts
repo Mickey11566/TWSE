@@ -3,12 +3,16 @@ import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, vie
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
-import { HISTORY_PERIOD } from '../../@service/triple-signal';
+import { HISTORY_PERIOD, isCommonStock, YEAR_FILTER } from '../../@service/triple-signal';
 import { TwseService } from '../../@service/twse.service';
-import { DEFAULT_BACKTEST_CONFIG, summarizeTrades } from '../../@service/backtest';
+import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/backtest';
+import { byPriority, positionPercent } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
-import type { TradeRecord } from '../../models/backtest.model';
+import { StrategyCompareComponent } from './strategy-compare.component';
+import { StrategyGuideComponent } from './strategy-guide.component';
+import type { TradeRecord, TradeSide } from '../../models/backtest.model';
+import type { StrategyCompareData } from '../../models/portfolio.model';
 import type {
   ActiveTab,
   FilterType,
@@ -16,6 +20,7 @@ import type {
   PriceDirection,
   SelectedStockMetrics,
   TradeStatusFilter,
+  TripleCheck,
 } from '../../models/screener.model';
 import type { InstitutionalFlow, QuarterlyEps } from '../../models/stock-metrics.model';
 import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
@@ -24,7 +29,7 @@ import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
   styleUrl: './screener.component.scss',
 })
@@ -73,10 +78,26 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
   // 三條件入選紀錄與回測結果
   trades = signal<TradeRecord[]>([]);
-  readonly backtestConfig = DEFAULT_BACKTEST_CONFIG;
+  /** 目前看作多還是作空，統計、對照、清單都跟著換 */
+  tradeSide = signal<TradeSide>('LONG');
+  readonly tradeSideOptions: { key: TradeSide; label: string; hint: string }[] = [
+    { key: 'LONG', label: '作多', hint: '先買後賣，股價漲才賺' },
+    { key: 'SHORT', label: '作空', hint: '先融券賣出、再買回，股價跌才賺' },
+  ];
+  isShort = computed(() => this.tradeSide() === 'SHORT');
+  sideTrades = computed(() => this.trades().filter((t) => t.side === this.tradeSide()));
+  /** 今天不能融券的股票 */
+  noShortCodes = signal<ReadonlySet<string>>(new Set());
+  /** 目前方向的出場規則 */
+  backtestConfig = computed(() => BACKTEST_CONFIGS[this.tradeSide()]);
+  readonly yearFilter = YEAR_FILTER;
+  /** 建議投入資金的比例 % */
+  readonly positionPercent = positionPercent;
   readonly periodLabel = HISTORY_PERIOD.label;
   /** 每日排程算好的結果，股價到哪一天；null = 沒有每日結果 */
   dailyDataDate = signal<string | null>(null);
+  /** 三條件和其他指標策略、0050、SURGE PRO 的成績對照 */
+  strategyCompare = signal<StrategyCompareData | null>(null);
   /** 目前的紀錄是手動用即時股價重算的話，記下重算時間；每日更新後會變回 null */
   tradesRecalculatedAt = signal<string | null>(null);
   /** 每組先顯示幾筆；一次畫上千列會讓網頁變慢 */
@@ -88,17 +109,11 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   readonly tradeStatusOptions: { key: TradeStatusFilter; label: string }[] = [
     { key: 'ALL', label: '全部' },
     { key: 'HOLDING', label: '持有中' },
-    { key: 'TAKE_PROFIT', label: '停利' },
-    { key: 'STOP_LOSS', label: '停損' },
+    { key: 'PROFIT', label: '獲利' },
+    { key: 'LOSS', label: '虧損' },
   ];
   /** 目前點選的紀錄（代號 + 入選日），用來標示選取的那一列 */
   selectedTradeKey = signal<string | null>(null);
-  /** 扣成本後的損益兩平勝率 %：停損 + 成本 / (停利 + 停損) */
-  readonly breakEvenWinRate = (() => {
-    const c = DEFAULT_BACKTEST_CONFIG;
-    const cost = c.feePercent * 2 + c.taxPercent;
-    return Math.round(((c.stopLossPercent + cost) / (c.takeProfitPercent + c.stopLossPercent)) * 100);
-  })();
   /** 全部電子股回測進度；null = 沒在跑 */
   fullBacktestProgress = signal<{ done: number; total: number } | null>(null);
 
@@ -114,6 +129,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     rsiGoldCount: 0,
     macdGoldCount: 0,
     tripleCount: 0,
+    tripleShortCount: 0,
     failedCount: 0,
     isCompleted: false,
   });
@@ -172,6 +188,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const daily = await this.techService.loadDailyTrades();
     if (!daily) return false;
     this.dailyDataDate.set(daily.dataDate);
+    this.strategyCompare.set(daily.compare ?? null);
+    this.noShortCodes.set(new Set(daily.noShortSelling ?? []));
     const time = this.techService.getTradesTime();
     this.tradesRecalculatedAt.set(time > daily.generatedAt ? this.formatTime(time) : null);
     this.trades.set(this.techService.getStoredTrades());
@@ -196,7 +214,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       electronics: this.twseService.getElectronicsCodes().pipe(
         catchError((err) => {
           console.warn('[TWSE] Failed to load industry data:', err);
-          this.showToast('無法取得產業別資料，暫時顯示全部股票');
+          this.showToast('無法取得產業別資料，暫時顯示全部個股');
           return of(null);
         }),
       ),
@@ -204,9 +222,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       next: async ({ quotes, electronics }) => {
         this.isLoadingTwse = false;
         this.electronicsCodes = electronics;
-        // 篩選出 4 位數標準普通股、只留電子相關股票，並依成交量由大到小排序
+        // 只留個股（不含 ETF）和電子相關股票，並依成交量由大到小排序
         this.allTwseStocks = quotes
-          .filter((q) => /^\d{4}$/.test(q.code))
+          .filter((q) => isCommonStock(q.code))
           .filter((q) => this.isElectronics(q.code))
           .sort((a, b) => b.tradeVolume - a.tradeVolume);
 
@@ -389,6 +407,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     let rsiGoldCount = 0;
     let macdGoldCount = 0;
     let tripleCount = 0;
+    let tripleShortCount = 0;
     let failedCount = 0; // 抓不到股價或資料不足
     let recordedCount = 0; // 本次掃描找到的入選紀錄筆數
 
@@ -400,6 +419,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
       rsiGoldCount: 0,
       macdGoldCount: 0,
       tripleCount: 0,
+      tripleShortCount: 0,
       failedCount: 0,
       isCompleted: false,
     });
@@ -424,6 +444,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
             if (indicators.isRsiGoldenCross) rsiGoldCount++;
             if (indicators.isMacdGoldenCross) macdGoldCount++;
             if (indicators.triple.isAllMet) tripleCount++;
+            if (indicators.triple.isAllMetShort) tripleShortCount++;
 
             // 動態更新已掃描的股票列表
             this.scannedStocks.set([...accumulated]);
@@ -446,6 +467,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
           rsiGoldCount,
           macdGoldCount,
           tripleCount,
+          tripleShortCount,
           failedCount,
           isCompleted: false,
         });
@@ -463,7 +485,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }));
 
     this.showToast(
-      `掃描完成！共分析 ${scanned - failedCount} 檔${this.failedNote(failedCount)}，今天 ${tripleCount} 檔符合三條件；${this.periodLabel}共 ${recordedCount} 筆入選紀錄已回測`,
+      `掃描完成！共分析 ${scanned - failedCount} 檔${this.failedNote(failedCount)}，今天符合三條件：作多 ${tripleCount} 檔、作空 ${tripleShortCount} 檔；${this.periodLabel}共 ${recordedCount} 筆入選紀錄已回測`,
     );
   }
 
@@ -541,6 +563,13 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     return `${two(d.getMonth() + 1)}/${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
   }
 
+  setTradeSide(side: TradeSide): void {
+    this.tradeSide.set(side);
+    this.tradeStatusFilter.set('ALL');
+    this.tradeLimit.set(this.tradePageSize);
+    this.selectedTradeKey.set(null);
+  }
+
   showMoreTrades(): void {
     this.tradeLimit.update((n) => n + this.tradePageSize);
   }
@@ -590,6 +619,50 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     if (this.failedDetailCodes().has(code)) return null;
     return activeList[0] ?? otherList[0] ?? null;
   });
+
+  /** 個股面板要檢查作多還是作空的條件：跟著目前的清單 */
+  isDetailShort = computed(() =>
+    this.activeTab() === 'WATCHLIST' ? this.isShort() : this.filterType() === 'TRIPLE_SHORT',
+  );
+
+  isTripleMet(stock: TechnicalIndicators): boolean {
+    return this.isDetailShort() ? stock.triple.isAllMetShort : stock.triple.isAllMet;
+  }
+
+  /** 三條件檢查表 */
+  tripleChecks(stock: TechnicalIndicators): TripleCheck[] {
+    const t = stock.triple;
+    const short = this.isDetailShort();
+    return [
+      {
+        title: short ? '① MACD 柱狀體由正轉負' : '① MACD 柱狀體由負轉正',
+        detail: `加權收盤價 OSC：昨 ${t.wOscPrev} → 今 ${t.wOsc}`,
+        ok: short ? t.isMacdTurnNegative : t.isMacdTurnPositive,
+      },
+      {
+        title: '② 布林通道開口放大 (20, 2)',
+        detail: `帶寬 ${t.bbWidthPrev}% → ${t.bbWidth}%｜上軌 ${t.bbUpper}／下軌 ${t.bbLower}`,
+        ok: t.isBollingerExpanding,
+      },
+      {
+        title: short ? '③ 跌破 20 日線且月線向下' : '③ 站上 20 日線且月線向上',
+        detail: `MA20 ${t.ma20Prev} → ${t.ma20}｜收盤 ${stock.price}`,
+        ok: short ? t.isBelowFallingMa20 : t.isAboveRisingMa20,
+      },
+      {
+        title: short
+          ? `④ 離一年低點 ${YEAR_FILTER.nearPercent.SHORT}% 以內`
+          : `④ 離一年高點 ${YEAR_FILTER.nearPercent.LONG}% 以內`,
+        detail: short ? `目前比最低點高 ${t.fromYearLow}%` : `目前比最高點低 ${t.fromYearHigh}%`,
+        ok: short ? t.isNearYearLow : t.isNearYearHigh,
+      },
+      {
+        title: '成交量 ≥ 500 張',
+        detail: `今日 ${t.volumeLots.toLocaleString()} 張`,
+        ok: t.isVolumeEnough,
+      },
+    ];
+  }
 
   selectedStockMetrics = computed<SelectedStockMetrics | null>(() => {
     const stock = this.selectedStock();
@@ -690,7 +763,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   /** 入選紀錄（套用搜尋關鍵字、只留電子股） */
   filteredTrades = computed(() => {
     const kw = this.searchKeyword().trim();
-    return this.trades().filter(
+    return this.sideTrades().filter(
       (t) => this.isElectronics(t.code) && (!kw || t.code.includes(kw) || t.name.includes(kw)),
     );
   });
@@ -700,40 +773,47 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const list = this.filteredTrades();
     return {
       ALL: list.length,
-      HOLDING: list.filter((t) => !this.isClosedTrade(t)).length,
-      TAKE_PROFIT: list.filter((t) => t.status === 'TAKE_PROFIT').length,
-      STOP_LOSS: list.filter((t) => t.status === 'STOP_LOSS').length,
+      HOLDING: list.filter((t) => !isClosed(t)).length,
+      PROFIT: list.filter((t) => t.status === 'PROFIT').length,
+      LOSS: list.filter((t) => t.status === 'LOSS').length,
     };
   });
 
   /**
    * 依狀態篩選後分組：
-   * - 「全部」：持有中 / 待進場在上，已停利停損在下（依達成日期由新到舊）
-   * - 其他：只顯示那一種，不加分組標題
+   * - 「全部」：要動作的（待進場、準備出場）在最上面，再來是持有中、已出場（出場日新的在前）
+   * - 「獲利」「虧損」：只顯示那一種，不加分組標題
    */
   tradeGroups = computed(() => {
     const list = this.filteredTrades();
-    const holding = list.filter((t) => !this.isClosedTrade(t));
     const closed = list
-      .filter((t) => this.isClosedTrade(t))
+      .filter(isClosed)
       .sort((a, b) => (b.exitDate ?? '').localeCompare(a.exitDate ?? ''));
     const filter = this.tradeStatusFilter();
-    if (filter === 'HOLDING') return this.nonEmptyGroups([{ key: 'H', title: '', trades: holding }]);
-    if (filter === 'TAKE_PROFIT' || filter === 'STOP_LOSS') {
+    if (filter === 'PROFIT' || filter === 'LOSS') {
       return this.nonEmptyGroups([{ key: filter, title: '', trades: closed.filter((t) => t.status === filter) }]);
     }
-    return this.nonEmptyGroups([
-      { key: 'H', title: '尚未停利停損（持有中 / 待進場）', trades: holding },
-      { key: 'C', title: '已達成停利 / 停損', trades: closed },
-    ]);
+    const pending = list.filter((t) => t.status === 'PENDING').sort(byPriority);
+    const act = this.isShort() ? '融券賣出' : '買進';
+    const holding = [
+      { key: 'X', title: '準備出場：下個交易日開盤賣出', trades: list.filter((t) => t.status === 'EXITING') },
+      { key: 'P', title: `待進場：下個交易日開盤${act}，由上往下優先`, trades: pending },
+      { key: 'H', title: '持有中', trades: list.filter((t) => t.status === 'OPEN') },
+    ];
+    if (filter === 'HOLDING') return this.nonEmptyGroups(holding);
+    return this.nonEmptyGroups([...holding, { key: 'C', title: '已出場', trades: closed }]);
   });
 
   private nonEmptyGroups<T extends { trades: TradeRecord[] }>(groups: T[]): T[] {
     return groups.filter((g) => g.trades.length > 0);
   }
 
-  private isClosedTrade(t: TradeRecord): boolean {
-    return t.status === 'TAKE_PROFIT' || t.status === 'STOP_LOSS';
+  /** 出場原因的說明 */
+  exitReasonText(t: TradeRecord): string {
+    const { stopLossPercent, trailingPercent } = BACKTEST_CONFIGS[t.side];
+    const short = t.side === 'SHORT';
+    if (t.exitReason === 'STOP') return `停損：比進場價${short ? '高' : '低'} ${stopLossPercent}%`;
+    return `移動停利：從${short ? '最低' : '最高'}收盤價${short ? '反彈' : '回落'} ${trailingPercent}%`;
   }
 
   selectTrade(t: TradeRecord): void {
@@ -776,6 +856,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
         return s.isMacdGoldenCross;
       case 'TRIPLE':
         return s.triple.isAllMet;
+      case 'TRIPLE_SHORT':
+        return s.triple.isAllMetShort;
       case 'ALL':
       default:
         return true;
@@ -825,7 +907,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const quote = this.allTwseStocks.find((q) => q.code === code || q.name.toUpperCase() === code);
     if (!quote) {
       this.isSearchingManual = false;
-      this.manualSearchError = `找不到「${code}」，目前只支援上市的電子相關股票`;
+      this.manualSearchError = code.startsWith('00')
+        ? `「${code}」是 ETF，這裡只選個股`
+        : `找不到「${code}」，目前只支援上市的電子相關股票`;
       return;
     }
 

@@ -1,118 +1,117 @@
-import { netReturnPercent, runBacktest, summarizeTrades } from './backtest';
-import type { BacktestConfig, DailyBars } from '../models/backtest.model';
+import { BACKTEST_CONFIGS, isClosed, netReturnPercent, runBacktest, summarizeTrades } from './backtest';
+import type { BacktestConfig, DailyBars, TradeSide } from '../models/backtest.model';
 
-/** 不算成本的設定，方便驗證價格邏輯 */
-const NO_COST: BacktestConfig = { stopLossPercent: 5, takeProfitPercent: 20, feePercent: 0, taxPercent: 0 };
+const NO_COST = { feePercent: 0, taxPercent: 0, borrowFeePercent: 0, slippagePercent: 0 };
+/** 不算成本的設定，方便驗證價格邏輯：收盤判斷，停損 10%、回落 15% */
+const CLOSE_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true };
+/** 盤中碰到就出場：停損 7%、反彈 10% */
+const INTRADAY_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false };
 
+type Row = [number, number, number, number];
 /** 快速做日 K：每天 [開, 高, 低, 收] */
-function bars(rows: [number, number, number, number][]): DailyBars {
+function bars(rows: Row[], extra: Partial<DailyBars> = {}): DailyBars {
   return {
     dates: rows.map((_, i) => `2026/01/${String(i + 1).padStart(2, '0')}`),
     opens: rows.map((r) => r[0]),
     highs: rows.map((r) => r[1]),
     lows: rows.map((r) => r[2]),
     closes: rows.map((r) => r[3]),
+    ...extra,
   };
 }
+/** 一天只有一個價格 */
+const flat = (...prices: number[]): Row[] => prices.map((p) => [p, p, p, p]);
+const run = (rows: Row[], extra?: Partial<DailyBars>, side: TradeSide = 'LONG', signals = [0]) =>
+  runBacktest('2330', '台積電', bars(rows, extra), signals, side, side === 'LONG' ? CLOSE_RULE : INTRADAY_RULE);
 
-describe('backtest', () => {
-  it('訊號隔天開盤買進，漲到 +20% 停利並記錄達成日期', () => {
-    const b = bars([
-      [98, 100, 97, 99], // 第 1 天收盤出訊號
-      [100, 105, 99, 104], // 第 2 天開盤 100 買進
-      [104, 121, 103, 118], // 盤中碰到 120 → 停利
+describe('backtest 作多', () => {
+  it('訊號隔天開盤買進；從最高收盤價回落 15%，隔天開盤賣出', () => {
+    const [t] = run([[98, 100, 97, 99], [100, 105, 99, 104], [120, 125, 118, 120], [115, 116, 101, 102], [101, 103, 100, 102]]);
+    expect([t.signalDate, t.entryDate, t.entryPrice]).toEqual(['2026/01/01', '2026/01/02', 100]);
+    // 最高收盤 120，出場價 102，第 4 天收盤 102 碰到 → 第 5 天開盤 101 賣
+    expect([t.status, t.exitReason, t.exitDate, t.exitPrice, t.returnPercent]).toEqual([
+      'PROFIT', 'TRAILING', '2026/01/05', 101, 1,
     ]);
-    const [t] = runBacktest('2330', '台積電', b, [0], NO_COST);
-    expect(t.signalDate).toBe('2026/01/01');
-    expect(t.entryDate).toBe('2026/01/02');
-    expect(t.entryPrice).toBe(100);
-    expect(t.status).toBe('TAKE_PROFIT');
-    expect(t.exitDate).toBe('2026/01/03');
-    expect(t.exitPrice).toBe(120);
-    expect(t.returnPercent).toBe(20);
   });
 
-  it('買進當天盤中就跌到 -5% 也會停損', () => {
-    const b = bars([
-      [100, 100, 100, 100],
-      [100, 101, 94, 96],
-    ]);
-    const [t] = runBacktest('A', 'A', b, [0], NO_COST);
-    expect(t.status).toBe('STOP_LOSS');
-    expect(t.exitDate).toBe('2026/01/02');
-    expect(t.exitPrice).toBe(95);
+  it('收盤比買進價低 10% 就停損；只有盤中跌破不算', () => {
+    const [held] = run([...flat(100), [100, 101, 85, 95]]);
+    expect(held.status).toBe('OPEN');
+    const [t] = run([...flat(100), [100, 101, 89, 90], [88, 90, 87, 89]]);
+    expect([t.status, t.exitReason, t.exitPrice, t.returnPercent]).toEqual(['LOSS', 'STOP', 88, -12]);
   });
 
-  it('跳空跌破停損，用開盤價出場（賠得比 5% 多）', () => {
-    const b = bars([
-      [100, 100, 100, 100],
-      [100, 101, 99, 100],
-      [90, 92, 88, 91],
-    ]);
-    const [t] = runBacktest('A', 'A', b, [0], NO_COST);
-    expect(t.status).toBe('STOP_LOSS');
-    expect(t.exitPrice).toBe(90);
-    expect(t.returnPercent).toBe(-10);
+  it('最後一天收盤才跌破 → 準備出場，還沒賣', () => {
+    const [t] = run([...flat(100, 100), [100, 100, 88, 89]]);
+    expect([t.status, t.exitDate, t.exitReason, t.returnPercent]).toEqual(['EXITING', null, 'STOP', -11]);
+    expect(isClosed(t)).toBeFalse();
   });
 
-  it('同一天同時碰到停損與停利，保守當作停損', () => {
-    const b = bars([
-      [100, 100, 100, 100],
-      [100, 125, 90, 110],
-    ]);
-    expect(runBacktest('A', 'A', b, [0], NO_COST)[0].status).toBe('STOP_LOSS');
+  it('持有中會給出場價，跟著最高收盤價往上調', () => {
+    expect(run(flat(100, 100, 104))[0].stopPrice).toBe(90); // 104 回落 15% 是 88.4，停損 90 比較高
+    expect(run(flat(100, 100, 140, 130))[0].stopPrice).toBe(119); // 140 × 0.85
   });
 
-  it('訊號出現在最後一天 → 待進場，不算報酬', () => {
-    const b = bars([[100, 100, 100, 100]]);
-    const [t] = runBacktest('A', 'A', b, [0], NO_COST);
-    expect(t.status).toBe('PENDING');
-    expect(t.entryDate).toBeNull();
-    expect(t.returnPercent).toBe(0);
+  it('報酬含股利，除息下跌不會誤觸停損', () => {
+    // 除息 20 元：100 → 80，還原後沒有漲跌
+    const [t] = run(flat(100, 100, 80), { adjusts: [0.8, 0.8, 1] });
+    expect([t.status, t.returnPercent, t.lastPrice, t.stopPrice]).toEqual(['OPEN', 0, 80, 72]);
   });
 
-  it('還沒出場的是持有中，用最新收盤價算報酬', () => {
-    const b = bars([
-      [100, 100, 100, 100],
-      [100, 104, 99, 103],
-      [103, 111, 102, 110],
-    ]);
-    const [t] = runBacktest('A', 'A', b, [0], NO_COST);
-    expect(t.status).toBe('OPEN');
-    expect(t.exitDate).toBeNull();
-    expect(t.returnPercent).toBe(10);
+  it('訊號出現在最後一天 → 待進場，記下波動度，不算報酬', () => {
+    const [t] = run(flat(100), { volatility: [2.345] });
+    expect([t.status, t.entryDate, t.returnPercent, t.volatility]).toEqual(['PENDING', null, 0, 2.35]);
   });
 
   it('持有中不重複進場，出場後才接下一個訊號', () => {
-    const b = bars([
-      [100, 100, 100, 100], // 0 訊號
-      [100, 101, 99, 100], // 1 買進（同時又有訊號 → 略過）
-      [99, 99, 94, 94], // 2 停損
-      [94, 95, 93, 95], // 3 訊號
-      [95, 96, 94, 96], // 4 買進
-    ]);
-    const trades = runBacktest('A', 'A', b, [0, 1, 3], NO_COST);
-    expect(trades.map((t) => t.entryDate)).toEqual(['2026/01/02', '2026/01/05']);
+    const trades = run(flat(100, 100, 100, 85, 85, 86, 86), {}, 'LONG', [0, 1, 5]);
+    expect(trades.map((t) => t.entryDate)).toEqual(['2026/01/02', '2026/01/07']);
   });
 
-  it('扣成本：買 100 賣 100 會小賠約 0.585%', () => {
-    const cfg: BacktestConfig = { stopLossPercent: 5, takeProfitPercent: 20, feePercent: 0.1425, taxPercent: 0.3 };
-    expect(netReturnPercent(100, 100, cfg)).toBeCloseTo(-0.584, 2);
+  it('剛好跌到出場價也算（不受小數誤差影響）', () => {
+    const [t] = run(flat(12.3, 12.3, 11.07, 11));
+    expect(t.exitReason).toBe('STOP');
+  });
+});
+
+describe('backtest 作空', () => {
+  const short = (rows: Row[], extra?: Partial<DailyBars>) => run(rows, extra, 'SHORT')[0];
+
+  it('盤中漲 7% 就停損回補；跳空更高只能用開盤價', () => {
+    const t = short([...flat(100), [100, 108, 99, 104]]);
+    expect([t.status, t.exitReason, t.exitPrice, t.returnPercent]).toEqual(['LOSS', 'STOP', 107, -7]);
+    expect(short([...flat(100, 100), [112, 113, 110, 111]]).exitPrice).toBe(112);
   });
 
-  it('獲利總結：勝率、報酬加總、成本、待進場不列入', () => {
-    const one = (rows: [number, number, number, number][]) => runBacktest('X', 'X', bars(rows), [0])[0];
-    const win = one([[100, 100, 100, 100], [100, 120, 100, 120]]);
-    const loss = one([[100, 100, 100, 100], [100, 100, 95, 95]]);
-    const pending = one([[100, 100, 100, 100]]);
-    const s = summarizeTrades([win, loss, pending]);
-    expect(s.totalTrades).toBe(2);
-    expect(s.pendingCount).toBe(1);
-    expect(s.takeProfitCount).toBe(1);
-    expect(s.stopLossCount).toBe(1);
-    expect(s.winRate).toBe(50);
-    // 未扣成本 +20 -5 = 15；扣成本後少一點
-    expect(s.closedReturnPercent).toBeLessThan(15);
-    expect(s.costPercent).toBeGreaterThan(1);
+  it('從最低收盤價反彈 10% 就回補', () => {
+    const t = short([...flat(100, 100, 80), [82, 89, 81, 88]]);
+    expect([t.status, t.exitReason, t.exitPrice, t.returnPercent]).toEqual(['PROFIT', 'TRAILING', 88, 12]);
+  });
+
+  it('除息造成的下跌不算獲利', () => {
+    const t = short(flat(100, 100, 75), { adjusts: [0.75, 0.75, 1] });
+    expect([t.status, t.returnPercent]).toEqual(['OPEN', 0]);
+  });
+});
+
+describe('backtest 成本與總結', () => {
+  it('買 100 賣 100：作多約賠 0.78%，作空多一筆融券手續費', () => {
+    expect(netReturnPercent(100, 100, BACKTEST_CONFIGS.LONG)).toBeCloseTo(-0.783, 3);
+    expect(netReturnPercent(100, 100, BACKTEST_CONFIGS.SHORT, 'SHORT')).toBeCloseTo(-0.865, 3);
+  });
+
+  it('預設規則：作多收盤判斷，停損 10%、回落 15%', () => {
+    expect(BACKTEST_CONFIGS.LONG).toEqual(jasmine.objectContaining({ stopLossPercent: 10, trailingPercent: 15, exitOnClose: true }));
+  });
+
+  it('總結：勝率、平均賺賠、持有中與待進場分開算', () => {
+    const win = run(flat(100, 100, 200, 160, 160));
+    const loss = run(flat(100, 100, 80, 80));
+    const open = run(flat(100, 100, 110));
+    const pending = run(flat(100));
+    const s = summarizeTrades([...win, ...loss, ...open, ...pending]);
+    expect([s.totalTrades, s.pendingCount, s.profitCount, s.lossCount, s.openCount]).toEqual([3, 1, 1, 1, 1]);
+    expect([s.winRate, s.averageWinPercent, s.averageLossPercent]).toEqual([50, 60, -20]);
+    expect([s.closedReturnPercent, s.openReturnPercent, s.averageReturnPercent, s.costPercent]).toEqual([40, 10, 16.67, 0]);
   });
 });

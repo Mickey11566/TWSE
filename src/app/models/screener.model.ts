@@ -2,11 +2,11 @@ import type { InstitutionalFlow, QuarterlyEps } from './stock-metrics.model';
 
 export type ActiveTab = 'WATCHLIST' | 'SCANNER';
 
-export type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'ALL';
+export type FilterType = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'TRIPLE' | 'TRIPLE_SHORT' | 'ALL';
 
 export type PriceDirection = 'UP' | 'DOWN' | 'FLAT';
 
-export type TradeStatusFilter = 'ALL' | 'HOLDING' | 'TAKE_PROFIT' | 'STOP_LOSS';
+export type TradeStatusFilter = 'ALL' | 'HOLDING' | 'PROFIT' | 'LOSS';
 
 export type SignalState = 'POSITIVE' | 'NEGATIVE' | 'UNKNOWN';
 
@@ -25,4 +25,11 @@ export interface SelectedStockMetrics {
   evaluatedSignalCount: number;
   potentialLabel: string;
   signals: PotentialSignal[];
+}
+
+/** 三條件檢查表的一列 */
+export interface TripleCheck {
+  title: string;
+  detail: string;
+  ok: boolean;
 }

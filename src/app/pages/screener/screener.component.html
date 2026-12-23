@@ -17,13 +17,53 @@
     <!-- 入選紀錄分頁：回測 KPI 卡片 -->
     @if (activeTab() === "WATCHLIST") {
       @let sum = tradeSummary();
+      <section class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div role="group" aria-label="交易方向" class="inline-flex rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1">
+          @for (opt of tradeSideOptions; track opt.key) {
+            <button
+              (click)="setTradeSide(opt.key)"
+              [attr.aria-pressed]="tradeSide() === opt.key"
+              [class.bg-[#4a1c1c]]="tradeSide() === opt.key"
+              [class.text-white]="tradeSide() === opt.key"
+              [class.text-[#635050]]="tradeSide() !== opt.key"
+              [title]="opt.hint"
+              class="tap rounded-md px-5 py-1.5 text-sm font-bold transition-all"
+            >
+              {{ opt.label }}
+            </button>
+          }
+        </div>
+        <p class="text-xs text-[#705e5e]">
+          @if (isShort()) {
+            三條件起跌＋離一年低點 {{ yearFilter.nearPercent.SHORT }}% 以內，隔天開盤融券賣出，股價跌才賺
+          } @else {
+            三條件起漲＋離一年高點 {{ yearFilter.nearPercent.LONG }}% 以內，隔天開盤買進，股價漲才賺
+          }
+        </p>
+        <button
+          (click)="listTop.scrollIntoView({ behavior: 'smooth' })"
+          class="rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c] sm:ml-auto"
+        >
+          直接看清單 ↓
+        </button>
+      </section>
+      @if (isShort()) {
+        <section class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+          <p class="font-bold">作空前先確認</p>
+          <ul class="mt-1 list-disc space-y-0.5 pl-4">
+            <li>2026/11/23 起，融券賣出價不能低於前一天收盤價，保證金最低 150%。是否已放寬，請看金管會公告或問券商。</li>
+            <li>標「停券」的股票今天不能融券；除權息、股東會前會被強制回補。</li>
+            <li>回測沒算上面的賣出限制、強制回補與標借費，實際成績可能更差；股價上漲沒有上限，虧損可能超過停損。</li>
+          </ul>
+        </section>
+      }
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-[#705e5e]">已進場交易</p>
           <p class="mt-2 text-3xl font-extrabold text-[#241c1c] font-mono">{{ sum.totalTrades }}</p>
           <p class="mt-2 text-xs text-[#705e5e]">
-            <span class="price-up font-semibold">停利 {{ sum.takeProfitCount }}</span> ·
-            <span class="price-down font-semibold">停損 {{ sum.stopLossCount }}</span> ·
+            <span class="price-up font-semibold">獲利 {{ sum.profitCount }}</span> ·
+            <span class="price-down font-semibold">虧損 {{ sum.lossCount }}</span> ·
             持有 {{ sum.openCount }}
             @if (sum.pendingCount > 0) { · 待進場 {{ sum.pendingCount }} }
           </p>
@@ -34,7 +74,10 @@
             {{ sum.winRate === null ? "—" : sum.winRate + "%" }}
           </p>
           <p class="mt-2 text-xs text-[#705e5e]">
-            扣成本後約需 {{ breakEvenWinRate }}% 才不賠
+            @if (sum.averageWinPercent !== null && sum.averageLossPercent !== null) {
+              賺的平均 <b class="price-up">+{{ sum.averageWinPercent | number: "1.0-1" }}%</b>，賠的平均
+              <b class="price-down">{{ sum.averageLossPercent | number: "1.0-1" }}%</b>
+            }
           </p>
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
@@ -55,9 +98,13 @@
               {{ sum.averageReturnPercent > 0 ? "+" : "" }}{{ sum.averageReturnPercent }}%
             }
           </p>
-          <p class="mt-2 text-xs text-[#705e5e]">每筆投入相同金額，已扣成本</p>
+          <p class="mt-2 text-xs text-[#705e5e]">每筆投入相同金額，含股利、已扣成本</p>
         </article>
       </section>
+      <app-strategy-guide [side]="tradeSide()" [averagePercent]="sum.averageReturnPercent" />
+      @if (strategyCompare(); as compare) {
+        <app-strategy-compare [data]="compare" [side]="tradeSide()" />
+      }
     } @else {
     <!-- 指標統計總覽卡片 (4 大指標) -->
     <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -174,7 +221,7 @@
     }
 
     <!-- 工作區主體：左側清單 / 掃描 + 右側即時深度技術圖表 -->
-    <div class="grid gap-6 lg:grid-cols-12">
+    <div class="grid scroll-mt-4 gap-6 sm:scroll-mt-28 lg:grid-cols-12" #listTop>
       <!-- 左側面板 (7 cols): 清單與掃描器 -->
       <div class="lg:col-span-7 space-y-4">
         <!-- 分頁切換與搜尋操作列 -->
@@ -200,7 +247,7 @@
                   [class.bg-[#ded1cf]]="activeTab() !== 'WATCHLIST'"
                   class="rounded-full px-1.5 py-0.2 text-[11px]"
                 >
-                  {{ trades().length }}
+                  {{ sideTrades().length }}
                 </span>
               </button>
 
@@ -376,7 +423,7 @@
                 [class.bg-[#f5efee]]="filterType() !== 'TRIPLE'"
                 [class.text-[#4a1c1c]]="filterType() !== 'TRIPLE'"
                 class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
-                title="MACD 柱狀體翻正 + 布林通道開口 + 站上上揚 20 日線，且成交量 ≥ 500 張"
+                title="MACD 柱狀體翻正 + 布林通道開口 + 站上上揚 20 日線 + 離一年高點 5% 以內，且成交量 ≥ 500 張"
               >
                 三條件起漲 (動能+波動+趨勢)
                 <span class="ml-0.5 opacity-90">
@@ -386,6 +433,18 @@
                       : scanProgress().tripleCount
                   }}
                 </span>
+              </button>
+              <button
+                (click)="filterType.set('TRIPLE_SHORT')"
+                [class.bg-emerald-800]="filterType() === 'TRIPLE_SHORT'"
+                [class.text-white]="filterType() === 'TRIPLE_SHORT'"
+                [class.bg-[#f5efee]]="filterType() !== 'TRIPLE_SHORT'"
+                [class.text-[#4a1c1c]]="filterType() !== 'TRIPLE_SHORT'"
+                class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
+                title="作空用：MACD 柱狀體翻負 + 布林通道開口 + 跌破下彎 20 日線 + 離一年低點 10% 以內，且成交量 ≥ 500 張"
+              >
+                三條件起跌 (作空)
+                <span class="ml-0.5 opacity-90">{{ scanProgress().tripleShortCount }}</span>
               </button>
               <button
                 (click)="filterType.set('ALL')"
@@ -483,9 +542,9 @@
               class="grid grid-cols-[1.25fr_1fr_1fr_1fr_20px] items-center gap-2 sm:grid-cols-[1.5fr_1fr_1fr_1.3fr_40px] sm:gap-3 border-b border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-xs font-semibold text-[#705e5e]"
             >
               <span>股票 / 入選日</span>
-              <span class="cursor-help text-right" title="訊號隔天的開盤價">買進價</span>
+              <span class="cursor-help text-right" title="訊號隔天的開盤價">{{ isShort() ? "放空價" : "買進價" }}</span>
               <span class="text-right">報酬<span class="hidden sm:inline">（扣成本）</span></span>
-              <span class="text-right">結果<span class="hidden sm:inline"> / 達成日</span></span>
+              <span class="text-right">結果<span class="hidden sm:inline"> / 出場</span></span>
               <span></span>
             </div>
 
@@ -515,6 +574,9 @@
                       <div class="flex flex-wrap items-baseline gap-x-1.5">
                         <span class="text-sm font-bold text-[#241c1c]">{{ t.name }}</span>
                         <span class="font-mono text-xs text-[#705e5e]">{{ t.code }}</span>
+                        @if (isShort() && noShortCodes().has(t.code)) {
+                          <span class="rounded bg-[#f0eae9] px-1.5 text-[11px] font-semibold text-[#5e4b4b]" title="今天不能融券賣出">停券</span>
+                        }
                       </div>
                       <p class="mt-0.5 font-mono text-[11px] text-[#705e5e]">{{ t.signalDate }}</p>
                     </div>
@@ -534,28 +596,44 @@
                           {{ t.returnPercent > 0 ? "+" : "" }}{{ t.returnPercent | number: "1.2-2" }}%
                         </p>
                         <p class="whitespace-nowrap text-[11px] text-[#705e5e]">
-                          {{ t.exitPrice !== null ? "賣" : "現" }} {{ t.exitPrice ?? t.lastPrice | number: "1.0-2" }}
+                          {{ t.exitPrice === null ? "現" : isShort() ? "補" : "賣" }} {{ t.exitPrice ?? t.lastPrice | number: "1.0-2" }}
                         </p>
                       }
                     </div>
                     <div class="text-right">
                       @switch (t.status) {
-                        @case ("TAKE_PROFIT") {
-                          <span class="rounded bg-[#8f2d1e] px-2 py-0.5 text-[11px] font-semibold text-white">停利</span>
+                        @case ("PROFIT") {
+                          <span class="rounded bg-[#8f2d1e] px-2 py-0.5 text-[11px] font-semibold text-white" [title]="exitReasonText(t)">獲利</span>
                         }
-                        @case ("STOP_LOSS") {
-                          <span class="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white">停損</span>
+                        @case ("LOSS") {
+                          <span class="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white" [title]="exitReasonText(t)">虧損</span>
                         }
                         @case ("PENDING") {
                           <span class="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">待進場</span>
+                          @if (!isShort()) {
+                            <p class="mt-1 text-[11px] text-[#4a3939]" title="建議投入總資金的比例；波動越小買越多">
+                              建議 <b class="font-mono">{{ positionPercent(t.volatility) | number: "1.0-1" }}%</b>
+                            </p>
+                          }
+                        }
+                        @case ("EXITING") {
+                          <span class="whitespace-nowrap rounded bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white" [title]="exitReasonText(t)">準備賣出</span>
                         }
                         @default {
                           <span class="rounded bg-[#f0eae9] px-2 py-0.5 text-[11px] font-semibold text-[#5e4b4b]">持有中</span>
+                          <p
+                            class="mt-1 whitespace-nowrap text-[11px] text-[#4a3939]"
+                            [title]="isShort() ? '盤中漲到這個價格就回補' : '收盤跌破這個價格，隔天開盤賣出'"
+                          >
+                            {{ isShort() ? "漲破" : "跌破" }} <b class="font-mono">{{ t.stopPrice | number: "1.0-2" }}</b> {{ isShort() ? "補" : "賣" }}
+                          </p>
                         }
                       }
-                      <p class="mt-1 font-mono text-[11px] text-[#4a3939]">
-                        <span class="hidden sm:inline">{{ t.exitDate?.slice(0, 2) }}</span>{{ t.exitDate?.slice(2) }}
-                      </p>
+                      @if (t.exitDate) {
+                        <p class="mt-1 font-mono text-[11px] text-[#4a3939]">
+                          <span class="hidden sm:inline">{{ t.exitDate.slice(0, 2) }}</span>{{ t.exitDate.slice(2) }}
+                        </p>
+                      }
                     </div>
                     <div class="text-center">
                       <button
@@ -579,7 +657,7 @@
                 <div class="p-12 text-center space-y-3">
                   @if (isLoadingWatchlist) {
                     <p class="font-semibold text-sm text-[#705e5e]">更新結果中，請稍候…</p>
-                  } @else if (trades().length > 0) {
+                  } @else if (sideTrades().length > 0) {
                     <p class="font-semibold text-sm text-[#705e5e]">沒有符合搜尋或篩選的紀錄</p>
                     <button (click)="clearTradeFilters()" class="rounded-md border border-[#e0d4d2] px-4 py-2 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c]">清除條件</button>
                   } @else {
@@ -598,8 +676,13 @@
             </div>
 
             <div class="border-t border-[#e8dedd] bg-[#f8f4f3] px-4 py-2.5 text-[11px] text-[#705e5e]">
-              規則：訊號隔天開盤買進，停損 {{ backtestConfig.stopLossPercent }}% / 停利 {{ backtestConfig.takeProfitPercent }}%，
-              報酬已扣手續費 {{ backtestConfig.feePercent }}%×2 + 證交稅 {{ backtestConfig.taxPercent }}%。
+              @let rule = backtestConfig();
+              @if (isShort()) {
+                規則：訊號隔天開盤融券賣出；盤中比放空價高 {{ rule.stopLossPercent }}%，或從放空後最低收盤價反彈 {{ rule.trailingPercent }}%，就回補。除息造成的下跌不算獲利。
+              } @else {
+                規則：訊號隔天開盤買進；收盤比買進價低 {{ rule.stopLossPercent }}%，或從買進後最高收盤價回落 {{ rule.trailingPercent }}%，隔天開盤賣出。報酬含股利。
+              }
+              已扣手續費 {{ rule.feePercent }}%×2、證交稅 {{ rule.taxPercent }}%、滑價 {{ rule.slippagePercent }}%×2{{ isShort() ? "、融券手續費 " + rule.borrowFeePercent + "%（估計值）" : "" }}。
             </div>
           </article>
         } @else {
@@ -745,6 +828,12 @@
                       class="rounded bg-[#b82e1f] px-1.5 py-0.5 text-[11px] font-semibold text-white"
                       title="今天符合三條件"
                       >入選</span
+                    >
+                  } @else if (stock.triple.isAllMetShort) {
+                    <span
+                      class="rounded bg-emerald-700 px-1.5 py-0.5 text-[11px] font-semibold text-white"
+                      title="今天符合作空的三條件"
+                      >作空</span
                     >
                   } @else {
                     <span class="text-[11px] text-[#705e5e]">—</span>
@@ -978,16 +1067,16 @@
             <!-- 三條件選股：動能 + 波動 + 趨勢 -->
             <div
               class="rounded-lg border p-3.5 space-y-2"
-              [class.border-[#e8c7b8]]="stock.triple.isAllMet"
-              [class.bg-[#fffaf8]]="stock.triple.isAllMet"
-              [class.border-[#e8dedd]]="!stock.triple.isAllMet"
-              [class.bg-[#fbf8f7]]="!stock.triple.isAllMet"
+              [class.border-[#e8c7b8]]="isTripleMet(stock)"
+              [class.bg-[#fffaf8]]="isTripleMet(stock)"
+              [class.border-[#e8dedd]]="!isTripleMet(stock)"
+              [class.bg-[#fbf8f7]]="!isTripleMet(stock)"
             >
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-[#523d3d]"
-                  >三條件起漲檢查</span
+                  >{{ isDetailShort() ? "三條件起跌檢查（作空）" : "三條件起漲檢查" }}</span
                 >
-                @if (stock.triple.isAllMet) {
+                @if (isTripleMet(stock)) {
                   <span
                     class="rounded bg-[#8f2d1e] px-2 py-0.5 text-[11px] font-semibold text-white"
                   >
@@ -998,67 +1087,20 @@
                 }
               </div>
               <ul class="space-y-1.5 text-[11px]">
-                <li class="flex items-start justify-between gap-2">
-                  <span class="text-[#523d3d]">
-                    ① MACD 柱狀體由負轉正
-                    <span class="block text-[11px] text-[#705e5e]"
-                      >加權收盤價 OSC：昨 {{ stock.triple.wOscPrev }} → 今
-                      {{ stock.triple.wOsc }}</span
+                @for (check of tripleChecks(stock); track check.title) {
+                  <li class="flex items-start justify-between gap-2">
+                    <span class="text-[#523d3d]">
+                      {{ check.title }}
+                      <span class="block text-[11px] text-[#705e5e]">{{ check.detail }}</span>
+                    </span>
+                    <b
+                      class="whitespace-nowrap"
+                      [class.text-[#b82e1f]]="check.ok"
+                      [class.text-[#705e5e]]="!check.ok"
+                      >{{ check.ok ? "✔ 成立" : "✘ 未成立" }}</b
                     >
-                  </span>
-                  <b
-                    [class.text-[#b82e1f]]="stock.triple.isMacdTurnPositive"
-                    [class.text-[#705e5e]]="!stock.triple.isMacdTurnPositive"
-                    >{{ stock.triple.isMacdTurnPositive ? "✔ 成立" : "✘ 未成立" }}</b
-                  >
-                </li>
-                <li class="flex items-start justify-between gap-2">
-                  <span class="text-[#523d3d]">
-                    ② 布林通道開口放大 (20, 2)
-                    <span class="block text-[11px] text-[#705e5e]"
-                      >帶寬 {{ stock.triple.bbWidthPrev }}% →
-                      {{ stock.triple.bbWidth }}%｜上軌
-                      {{ stock.triple.bbUpper }}／下軌
-                      {{ stock.triple.bbLower }}</span
-                    >
-                  </span>
-                  <b
-                    [class.text-[#b82e1f]]="stock.triple.isBollingerExpanding"
-                    [class.text-[#705e5e]]="!stock.triple.isBollingerExpanding"
-                    >{{
-                      stock.triple.isBollingerExpanding ? "✔ 成立" : "✘ 未成立"
-                    }}</b
-                  >
-                </li>
-                <li class="flex items-start justify-between gap-2">
-                  <span class="text-[#523d3d]">
-                    ③ 站上 20 日線且月線向上
-                    <span class="block text-[11px] text-[#705e5e]"
-                      >MA20 {{ stock.triple.ma20Prev }} →
-                      {{ stock.triple.ma20 }}｜收盤 {{ stock.price }}</span
-                    >
-                  </span>
-                  <b
-                    [class.text-[#b82e1f]]="stock.triple.isAboveRisingMa20"
-                    [class.text-[#705e5e]]="!stock.triple.isAboveRisingMa20"
-                    >{{
-                      stock.triple.isAboveRisingMa20 ? "✔ 成立" : "✘ 未成立"
-                    }}</b
-                  >
-                </li>
-                <li class="flex items-start justify-between gap-2">
-                  <span class="text-[#523d3d]">
-                    成交量 ≥ 500 張
-                    <span class="block text-[11px] text-[#705e5e]"
-                      >今日 {{ stock.triple.volumeLots | number }} 張</span
-                    >
-                  </span>
-                  <b
-                    [class.text-[#b82e1f]]="stock.triple.isVolumeEnough"
-                    [class.text-[#705e5e]]="!stock.triple.isVolumeEnough"
-                    >{{ stock.triple.isVolumeEnough ? "✔ 成立" : "✘ 未成立" }}</b
-                  >
-                </li>
+                  </li>
+                }
               </ul>
             </div>
 
@@ -1096,7 +1138,7 @@
                   <span
                     class="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800"
                   >
-                    偏離 ≦ 5% (安全起漲)
+                    偏離 ≦ 5%{{ isDetailShort() ? "" : " (安全起漲)" }}
                   </span>
                 } @else if (stock.ma5Bias > 5) {
                   <span

@@ -1,4 +1,5 @@
 import type { TradeRecord } from './backtest.model';
+import type { StrategyCompareData } from './portfolio.model';
 import type { TripleSignal } from './triple-signal.model';
 
 export type SignalRating = 'DOUBLE_GOLD' | 'RSI_GOLD' | 'MACD_GOLD' | 'NEUTRAL' | 'DEATH_CROSS';
@@ -68,6 +69,7 @@ export interface ScanProgress {
   rsiGoldCount: number;
   macdGoldCount: number;
   tripleCount: number;
+  tripleShortCount: number;
   failedCount: number; // 抓不到股價或資料不足，未列入分析
   isCompleted: boolean;
 }
@@ -81,4 +83,6 @@ export interface DailyTrades {
   total: number; // 回測檔數
   failed: number; // 抓不到股價的檔數
   trades: TradeRecord[];
+  noShortSelling?: string[]; // 今天不能融券的股票代號；抓不到時沒有
+  compare?: StrategyCompareData; // 策略對照；舊檔或計算失敗時沒有
 }

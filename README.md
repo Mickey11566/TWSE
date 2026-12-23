@@ -70,7 +70,17 @@ For more information on using the Angular CLI, including detailed command refere
 
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
 - 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 5 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新，平日 21:23 另有備援部署；抓取失敗會沿用線上的舊結果。
-- 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整。
+- 台股雷達規則（作多）：三條件（MACD 翻正、布林開口、站上上揚月線、量 500 張以上）＋收盤離一年高點 5% 以內 → 隔天開盤買；收盤比買進價低 10%，或從最高收盤價回落 15% → 隔天開盤賣。最多 12 檔，波動小的先買、買多一點。
+  - 進場濾網在 `triple-signal.ts` 的 `YEAR_FILTER`，出場規則在 `backtest.ts` 的 `BACKTEST_CONFIGS`，檔數與部位在 `portfolio.ts`。
+  - 數字來自 2026/12/23 的研究：上市、上櫃、電子、非電子各分 2008–2017、2017–2026 共八組資料，整體都有效才採用。附近的數字成績差不多，不要再為了回測成績微調。
+  - 試過沒採用：固定停利、大盤 200 日線濾網、SURGE PRO 出場規則、月營收、加碼、期貨避險、波動度控管。
+- 作空：條件反過來，離一年低點 10% 以內；盤中漲 7% 或從最低收盤價反彈 10% 就回補。回測平均仍小賠，只當風險提醒；沒算平盤以下禁空、強制回補與標借費。
+- 選股只含個股：`isCommonStock()` 排除 00 開頭的 ETF；0050 只用在對照。
+- 報酬含股利（用還原股價），並扣手續費、證交稅、滑價；減資等超過漲跌幅限制的跳空會抹平。
+- 策略對照：同一支指令也會拿均線、20 日突破、KD、RSI 策略來比（`scripts/indicator-strategies.mjs`、`strategy-compare.mjs`），出場與資金規則相同；每次隨機漏掉 15% 訊號、跑 100 次取中間成績。SURGE PRO 只讀報表的月報酬。
+- 畫面上的策略說明在 `strategy-guide.component.*`；其中「長期驗證成績」是固定數字，改規則時要重新研究並更新。
+- 排程程式的測試：`npm run test:scripts`。
+- 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整；會多抓 1 年股價來算一年高點。
 - `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。
 - 圖示與顏色說明的文字在 `src/app/shared/legend.ts`，門檻和 wocker 相同，wocker 改了要一起改。
 - wocker 仍會產生 v8.5 基準，網頁由 `remove-baseline.ts` 拿掉，不顯示。

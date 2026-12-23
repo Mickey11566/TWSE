@@ -9,7 +9,8 @@
     "deploy:cf": "npm run build:trades && ng build && npx wrangler@3 pages deploy dist/stock/browser --project-name twse-screener --branch main --commit-dirty=true",
     "build:wp":"ng build --base-href ./ --output-path dist/wp && node scripts/pack-wp.mjs",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:scripts": "node --test scripts/ cloudflare/scheduler/"
   },
   "private": true,
   "dependencies": {

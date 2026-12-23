@@ -2,6 +2,7 @@
  * 三條件選股的計算（純函式）
  * 網頁和每日回測 scripts/build-trades.mjs 共用；Node 會直接執行這個檔，所以不要 import Angular
  */
+import type { TradeSide } from '../models/backtest.model';
 import type { StockHistory, TripleSeries, TripleSignal } from '../models/triple-signal.model';
 
 /** 電子相關產業別代碼（證交所分類）
@@ -9,6 +10,11 @@ import type { StockHistory, TripleSeries, TripleSignal } from '../models/triple-
  * 28 電子零組件、29 電子通路、30 資訊服務、31 其他電子
  */
 export const ELECTRONICS_INDUSTRY_CODES = ['24', '25', '26', '27', '28', '29', '30', '31'];
+
+/** 是否為個股：4 位數代號且不是 00 開頭（0050、0056 這類是 ETF） */
+export function isCommonStock(code: string): boolean {
+  return /^(?!00)\d{4}$/.test(code);
+}
 
 /** 三條件選股參數 */
 export const TRIPLE_SIGNAL_CONFIG = {
@@ -19,13 +25,25 @@ export const TRIPLE_SIGNAL_CONFIG = {
   minVolumeLots: 500, // 最低成交量（張），設 0 關閉
 };
 
-/** 抓取股價與回測的期間；改期間只要改這裡（range 用 Yahoo 的格式，例如 6mo、1y、2y、5y） */
-export const HISTORY_PERIOD = { range: '5y', label: '近 5 年' };
+/** 進場濾網：收盤要靠近一年來的最高點（作多）或最低點（作空），幾 % 以內才算 */
+export const YEAR_FILTER = { days: 240, nearPercent: { LONG: 5, SHORT: 10 } };
+
+/** 回測期間；改期間只要改 years。多抓 1 年是為了算「近一年高點」，那一年不列入紀錄 */
+export const HISTORY_PERIOD = { years: 5, warmupYears: 1, label: '近 5 年' };
+
+/** Yahoo 日 K 的查詢字串；時間取整天，同一天的網址才會相同、用得到快取 */
+export function yahooHistoryQuery(now = Date.now()): string {
+  const day = 86_400;
+  const end = Math.ceil(now / 1000 / day) * day;
+  const start = end - Math.round((HISTORY_PERIOD.years + HISTORY_PERIOD.warmupYears) * 365.25) * day;
+  return `interval=1d&period1=${start}&period2=${end}`;
+}
 
 /** 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null */
 export function parseYahooChart(res: any): StockHistory | null {
   const result = res?.chart?.result?.[0];
   const q = result?.indicators?.quote?.[0];
+  const adjusted = result?.indicators?.adjclose?.[0]?.adjclose; // 還原股價（含息）
   if (!q?.close) return null;
 
   const bars = ((result.timestamp ?? []) as number[])
@@ -39,6 +57,7 @@ export function parseYahooChart(res: any): StockHistory | null {
         high: (q.high?.[i] ?? close) as number,
         low: (q.low?.[i] ?? close) as number,
         volume: (q.volume?.[i] ?? 0) as number,
+        adjust: close && adjusted?.[i] ? (adjusted[i] as number) / close : 1,
       };
     })
     .filter((b) => Number.isFinite(b.close));
@@ -47,6 +66,9 @@ export function parseYahooChart(res: any): StockHistory | null {
   const last = bars[bars.length - 1];
   const prev = bars[bars.length - 2];
   const latestChange = Number((last.close - prev.close).toFixed(2));
+  const firstDay = new Date(last.date);
+  firstDay.setFullYear(firstDay.getFullYear() - HISTORY_PERIOD.years);
+  const adjusts = calcAdjusts(bars.map((b) => b.close), bars.map((b) => b.adjust));
   return {
     closes: bars.map((b) => b.close),
     opens: bars.map((b) => b.open),
@@ -55,11 +77,45 @@ export function parseYahooChart(res: any): StockHistory | null {
     dates: bars.map((b) => `${b.date.getMonth() + 1}/${b.date.getDate()}`),
     fullDates: bars.map((b) => formatFullDate(b.date)),
     volumes: bars.map((b) => b.volume),
+    adjusts,
+    volatility: calcVolatility(bars, adjusts),
+    startIndex: bars.findIndex((b) => b.date >= firstDay),
     latestClose: Number(last.close.toFixed(2)),
     latestChange,
     latestChangePercent: prev.close > 0 ? Number(((latestChange / prev.close) * 100).toFixed(2)) : 0,
     latestDate: formatFullDate(last.date),
   };
+}
+
+/**
+ * 還原係數：除了配息，也把「超過漲跌幅限制」的跳空抹平
+ * （減資、分割等 Yahoo 沒還原的情況），否則會被當成大賺或大賠。剛上市前幾天沒有漲跌幅限制，不處理
+ */
+function calcAdjusts(closes: number[], adjusts: number[]): number[] {
+  const result = [...adjusts];
+  let factor = 1;
+  for (let i = closes.length - 1; i >= 0; i--) {
+    result[i] *= factor;
+    if (i < 10) continue;
+    const change = (closes[i] * adjusts[i]) / (closes[i - 1] * adjusts[i - 1]);
+    if (Math.abs(change - 1) > 0.115) factor *= change;
+  }
+  return result;
+}
+
+/** 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %；前 13 天為 NaN */
+function calcVolatility(
+  bars: { high: number; low: number; open: number; close: number }[],
+  adjusts: number[],
+): number[] {
+  const ranges = bars.map((b, i) => {
+    const high = Math.max(b.high, b.open, b.close) * adjusts[i];
+    const low = Math.min(b.low, b.open, b.close) * adjusts[i];
+    if (i === 0) return high - low;
+    const prev = bars[i - 1].close * adjusts[i - 1];
+    return Math.max(high - low, Math.abs(high - prev), Math.abs(low - prev));
+  });
+  return calcSMA(ranges, 14).map((atr, i) => (atr / (bars[i].close * adjusts[i])) * 100);
 }
 
 /** Date → YYYY/MM/DD */
@@ -151,19 +207,38 @@ export function calcBollinger(values: number[], period = 20, k = 2): { upper: nu
   return { upper, middle, lower };
 }
 
+/** 最近 days 天（含今天）的最大值 */
+function rollingMax(values: number[], days: number): number[] {
+  return values.map((_, i) => {
+    let max = -Infinity;
+    for (let j = Math.max(0, i - days); j <= i; j++) if (values[j] > max) max = values[j];
+    return max;
+  });
+}
+
 /**
- * 三條件選股：MACD 翻正 + 布林開口 + 站上上揚月線
+ * 三條件選股：MACD 翻正 + 布林開口 + 站上上揚月線，再加上「靠近一年高點」的濾網
  * @param closes 收盤價
  * @param weightedCloses 加權收盤價 (H + L + 2C) / 4，MACD 用這個算（同 XQ 內建 MACD）
  * @param volumeShares 當日成交量（股）
+ * @param adjustedCloses 還原收盤價，用來找一年高低點；沒給就用收盤價
  */
-export function calcTripleSignal(closes: number[], weightedCloses: number[], volumeShares: number): TripleSignal | null {
-  const series = calcTripleSeries(closes, weightedCloses);
+export function calcTripleSignal(
+  closes: number[],
+  weightedCloses: number[],
+  volumeShares: number,
+  adjustedCloses: number[] = closes,
+): TripleSignal | null {
+  const series = calcTripleSeries(closes, weightedCloses, adjustedCloses);
   return series && tripleSignalAt(series, closes, closes.length - 1, volumeShares);
 }
 
 /** 一次算好整段指標，回測時不用每天重算 */
-function calcTripleSeries(closes: number[], weightedCloses: number[]): TripleSeries | null {
+function calcTripleSeries(
+  closes: number[],
+  weightedCloses: number[],
+  adjustedCloses: number[],
+): TripleSeries | null {
   const cfg = TRIPLE_SIGNAL_CONFIG;
   const wMacd = calcMACD(weightedCloses);
   if (!wMacd) return null;
@@ -171,12 +246,15 @@ function calcTripleSeries(closes: number[], weightedCloses: number[]): TripleSer
     osc: wMacd.osc,
     bb: calcBollinger(closes, cfg.bbPeriod, cfg.bbStdDev),
     ma: calcSMA(closes, cfg.ma20Period),
+    adjustedCloses,
+    yearHigh: rollingMax(adjustedCloses, YEAR_FILTER.days),
+    yearLow: rollingMax(adjustedCloses.map((c) => -c), YEAR_FILTER.days).map((c) => -c),
   };
 }
 
 /** 第 i 天的三條件結果；到那天為止資料不足時回傳 null */
 function tripleSignalAt(
-  { osc, bb, ma }: TripleSeries,
+  { osc, bb, ma, adjustedCloses, yearHigh, yearLow }: TripleSeries,
   closes: number[],
   i: number,
   volumeShares: number,
@@ -189,6 +267,7 @@ function tripleSignalAt(
   const wOsc = osc[i];
   const wOscPrev = osc[i - 1];
   const isMacdTurnPositive = wOsc > 0 && wOscPrev <= 0;
+  const isMacdTurnNegative = wOsc < 0 && wOscPrev >= 0; // 作空
 
   // 條件二：布林通道往兩邊張開（帶寬變大 + 上軌上、下軌下）
   const width = (d: number) => (bb.upper[d] - bb.lower[d]) / bb.middle[d];
@@ -201,6 +280,13 @@ function tripleSignalAt(
   const ma20 = ma[i];
   const ma20Prev = ma[i - cfg.ma20RisingDays];
   const isAboveRisingMa20 = closes[i] > ma20 && ma20 > ma20Prev;
+  const isBelowFallingMa20 = closes[i] < ma20 && ma20 < ma20Prev; // 作空
+
+  // 進場濾網：靠近一年高點（作多）或低點（作空）
+  const fromYearHigh = (1 - adjustedCloses[i] / yearHigh[i]) * 100;
+  const fromYearLow = (adjustedCloses[i] / yearLow[i] - 1) * 100;
+  const isNearYearHigh = fromYearHigh < YEAR_FILTER.nearPercent.LONG;
+  const isNearYearLow = fromYearLow < YEAR_FILTER.nearPercent.SHORT;
 
   // 成交量門檻（1 張 = 1000 股）
   const volumeLots = Math.floor(volumeShares / 1000);
@@ -222,18 +308,26 @@ function tripleSignalAt(
     isAboveRisingMa20,
     volumeLots,
     isVolumeEnough,
-    isAllMet: isMacdTurnPositive && isBollingerExpanding && isAboveRisingMa20 && isVolumeEnough,
+    fromYearHigh: Number(fromYearHigh.toFixed(1)),
+    fromYearLow: Number(fromYearLow.toFixed(1)),
+    isNearYearHigh,
+    isNearYearLow,
+    isAllMet: isMacdTurnPositive && isBollingerExpanding && isAboveRisingMa20 && isVolumeEnough && isNearYearHigh,
+    isMacdTurnNegative,
+    isBelowFallingMa20,
+    isAllMetShort: isMacdTurnNegative && isBollingerExpanding && isBelowFallingMa20 && isVolumeEnough && isNearYearLow,
   };
 }
 
-/** 找出歷史中每一天是否符合三條件，回傳符合的 index */
-export function findTripleSignalIndexes(history: StockHistory): number[] {
-  const { closes, highs, lows, volumes } = history;
+/** 找出期間內每一天是否符合三條件與濾網（作多或作空），回傳符合的 index */
+export function findTripleSignalIndexes(history: StockHistory, side: TradeSide = 'LONG'): number[] {
+  const key = side === 'SHORT' ? 'isAllMetShort' : 'isAllMet';
+  const { closes, highs, lows, volumes, adjusts, startIndex } = history;
   const weighted = closes.map((c, i) => (highs[i] + lows[i] + 2 * c) / 4);
-  const series = calcTripleSeries(closes, weighted);
+  const series = calcTripleSeries(closes, weighted, closes.map((c, i) => c * adjusts[i]));
   if (!series) return [];
   // 第 i 天的指標只用到那天以前的資料，跟當天實際看到的一樣，不會偷看未來
   return closes
     .map((_, i) => i)
-    .filter((i) => tripleSignalAt(series, closes, i, volumes[i] ?? 0)?.isAllMet);
+    .filter((i) => i >= startIndex && tripleSignalAt(series, closes, i, volumes[i] ?? 0)?.[key]);
 }
