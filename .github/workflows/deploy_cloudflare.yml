@@ -3,7 +3,16 @@ name: Deploy TWSE to Cloudflare Pages
 on:
   push:
     branches: [main]
+  schedule:
+    # 備援：平日台灣 21:23 再部署一次。平常由 wocker 同步報表時觸發，
+    # wocker 失敗的日子也能更新台股雷達的入選紀錄（GitHub 排程可能晚幾小時）
+    - cron: '23 13 * * 1-5'
   workflow_dispatch:
+
+# 一次只跑一個部署，避免舊的蓋掉新的
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
 
 jobs:
   deploy:
