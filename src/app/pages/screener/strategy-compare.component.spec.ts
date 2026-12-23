@@ -6,6 +6,7 @@ import type { StrategyCompareData, StrategyResult } from '../../models/portfolio
 
 const result = (averagePercent: number, month: number): StrategyResult => ({
   monthly: new Array(12).fill(month),
+  maxDrawdownPercent: -7.5,
   annualRange: [-1, 5],
   trades: 10,
   averagePercent,
@@ -38,7 +39,8 @@ describe('StrategyCompareComponent', () => {
     fixture.detectChanges();
     const text = () => (fixture.nativeElement as HTMLElement).textContent!;
     expect(fixture.componentInstance.strategyRows().map((r) => r.name)).toEqual(['KD 交叉', '台股雷達']);
-    expect(text()).toContain('年化較低，最大回撤較小');
+    expect(text()).toContain('年化較低，最大回撤較大'); // 用多次模擬的中間值，不是從 monthly 算
+    expect(text()).toContain('-7.5%');
     expect(fixture.componentInstance.note()).toBe('年化 +6.2%，同期 0050 +26.8%');
     expect(text()).toContain('讀不到 SURGE PRO');
 

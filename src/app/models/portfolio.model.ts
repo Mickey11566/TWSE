@@ -5,7 +5,8 @@ export type StrategyKey = 'triple' | 'ma-cross' | 'breakout' | 'kd' | 'rsi';
 
 /** 一種策略、一個方向的回測成績 */
 export interface StrategyResult {
-  monthly: number[]; // 月報酬 %，順序和 months 相同；取多次模擬的中間成績
+  monthly: number[]; // 月報酬 %，順序和 months 相同；取多次模擬中年化居中的那一次
+  maxDrawdownPercent?: number; // 多次模擬的最大回撤中間值；舊的資料檔沒有這欄
   annualRange: [number, number]; // 多次模擬的年化報酬 %，去掉頭尾各 10%
   trades: number; // 已進場筆數（沒有檔數上限）
   averagePercent: number; // 平均每筆報酬 %（扣成本）

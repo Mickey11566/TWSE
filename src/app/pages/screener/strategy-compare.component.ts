@@ -50,13 +50,15 @@ export class StrategyCompareComponent {
     this.data()
       .strategies.map(({ key, results }) => {
         const result = results[this.side()];
+        const stats = monthlyStats(result.monthly);
         return {
           name: STRATEGIES[key].name,
           hint: STRATEGIES[key][this.side()],
           averagePercent: result.averagePercent,
           annualRange: result.annualRange,
           isMine: key === 'triple',
-          ...monthlyStats(result.monthly),
+          ...stats,
+          maxDrawdownPercent: result.maxDrawdownPercent ?? stats.maxDrawdownPercent,
         };
       })
       .sort((a, b) => b.averagePercent - a.averagePercent),

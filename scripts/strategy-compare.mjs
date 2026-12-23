@@ -13,12 +13,16 @@ function seededRandom(seed) {
 }
 
 const average = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+/** 由小到大排在中間的那個數 */
+const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
 /**
- * @param stocks [{ code, name, history }]
+ * @param results [{ code, name, history }]
  * @param market 0050 的 { dates, closes }，closes 要用還原股價（含息）
  */
-export function buildCompare(stocks, market) {
+export function buildCompare(results, market) {
+  // 照代號排好，隨機漏掉的訊號才不會跟著下載順序變
+  const stocks = [...results].sort((a, b) => a.code.localeCompare(b.code));
   const byCode = new Map(
     stocks.map((s) => [s.code, { ...s, index: new Map(s.history.fullDates.map((d, i) => [d, i])) }]),
   );
@@ -52,17 +56,19 @@ export function buildCompare(stocks, market) {
   const months = [...new Set(calendar.map(toMonth))].filter((m) => m > firstMonth).slice(0, -1);
   if (months.length < 12) throw new Error('不到 12 個完整月份，無法比較');
 
-  // 每次隨機漏掉一些訊號，跑很多次取中間那一次，避免成績只是剛好買到某幾檔
+  // 每次隨機漏掉一些訊號，跑很多次取中間成績，避免成績只是剛好買到某幾檔
   const result = ({ trades, candidates }) => {
     const runs = Array.from({ length: RUNS }, (_, seed) => {
       const random = seededRandom(seed + 1);
       const picked = candidates.filter(() => random() >= SKIP_RATE);
       const monthly = monthlyReturns(calendar, simulatePortfolio(picked, priceRatio, calendar), months);
-      return { monthly, annual: monthlyStats(monthly).annualPercent };
-    }).sort((a, b) => a.annual - b.annual);
-    const annualAt = (ratio) => Number(runs[Math.floor(RUNS * ratio)].annual.toFixed(1));
+      return { monthly, ...monthlyStats(monthly) };
+    }).sort((a, b) => a.annualPercent - b.annualPercent);
+    const annualAt = (ratio) => Number(runs[Math.floor(RUNS * ratio)].annualPercent.toFixed(1));
     return {
       monthly: runs[RUNS / 2].monthly,
+      // 回撤要另外取中間值；只看年化居中的那一次，數字會忽大忽小
+      maxDrawdownPercent: Number(median(runs.map((r) => r.maxDrawdownPercent)).toFixed(1)),
       annualRange: [annualAt(0.1), annualAt(0.9)],
       trades: trades.length,
       averagePercent: Number(average(trades.map((t) => t.returnPercent)).toFixed(2)),
