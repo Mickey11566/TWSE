@@ -1,0 +1,76 @@
+import { ACCOUNT_COLUMN, clarifyReport, reportDate } from './clarify-report';
+import { cellText, parseReport } from './report-parser';
+import type { ReportSection } from '../models/report.model';
+
+/** holdings 有給＝新版報表（多了模擬帳戶那一段） */
+const build = (holdings = '') =>
+  clarifyReport(
+    parseReport(`<div class="container">
+  <p>報表日期: 2026-12-23</p>
+  <h2>🚀 今日 AI 交易執行單</h2>
+  <p>信號基於昨日收盤產生，建議於明日開盤價附近掛單進場。</p>
+  <table><tr><th>股票代號</th><th>操作狀態</th><th>歷史績效</th></tr>
+    <tr><td>3529</td><td>🟢 #1</td><td>歷史 23 筆</td></tr>
+    <tr><td>6285</td><td>🟢 #2</td><td>歷史 11 筆</td></tr>
+    <tr><td>1519</td><td>🟢 #3</td><td>歷史 22 筆</td></tr>
+    <tr><td>2379</td><td>🟡</td><td>-</td></tr></table>
+  ${holdings}
+  <h2>📜 最近交易紀錄 (最新 20 筆)</h2>
+  <table><tr><th>股票</th><th>進場日</th><th>出場日</th><th>觸發原因</th><th>報酬率</th></tr>
+    <tr><td>3529</td><td>2026-12-07</td><td>2026-12-21</td><td>🟢 停利</td><td>+33.1%</td></tr>
+    <tr><td>3529</td><td>2026-09-24</td><td>2026-10-22</td><td>🔴 停損</td><td>-22.0%</td></tr>
+    <tr><td>1519</td><td>2026-08-10</td><td>2026-09-14</td><td>⚪ 時間到期</td><td>-3.0%</td></tr></table>
+  <h2>📋 今日訊號</h2>
+  <table><tr><th>股票</th><th>參考進場</th><th>執行日</th></tr><tr><td>3529 力旺</td><td>3785.0</td><td>2026-12-24</td></tr></table>
+  <h2>其他</h2><p>不用改的段落</p>
+</div>`),
+  );
+
+const HOLDINGS = `<h2>📦 模擬帳戶目前持股</h2><p>2026-12-23 模擬進場：6285；模擬出場：無；收盤後持有 2 檔。</p>
+  <table><tr><th>股票</th><th>模擬進場日</th><th>進場價</th><th>今日收盤</th><th>目前損益</th></tr>
+    <tr><td>6285</td><td>2026-12-23</td><td>280.0</td><td>282.0</td><td>+0.7%</td></tr>
+    <tr><td>1519</td><td>2026-12-10</td><td>600.0</td><td>590.0</td><td>-1.7%</td></tr></table>`;
+
+const textOf = (s: ReportSection) =>
+  s.blocks.flatMap((b) => (b.kind === 'text' ? [b.runs.map((r) => r.text).join('')] : [])).join('|');
+
+const accountsOf = (s: ReportSection) => {
+  const block = s.blocks.find((b) => b.kind === 'table');
+  if (block?.kind !== 'table') return [];
+  const column = block.table.head.indexOf(ACCOUNT_COLUMN);
+  return block.table.rows.map((r) => cellText(r.cells[column]));
+};
+
+describe('clarifyReport', () => {
+  it('執行單標明只是名單，並換掉原本說法不清的那句', () => {
+    const [plan] = build().sections;
+    expect(plan.title).toBe('今日 AI 交易執行單（訊號，還沒成交）');
+    expect(textOf(plan)).toContain('依 2026-12-23 收盤的評分排出來的名單，不是買進建議，也不代表已經買了');
+    expect(textOf(plan)).not.toContain('昨日收盤');
+  });
+
+  it('有持股資料時，標出今天買進、持有中、已賣出、沒有買', () => {
+    const [plan, holdings, trades] = build(HOLDINGS).sections;
+    expect(accountsOf(plan)).toEqual([
+      '已賣出12/07～12/21 停利 +33.1%',
+      '今天買進280.0 元',
+      '持有中12/10 買進 -1.7%',
+      '沒有買',
+    ]);
+    expect(textOf(holdings)).toContain('收盤後持有 2 檔');
+    expect(textOf(trades)).toContain('還抱著的在「模擬帳戶目前持股」');
+  });
+
+  it('舊報表沒有持股資料，不亂猜有沒有買', () => {
+    const [plan, trades] = build().sections;
+    expect(accountsOf(plan).slice(0, 2)).toEqual(['已賣出12/07～12/21 停利 +33.1%', '未確認']);
+    expect(textOf(trades)).toContain('還抱著的不會出現');
+  });
+
+  it('模擬頁的今日訊號也有說明，其他段落不變', () => {
+    const report = build();
+    expect(reportDate(report)).toBe('2026-12-23');
+    expect(textOf(report.sections[2])).toContain('不是買進建議');
+    expect(textOf(report.sections[3])).toBe('不用改的段落');
+  });
+});

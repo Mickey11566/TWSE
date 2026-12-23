@@ -1,0 +1,130 @@
+import { cellText } from './report-parser';
+import type { Report, ReportBlock, ReportSection, ReportTable, TextRun, Tone } from '../models/report.model';
+
+/** 執行單多出來的一欄：這檔在回測模擬裡到底有沒有買 */
+export const ACCOUNT_COLUMN = '模擬有沒有買';
+
+/** 回測模擬裡某檔股票的現況 */
+interface Account {
+  text: string;
+  /** 第二行：日期與損益 */
+  detail?: string;
+  tone: Tone;
+}
+
+/** 報表說明裡的日期，例如「報表日期: 2026-12-21」 */
+export function reportDate(report: Report): string {
+  const intro = report.intro.map((r) => r.text).join('');
+  return /\d{4}-\d{2}-\d{2}/.exec(intro)?.[0] ?? '';
+}
+
+/**
+ * 補上容易誤會的說明：執行單是「訊號」不是持股，交易紀錄是「模擬」不是真的下單。
+ * 只改顯示的文字，不動報表的數字
+ */
+export function clarifyReport(report: Report): Report {
+  const date = reportDate(report);
+  const accounts = simulatedAccounts(report, date);
+  const hasHoldings = holdingsOf(report) !== null;
+  return { ...report, sections: report.sections.map((s) => clarifySection(s, date, accounts, hasHoldings)) };
+}
+
+function clarifySection(
+  section: ReportSection,
+  date: string,
+  accounts: Map<string, Account>,
+  hasHoldings: boolean,
+): ReportSection {
+  if (hasColumn(section, '操作狀態')) {
+    const other: Account = { text: hasHoldings ? '沒有買' : '未確認', tone: '' };
+    const blocks = section.blocks
+      .filter((b) => b.kind !== 'text')
+      .map((b) => addAccountColumn(b, accounts, other));
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
+  }
+  if (hasColumn(section, '執行日')) return { ...section, blocks: [signalNote(date), ...section.blocks] };
+  if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
+    return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
+  }
+  return section;
+}
+
+const signalNote = (date: string): ReportBlock =>
+  note(
+    `${date ? `依 ${date} 收盤` : '依最新收盤'}的評分排出來的名單，`,
+    '不是買進建議，也不代表已經買了',
+    `。模擬要到下一個交易日開盤才決定買不買；大盤在季線下、開盤跳空太大時，常常不會買。`,
+  );
+
+const tradeNote = (hasHoldings: boolean): ReportBlock =>
+  note(
+    '這是回測模擬的買賣，',
+    '沒有真的下單',
+    `。每天都從頭重新模擬一次，來源資料有修正時，過去的紀錄也會跟著變。只列已經賣出的，${hasHoldings ? '還抱著的在「模擬帳戶目前持股」' : '還抱著的不會出現'}。`,
+  );
+
+function note(before: string, bold: string, after: string): ReportBlock {
+  const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: isBold });
+  return { kind: 'text', runs: [run(before), run(bold, true), run(after)] };
+}
+
+function tablesOf(section: ReportSection): ReportTable[] {
+  return section.blocks.flatMap((b) => (b.kind === 'table' ? [b.table] : []));
+}
+
+function hasColumn(section: ReportSection, head: string): boolean {
+  return tablesOf(section).some((t) => t.head.includes(head));
+}
+
+/** 表格的每一列轉成「欄位名稱 → 文字」 */
+function records(table: ReportTable): Record<string, string>[] {
+  return table.rows.map((row) => Object.fromEntries(table.head.map((h, i) => [h, cellText(row.cells[i])])));
+}
+
+/** 「模擬帳戶目前持股」的內容；舊報表沒有這一段時回傳 null，空手時是空陣列 */
+function holdingsOf(report: Report): Record<string, string>[] | null {
+  const section = report.sections.find((s) => s.title.includes('模擬帳戶'));
+  return section ? tablesOf(section).flatMap(records) : null;
+}
+
+/** 2026-12-07 → 12/07 */
+const shortDay = (date: string) => date.slice(5).replace('-', '/');
+
+/** 每檔股票在模擬裡的現況：還抱著，或最近一次買賣 */
+function simulatedAccounts(report: Report, date: string): Map<string, Account> {
+  const accounts = new Map<string, Account>();
+  for (const h of holdingsOf(report) ?? []) {
+    const isToday = h['模擬進場日'] === date;
+    accounts.set(h['股票'], {
+      text: isToday ? '今天買進' : '持有中',
+      detail: isToday ? `${h['進場價']} 元` : `${shortDay(h['模擬進場日'])} 買進 ${h['目前損益']}`,
+      tone: 'up',
+    });
+  }
+  const trades = report.sections.flatMap(tablesOf).filter((t) => t.head.includes('觸發原因') && t.head.includes('進場日'));
+  for (const t of trades.flatMap(records)) {
+    // 由新到舊排列，只留第一筆；還抱著的以持股為準
+    if (accounts.has(t['股票'])) continue;
+    const reason = t['觸發原因'].replace(/[^\p{Script=Han}]/gu, '');
+    accounts.set(t['股票'], {
+      text: '已賣出',
+      detail: `${shortDay(t['進場日'])}～${shortDay(t['出場日'])} ${reason} ${t['報酬率']}`,
+      tone: '',
+    });
+  }
+  return accounts;
+}
+
+/** 在股票代號右邊加一欄（手機不用滑動就看得到），標出這檔在模擬裡有沒有買 */
+function addAccountColumn(block: ReportBlock, accounts: Map<string, Account>, other: Account): ReportBlock {
+  if (block.kind !== 'table') return block;
+  const insert = <T>([first, ...rest]: T[], item: T): T[] => [first, item, ...rest];
+  const rows = block.table.rows.map((row) => {
+    const { text, detail, tone } = accounts.get(cellText(row.cells[0])) ?? other;
+    const runs: TextRun[] = [{ text, tone, bold: tone !== '' }];
+    if (detail) runs.push({ text: detail, tone: '', bold: false, br: true });
+    return { ...row, cells: insert(row.cells, { runs, tone: '' as Tone }) };
+  });
+  const { head, numeric } = block.table;
+  return { ...block, table: { head: insert(head, ACCOUNT_COLUMN), numeric: insert(numeric, false), rows } };
+}

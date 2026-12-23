@@ -177,7 +177,7 @@ const LIGHT_LABELS: Record<string, Record<string, string>> = {
 
 /** 這些欄位的字很短，斷行會很難讀 */
 export function isShortColumn(head: string): boolean {
-  return ['操作狀態', '區間執行計畫', '籌碼', '新聞', '原因', '出場原因'].includes(head);
+  return ['操作狀態', '模擬有沒有買', '區間執行計畫', '籌碼', '新聞', '原因', '出場原因'].includes(head);
 }
 
 /** 報表只給燈號、沒有文字時，補上中文 */

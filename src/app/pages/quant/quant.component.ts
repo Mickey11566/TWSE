@@ -2,6 +2,7 @@ import { Component, computed, inject, linkedSignal, ChangeDetectionStrategy } fr
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { clarifyReport, reportDate } from '../../@service/clarify-report';
 import { removeBaseline } from '../../@service/remove-baseline';
 import { ReportService } from '../../@service/report.service';
 import { StockInfoService } from '../../@service/stock-info.service';
@@ -78,7 +79,7 @@ export class QuantComponent {
   private load(key: string): Observable<ViewState> {
     const tab = TABS.find((t) => t.key === key) ?? TABS[0];
     return this.reports.load(BASE + tab.file).pipe(
-      map(removeBaseline),
+      map((report) => clarifyReport(removeBaseline(report))),
       switchMap((report) =>
         this.loadCards(report).pipe(
           map((cards): ViewState => ({
@@ -87,7 +88,7 @@ export class QuantComponent {
             report,
             cards,
             // 總覽頁自己沒有日期，用卡片報表的
-            date: findDate(report) || cards.find((c) => c.date)?.date,
+            date: reportDate(report) || cards.find((c) => c.date)?.date,
           })),
         ),
       ),
@@ -107,19 +108,13 @@ export class QuantComponent {
       cards.map(({ file, ...card }) =>
         file.startsWith('report_')
           ? this.reports.load(BASE + file).pipe(
-              map((r) => ({ ...card, stats: pickStats(r), date: findDate(r) })),
+              map((r) => ({ ...card, stats: pickStats(r), date: reportDate(r) })),
               catchError(() => of({ ...card, stats: [], date: '' })),
             )
           : of({ ...card, stats: [], date: '' }),
       ),
     );
   }
-}
-
-/** 報表說明裡的日期，例如「報表日期: 2026-12-21」 */
-function findDate(report: Report): string {
-  const intro = report.intro.map((r) => r.text).join('');
-  return /\d{4}-\d{2}-\d{2}/.exec(intro)?.[0] ?? '';
 }
 
 function pickStats(report: Report): ReportStat[] {
