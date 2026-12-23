@@ -2,10 +2,10 @@
 export type TradeSide = 'LONG' | 'SHORT';
 
 /**
- * PENDING 待進場（隔天開盤買）、OPEN 持有中、EXITING 收盤已跌破出場價（隔天開盤賣）、
- * PROFIT 已出場且賺錢、LOSS 已出場且賠錢
+ * PENDING 待進場（隔天開盤買）、OPEN 持有中、WAITING 收盤已跌破出場價（等收紅那天再賣）、
+ * EXITING 隔天開盤賣、PROFIT 已出場且賺錢、LOSS 已出場且賠錢
  */
-export type TradeStatus = 'PENDING' | 'OPEN' | 'EXITING' | 'PROFIT' | 'LOSS';
+export type TradeStatus = 'PENDING' | 'OPEN' | 'WAITING' | 'EXITING' | 'PROFIT' | 'LOSS';
 
 /** STOP 停損、TRAILING 從最好的收盤價回落（移動停利） */
 export type ExitReason = 'STOP' | 'TRAILING';
@@ -14,6 +14,7 @@ export interface BacktestConfig {
   stopLossPercent: number; // 停損：比進場價差幾 %
   trailingPercent: number; // 移動停利：從進場後最好的收盤價回落幾 %
   exitOnClose: boolean; // true＝收盤才判斷、隔天開盤出場；false＝盤中碰到就出場
+  exitWaitDays: number; // 收盤跌破後先等收紅（收盤高於開盤），隔天開盤才賣；最多等幾個交易日，0＝不等
   feePercent: number; // 手續費 %（買、賣各收一次）
   taxPercent: number; // 證交稅 %（賣出時收）
   borrowFeePercent: number; // 融券手續費 %（放空時收一次，作多為 0）
@@ -43,6 +44,7 @@ export interface TradeRecord {
   status: TradeStatus;
   stopPrice: number | null; // 持有中的出場價：收盤跌破（作空是漲破）就出場
   exitReason: ExitReason | null;
+  waitedDays?: number; // 只有 WAITING 才有：已經等了幾個交易日，跌破當天是 0
   exitDate: string | null;
   exitPrice: number | null;
   lastPrice: number; // 最新收盤價（持有中用來算報酬）

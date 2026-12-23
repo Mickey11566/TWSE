@@ -2,10 +2,10 @@ import { BACKTEST_CONFIGS, isClosed, netReturnPercent, runBacktest, summarizeTra
 import type { BacktestConfig, DailyBars, TradeSide } from '../models/backtest.model';
 
 const NO_COST = { feePercent: 0, taxPercent: 0, borrowFeePercent: 0, slippagePercent: 0 };
-/** 不算成本的設定，方便驗證價格邏輯：收盤判斷，停損 10%、回落 15% */
-const CLOSE_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true };
+/** 不算成本的設定，方便驗證價格邏輯：收盤判斷，停損 10%、回落 15%，跌破隔天就賣 */
+const CLOSE_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true, exitWaitDays: 0 };
 /** 盤中碰到就出場：停損 7%、反彈 10% */
-const INTRADAY_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false };
+const INTRADAY_RULE: BacktestConfig = { ...NO_COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false, exitWaitDays: 0 };
 
 type Row = [number, number, number, number];
 /** 快速做日 K：每天 [開, 高, 低, 收] */
@@ -74,6 +74,41 @@ describe('backtest 作多', () => {
   });
 });
 
+describe('backtest 作多：跌破後等收紅再賣', () => {
+  const wait = (...rows: Row[]) =>
+    runBacktest('2330', '台積電', bars([...flat(100, 100), ...rows]), [0], 'LONG', { ...CLOSE_RULE, exitWaitDays: 3 })[0];
+  const breach: Row = [92, 92, 87, 88]; // 收盤跌破 90
+  const black: Row = [88, 89, 85, 86];
+  const red: Row = [84, 90, 84, 89];
+
+  it('跌破當天不賣；等到收紅，隔天開盤才賣', () => {
+    const t = wait(breach, black, red, [91, 92, 90, 91]);
+    expect([t.status, t.exitReason, t.exitDate, t.exitPrice, t.returnPercent]).toEqual(['LOSS', 'STOP', '2026/01/06', 91, -9]);
+  });
+
+  it('跌破當天就收紅不算，要從隔天開始等', () => {
+    const t = wait([85, 90, 84, 89]);
+    expect([t.status, t.waitedDays]).toEqual(['WAITING', 0]);
+  });
+
+  it('等滿 3 個交易日還沒收紅，隔天開盤也要賣', () => {
+    const t = wait(breach, black, black, black, [80, 81, 79, 80]);
+    expect([t.status, t.exitDate, t.exitPrice]).toEqual(['LOSS', '2026/01/07', 80]);
+  });
+
+  it('還在等：標示等了幾天；最後一天收紅：明天開盤賣', () => {
+    const waiting = wait(breach, black);
+    expect([waiting.status, waiting.exitReason, waiting.waitedDays, waiting.exitDate]).toEqual(['WAITING', 'STOP', 1, null]);
+    const exiting = wait(breach, red);
+    expect([exiting.status, exiting.waitedDays]).toEqual(['EXITING', undefined]);
+  });
+
+  it('等的時候漲回出場價以上，還是照樣賣', () => {
+    const t = wait(breach, [90, 97, 90, 96], [95, 96, 94, 95]);
+    expect([t.exitDate, t.exitPrice]).toEqual(['2026/01/05', 95]);
+  });
+});
+
 describe('backtest 作空', () => {
   const short = (rows: Row[], extra?: Partial<DailyBars>) => run(rows, extra, 'SHORT')[0];
 
@@ -100,8 +135,11 @@ describe('backtest 成本與總結', () => {
     expect(netReturnPercent(100, 100, BACKTEST_CONFIGS.SHORT, 'SHORT')).toBeCloseTo(-0.865, 3);
   });
 
-  it('預設規則：作多收盤判斷，停損 10%、回落 15%', () => {
-    expect(BACKTEST_CONFIGS.LONG).toEqual(jasmine.objectContaining({ stopLossPercent: 10, trailingPercent: 15, exitOnClose: true }));
+  it('預設規則：作多收盤判斷，停損 10%、回落 15%，跌破後最多等 3 天', () => {
+    expect(BACKTEST_CONFIGS.LONG).toEqual(
+      jasmine.objectContaining({ stopLossPercent: 10, trailingPercent: 15, exitOnClose: true, exitWaitDays: 3 }),
+    );
+    expect(BACKTEST_CONFIGS.SHORT.exitWaitDays).toBe(0);
   });
 
   it('總結：勝率、平均賺賠、持有中與待進場分開算', () => {

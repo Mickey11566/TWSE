@@ -810,6 +810,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const holding = [
       { key: 'X', title: '準備出場：下個交易日開盤賣出', trades: list.filter((t) => t.status === 'EXITING') },
       { key: 'P', title: `待進場：下個交易日開盤${act}，由上往下優先`, trades: pending },
+      { key: 'W', title: '已跌破出場價：先等收紅再賣', trades: list.filter((t) => t.status === 'WAITING') },
       { key: 'H', title: '持有中', trades: list.filter((t) => t.status === 'OPEN') },
     ];
     if (filter === 'HOLDING') return this.nonEmptyGroups(holding);

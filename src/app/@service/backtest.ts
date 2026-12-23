@@ -5,10 +5,11 @@
  * 1. 第 i 天收盤後出現訊號 → 「隔天（i+1）開盤價」買進
  *    （收盤後才知道訊號，用當天收盤價買等於偷看答案）
  *    訊號出現在最後一天 → 還沒有隔天資料，狀態為「待進場」
- * 2. 從買進當天起，每天收盤檢查；低於出場價就在「隔天開盤」賣出
+ * 2. 從買進當天起，每天收盤檢查有沒有跌破出場價
  *    出場價 = 取較高的那個：
  *    - 停損：買進價 × (1 - 停損%)
  *    - 移動停利：買進後最高的收盤價 × (1 - 回落%)，會跟著股價往上調
+ *    跌破後不馬上賣：等到收紅（收盤高於開盤）那天，「隔天開盤」賣出；最多等 3 個交易日
  * 3. 還沒出場的用最新收盤價計算目前報酬（持有中）
  * 4. 報酬含股利，並扣掉手續費、證交稅與滑價
  * 5. 同一檔股票持有中不會重複進場，出場後才會再找下一個訊號
@@ -30,8 +31,8 @@ const COST = { feePercent: 0.1425, taxPercent: 0.3, slippagePercent: 0.1 };
 
 /** 出場規則；數字來自 2008～2026 年、八組股票資料的研究，附近的數字成績都差不多，不用再微調 */
 export const BACKTEST_CONFIGS: Record<TradeSide, BacktestConfig> = {
-  LONG: { ...COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true, borrowFeePercent: 0 },
-  SHORT: { ...COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false, borrowFeePercent: 0.08 },
+  LONG: { ...COST, stopLossPercent: 10, trailingPercent: 15, exitOnClose: true, exitWaitDays: 3, borrowFeePercent: 0 },
+  SHORT: { ...COST, stopLossPercent: 7, trailingPercent: 10, exitOnClose: false, exitWaitDays: 0, borrowFeePercent: 0.08 },
 };
 
 const round2 = (v: number) => Number(v.toFixed(2));
@@ -114,7 +115,8 @@ export function runBacktest(
 
     let exitIndex = -1;
     let exitPrice: number | null = null;
-    let exiting = false; // 最後一天收盤才跌破，明天開盤要賣
+    let exiting = false; // 最後一天收盤才決定要賣，明天開盤賣
+    let waited = -1; // 跌破出場價後等收紅等了幾個交易日；-1＝還沒跌破
     let exitReason: ExitReason | null = null;
 
     for (let i = entryIndex; i <= lastIndex; i++) {
@@ -122,30 +124,35 @@ export function runBacktest(
       const close = bars.closes[i] * adjust(i);
       const worst = (side === 'SHORT' ? bars.highs[i] : bars.lows[i]) * adjust(i);
       if (!config.exitOnClose && (isHit(open) || isHit(worst))) {
+        exitReason = isTrailing() ? 'TRAILING' : 'STOP';
         exitIndex = i;
         exitPrice = isHit(open) ? open : stop(); // 跳空超過出場價，只能用開盤價
-      } else if (config.exitOnClose && isHit(close)) {
-        if (i === lastIndex) exiting = true;
-        else {
-          exitIndex = i + 1;
-          exitPrice = bars.opens[exitIndex] * adjust(exitIndex);
+      } else if (config.exitOnClose && (waited >= 0 || isHit(close))) {
+        waited++;
+        exitReason ??= isTrailing() ? 'TRAILING' : 'STOP';
+        const isRed = waited > 0 && close > open; // 跌破當天不算
+        if (isRed || waited >= config.exitWaitDays) {
+          if (i === lastIndex) exiting = true;
+          else {
+            exitIndex = i + 1;
+            exitPrice = bars.opens[exitIndex] * adjust(exitIndex);
+          }
         }
       }
-      if (exiting || exitPrice !== null) {
-        exitReason = isTrailing() ? 'TRAILING' : 'STOP';
-        break;
-      }
+      if (exiting || exitPrice !== null) break;
       if (sign * (close - best) > 0) best = close;
     }
 
     const isClosed = exitPrice !== null;
+    const isWaiting = !isClosed && !exiting && waited >= 0;
     const finalPrice = exitPrice ?? bars.closes[lastIndex] * adjust(lastIndex);
     const returnPercent = round2(netReturnPercent(entry, finalPrice, config, side));
     trades.push({
       ...base,
       entryDate: bars.dates[entryIndex],
       entryPrice: round2(entry),
-      status: isClosed ? (returnPercent > 0 ? 'PROFIT' : 'LOSS') : exiting ? 'EXITING' : 'OPEN',
+      status: isClosed ? (returnPercent > 0 ? 'PROFIT' : 'LOSS') : exiting ? 'EXITING' : isWaiting ? 'WAITING' : 'OPEN',
+      ...(isWaiting && { waitedDays: waited }),
       stopPrice: isClosed ? null : round2(stop() / adjust(lastIndex)),
       exitReason,
       exitDate: isClosed ? bars.dates[exitIndex] : null,

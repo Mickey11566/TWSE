@@ -6,9 +6,10 @@ import { YEAR_FILTER } from '../../@service/triple-signal';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import type { TradeSide } from '../../models/backtest.model';
 
-/** 長期驗證成績：2026/12/23 用上市電子股 19 年股價算的固定數字，不會每天更新 */
+/** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新 */
 const LONG_TERM = [
-  { name: '台股雷達（現在的規則）', annual: '+17.1%', drawdown: '-23%', isMine: true },
+  { name: '台股雷達（現在的規則）', annual: '+17.7%', drawdown: '-22%', isMine: true },
+  { name: '跌破出場價隔天就賣（改版前）', annual: '+16.7%', drawdown: '-23%', isMine: false },
   { name: '舊規則（停損 10%、停利 30%）', annual: '+8.0%', drawdown: '-40%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
 ];

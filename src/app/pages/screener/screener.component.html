@@ -623,11 +623,17 @@
                         @case ("EXITING") {
                           <span class="whitespace-nowrap rounded bg-amber-800 px-2 py-0.5 text-2xs font-semibold text-white" [title]="exitReasonText(t)">準備賣出</span>
                         }
+                        @case ("WAITING") {
+                          <span class="whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-2xs font-semibold text-amber-900" [title]="exitReasonText(t)">等收紅</span>
+                          <p class="whitespace-nowrap text-2xs text-body sm:mt-1" title="收紅＝收盤價高於開盤價；等滿天數還沒收紅，隔天開盤也要賣">
+                            已等 <b class="font-mono">{{ t.waitedDays }}/{{ backtestConfig().exitWaitDays }}</b> 天
+                          </p>
+                        }
                         @default {
                           <span class="rounded bg-[#f0eae9] px-2 py-0.5 text-2xs font-semibold text-body">持有中</span>
                           <p
                             class="whitespace-nowrap text-2xs text-body sm:mt-1"
-                            [title]="isShort() ? '盤中漲到這個價格就回補' : '收盤跌破這個價格，隔天開盤賣出'"
+                            [title]="isShort() ? '盤中漲到這個價格就回補' : '收盤跌破這個價格，等收紅那天，隔天開盤賣出'"
                           >
                             {{ isShort() ? "漲破" : "跌破" }} <b class="font-mono">{{ t.stopPrice | number: "1.0-2" }}</b> {{ isShort() ? "補" : "賣" }}
                           </p>
@@ -682,7 +688,7 @@
               @if (isShort()) {
                 規則：訊號隔天開盤融券賣出；盤中比放空價高 {{ rule.stopLossPercent }}%，或從放空後最低收盤價反彈 {{ rule.trailingPercent }}%，就回補。除息造成的下跌不算獲利。
               } @else {
-                規則：訊號隔天開盤買進；收盤比買進價低 {{ rule.stopLossPercent }}%，或從買進後最高收盤價回落 {{ rule.trailingPercent }}%，隔天開盤賣出。報酬含股利。
+                規則：訊號隔天開盤買進；收盤比買進價低 {{ rule.stopLossPercent }}%，或從買進後最高收盤價回落 {{ rule.trailingPercent }}%，就等到收紅（收盤高於開盤）那天，隔天開盤賣出，最多等 {{ rule.exitWaitDays }} 個交易日。報酬含股利。
               }
               已扣手續費 {{ rule.feePercent }}%×2、證交稅 {{ rule.taxPercent }}%、滑價 {{ rule.slippagePercent }}%×2{{ isShort() ? "、融券手續費 " + rule.borrowFeePercent + "%（估計值）" : "" }}。
             </div>

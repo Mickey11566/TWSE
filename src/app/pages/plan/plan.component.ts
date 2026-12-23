@@ -17,8 +17,8 @@ const LONG_TERM = [
   { name: '操作單，跌破隔天就賣（改版前）', annual: '+22.1%', drawdown: '-21%', isMine: false },
   { name: '操作單，不看籌碼', annual: '+21.3%', drawdown: '-21%', isMine: false },
   { name: '操作單，連電信三雄也買', annual: '+22.9%', drawdown: '-17%', isMine: false },
-  { name: '台股雷達三條件', annual: '+16.7%', drawdown: '-23%', isMine: false },
-  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+13.5%', drawdown: '-24%', isMine: false },
+  { name: '台股雷達三條件', annual: '+17.7%', drawdown: '-22%', isMine: false },
+  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.6%', drawdown: '-23%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
 ];
 
