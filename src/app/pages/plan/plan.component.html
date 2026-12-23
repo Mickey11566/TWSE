@@ -442,7 +442,7 @@
               <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，收盤時買，金額照建議資金。</li>
               <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%，有警訊再少 {{ rules.warning.tightenPercent }}%），取高的。收盤跌破後，等收紅再賣。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
-              <li>大盤急跌時，最上面會多出<b>「反彈單」</b>，約一年一次。不想做可以跳過，長期年化約 {{ longTerm[1].annual }}。</li>
+              <li>大盤急跌時，最上面會多出<b>「反彈單」</b>，約一年一次。不想做可以跳過，長期年化約少 1%。</li>
               <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。</li>
             </ol>
           </section>

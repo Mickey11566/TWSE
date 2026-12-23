@@ -59,6 +59,7 @@ export interface StockHistory {
   adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
   warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊
+  isUnfinished?: boolean; // 最後一天還在盤中（只有網頁即時重算會遇到）
   startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標
   latestClose?: number;
   latestChange?: number;

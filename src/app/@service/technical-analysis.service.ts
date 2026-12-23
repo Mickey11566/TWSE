@@ -7,6 +7,7 @@ import {
   calcMACD,
   calcTripleSignal,
   findTripleSignalIndexes,
+  isTradingNow,
   parseYahooChart,
   yahooHistoryQuery,
 } from './triple-signal';
@@ -15,8 +16,8 @@ import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/t
 import type { StockHistory } from '../models/triple-signal.model';
 import type { TwseDailyQuote } from '../models/twse.model';
 
-// v4：改用移動停利與新的進場濾網，舊紀錄不能混用所以換新的 key
-const TRADE_STORAGE_KEY = 'stockie_triple_trades_v4';
+// v5：改成隔天收盤買、有警訊縮緊停利，舊紀錄不能混用所以換新的 key
+const TRADE_STORAGE_KEY = 'stockie_triple_trades_v5';
 /** 目前紀錄是什麼時候算的（ISO 時間） */
 const TRADE_TIME_KEY = 'stockie_triple_trades_time_v4';
 /** 舊版留下的紀錄，用不到了，清掉以免佔空間 */
@@ -97,8 +98,9 @@ export class TechnicalAnalysisService {
       const res = await firstValueFrom(this.http.get<any>(url));
       const history = parseYahooChart(res);
       if (history) {
-        this.historyCache.set(symbol, { ...history, timestamp: Date.now() });
-        return history;
+        const latest = { ...history, isUnfinished: isTradingNow(history.latestDate) };
+        this.historyCache.set(symbol, { ...latest, timestamp: Date.now() });
+        return latest;
       }
     } catch (err) {
       console.warn(`[TechnicalAnalysis] 抓不到 ${symbol} 的股價:`, err);

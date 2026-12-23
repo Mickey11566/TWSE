@@ -126,6 +126,12 @@ describe('backtest 作多：收盤買進、有警訊縮緊停利', () => {
     expect(trades(flat(100, 99), { adjusts: [0.9, 1] })).toEqual([]);
   });
 
+  it('盤中重算：昨天的訊號今天收盤才買，先當作待進場', () => {
+    const [t] = trades(flat(100, 103), { isUnfinished: true });
+    expect([t.status, t.entryDate, t.lastPrice]).toEqual(['PENDING', null, 103]);
+    expect(trades(flat(100, 103))[0].status).toBe('OPEN');
+  });
+
   it('有警訊時從最高點回落 10% 就賣；警訊結束後出場價不會往下調', () => {
     const rows = flat(100, 100, 200, 200, 200);
     const warnedOn = (...days: number[]) => ({ warned: rows.map((_, i) => days.includes(i)) });

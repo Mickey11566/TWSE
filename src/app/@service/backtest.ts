@@ -88,8 +88,8 @@ export function runBacktest(
       lastPrice,
     };
     const entryIndex = signalIndex + 1;
-    // 訊號在最後一天：明天才會進場
-    if (entryIndex > lastIndex) {
+    // 訊號在最後一天：明天才會進場；最後一天還沒收盤：今天收盤才會買
+    if (entryIndex > lastIndex || (config.entryOnClose && bars.isUnfinished && entryIndex === lastIndex)) {
       trades.push({
         ...base,
         entryDate: null,

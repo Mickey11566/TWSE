@@ -33,6 +33,7 @@ export interface DailyBars {
   adjusts?: number[]; // 還原係數（還原價 ÷ 原始價），讓報酬含股利；沒有就當作 1
   volatility?: number[]; // 波動度 %
   warned?: boolean[]; // 每天有沒有股價警訊
+  isUnfinished?: boolean; // 最後一天還在盤中：收盤才要買的，先當作還沒買
 }
 
 /** 一筆交易（入選紀錄的一列）；價格都是當天實際看到的價格，報酬含股利 */

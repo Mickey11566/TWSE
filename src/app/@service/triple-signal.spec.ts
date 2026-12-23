@@ -4,7 +4,9 @@ import {
   calcTripleSignal,
   findTripleSignalIndexes,
   isCommonStock,
+  isTradingNow,
   parseYahooChart,
+  priceWarnings,
   yahooHistoryQuery,
 } from './triple-signal';
 import type { StockHistory } from '../models/triple-signal.model';
@@ -102,6 +104,54 @@ describe('三條件選股', () => {
     // 期間以前的訊號不列入
     const later = daily('isAllMet')[1];
     expect(findTripleSignalIndexes({ ...history, startIndex: later })).toEqual(daily('isAllMet').slice(1));
+  });
+});
+
+describe('股價警訊', () => {
+  const DAYS = 90;
+  /** 平盤 100 元、每天一樣的量；change 可以改某幾天 */
+  const history = (change: (h: Record<'closes' | 'highs' | 'lows' | 'volumes' | 'adjusts', number[]>) => void) => {
+    const fill = (value: number) => new Array<number>(DAYS).fill(value);
+    const h = { closes: fill(100), highs: fill(101), lows: fill(99), volumes: fill(1000), adjusts: fill(1) };
+    change(h);
+    return { ...h, fullDates: h.closes.map((_, i) => `D${i}`) };
+  };
+  const types = (h: ReturnType<typeof history>, day: number) => priceWarnings(h)(day).map((w) => w.type);
+
+  it('平盤沒有警訊；比季線高 50% 以上算漲太多', () => {
+    expect(types(history(() => {}), 80)).toEqual([]);
+    const high = history((h) => h.closes.fill(170, 85));
+    expect(priceWarnings(high)(85)).toEqual([{ type: 'FAR', percent: 68 }]); // 季線是 101.17
+  });
+
+  it('爆量長黑：跌超過 5% 又量大 2 倍，之後 10 個交易日都算；除息不算下跌', () => {
+    const plunge = (drop: number, volume: number) =>
+      history((h) => {
+        h.closes.fill(100 - drop, 70);
+        h.lows.fill(100 - drop, 70);
+        h.volumes[70] = volume;
+      });
+    expect([69, 70, 79, 80].map((day) => types(plunge(6, 2500), day))).toEqual([[], ['PLUNGE'], ['PLUNGE'], []]);
+    expect([types(plunge(6, 1500), 70), types(plunge(4, 2500), 70)]).toEqual([[], []]);
+    const dividend = plunge(6, 2500);
+    dividend.adjusts.fill(0.94, 0, 70);
+    expect(types(dividend, 70)).toEqual([]);
+  });
+
+  it('爆量見頂：量大 4 倍、創 60 天新高，收盤卻在當天下半部', () => {
+    const climax = (high: number, volume: number) =>
+      history((h) => {
+        h.highs[70] = high;
+        h.volumes[70] = volume;
+      });
+    expect(priceWarnings(climax(110, 5000))(70)).toEqual([{ type: 'CLIMAX', date: 'D70' }]);
+    expect([types(climax(110, 3000), 70), types(climax(100.5, 5000), 70)]).toEqual([[], []]);
+  });
+
+  it('今天還沒 13:30 收盤才算盤中', () => {
+    const at = (time: string) => Date.parse(`2026-12-24T${time}:00+08:00`);
+    expect(isTradingNow('2026/12/24', at('10:00'))).toBeTrue();
+    expect([isTradingNow('2026/12/24', at('13:30')), isTradingNow('2026/12/23', at('10:00')), isTradingNow(undefined)]).toEqual([false, false, false]);
   });
 });
 

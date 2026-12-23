@@ -131,6 +131,12 @@ function formatFullDate(d: Date): string {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** 這個日期（YYYY/MM/DD）是不是今天、而且還沒收盤（台灣時間 13:30） */
+export function isTradingNow(date: string | undefined, now = Date.now()): boolean {
+  const taipei = new Date(now + 8 * 3600_000).toISOString(); // 加 8 小時後讀 UTC，就是台灣時間
+  return date === taipei.slice(0, 10).replaceAll('-', '/') && taipei.slice(11, 16) < '13:30';
+}
+
 /** 股價警訊的數字；台股雷達和操作單共用，附近的數字成績差不多，不用再微調 */
 export const PRICE_WARNING = {
   maDays: 60, // 季線
