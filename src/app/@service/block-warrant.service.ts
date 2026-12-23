@@ -12,7 +12,7 @@ export const VERDICTS: { key: Verdict; label: string; hint: string; badge: strin
   { key: 'lean_buy', label: '偏買', hint: '鉅額買或中性，權證偏買', badge: 'bg-[#fbeae7] text-[#8f2d1e]' },
   { key: 'hedge_suspect', label: '避險換倉', hint: '賣現貨、買權證，剔除不買', badge: 'bg-amber-100 text-amber-900' },
   { key: 'sell_avoid', label: '出貨避開', hint: '鉅額賣出，權證沒有買盤', badge: 'bg-emerald-100 text-emerald-900' },
-  { key: 'unclear', label: '不明', hint: '權證成交太少或證據矛盾', badge: 'bg-[#f5efee] text-[#705e5e]' },
+  { key: 'unclear', label: '不明', hint: '權證成交太少或證據矛盾', badge: 'bg-[#f5efee] text-muted' },
 ];
 
 /** 來源是 Python 輸出，會有 NaN / Infinity，不是合法 JSON，先換成 null */

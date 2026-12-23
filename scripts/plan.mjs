@@ -203,7 +203,7 @@ export function buildPlan(stocks, market) {
       winRate: round((wins.length / (closed.length || 1)) * 100, 1),
       averageWinPercent: round(average(wins.map((t) => t.returnPercent)), 1),
       averageLossPercent: round(average(losses.map((t) => t.returnPercent)), 1),
-      best: best ? { name: best.name, returnPercent: best.returnPercent, annualWithout: manyRuns(best.code)('annualPercent', 0.5) } : null,
+      best: best ? { code: best.code, name: best.name, returnPercent: best.returnPercent, annualWithout: manyRuns(best.code)('annualPercent', 0.5) } : null,
     },
     marketStats: curveStats(dates, marketCloses.slice(-dates.length)),
   };

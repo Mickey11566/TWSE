@@ -1,7 +1,7 @@
 <div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
   <app-page-header title="鉅額權證" badge="鉅額方向 × 權證同向" subtitle="大戶現貨與權證資金同向才跟進；賣現貨、買權證的避險換倉則剔除">
     @if (data(); as d) {
-      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-[#4a3939]">資料基準日 {{ d.date }}</span>
+      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body">資料基準日 {{ d.date }}</span>
     }
   </app-page-header>
 
@@ -16,9 +16,9 @@
             [class.border-[#e8dedd]]="filter() !== v.key"
             class="rounded-xl border bg-white p-4.5 text-left shadow-xs transition-colors hover:border-[#4a1c1c]"
           >
-            <p class="text-xs font-semibold text-[#705e5e]">{{ v.label }}</p>
-            <p class="mt-2 font-mono text-3xl font-extrabold">{{ counts()[v.key] }}<span class="ml-1 font-sans text-xs font-medium text-[#7a605a]">檔</span></p>
-            <p class="mt-2 text-xs text-[#705e5e]">{{ v.hint }}</p>
+            <p class="text-xs font-semibold text-muted">{{ v.label }}</p>
+            <p class="mt-2 font-mono text-3xl font-extrabold">{{ counts()[v.key] }}<span class="ml-1 font-sans text-xs font-medium text-muted">檔</span></p>
+            <p class="mt-2 text-xs text-muted">{{ v.hint }}</p>
           </button>
         }
       </section>
@@ -33,7 +33,7 @@
                   [attr.aria-pressed]="window() === key"
                   [class.bg-[#4a1c1c]]="window() === key"
                   [class.text-white]="window() === key"
-                  [class.text-[#635050]]="window() !== key"
+                  [class.text-muted]="window() !== key"
                   class="tap whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-bold transition-colors"
                 >{{ windowLabel(key) }}{{ key === d.primary_window ? "（主窗）" : "" }}</button>
               }
@@ -54,7 +54,7 @@
                 [class.bg-[#4a1c1c]]="filter() === f.key"
                 [class.text-white]="filter() === f.key"
                 [class.bg-[#f5efee]]="filter() !== f.key"
-                [class.text-[#5e4b4b]]="filter() !== f.key"
+                [class.text-body]="filter() !== f.key"
                 class="tap rounded-md px-2.5 py-1 text-xs font-semibold transition-colors"
               >{{ f.label }} <span class="font-mono opacity-80">{{ f.count }}</span></button>
             }
@@ -64,8 +64,8 @@
         <app-legend class="px-4 py-3" title="欄位說明" [groups]="legends" />
         <div class="max-h-[640px] overflow-auto">
           <table class="w-full text-sm">
-            <thead class="sticky top-0 z-10 bg-[#faf6f5] text-xs text-[#705e5e]">
-              <tr class="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-2 [&>th]:font-semibold">
+            <thead class="sticky top-0 z-10 bg-[#faf6f5] text-xs text-muted">
+              <tr class="[&>th]:whitespace-nowrap [&>th]:px-2 [&>th]:py-2 [&>th]:font-semibold">
                 <th class="sticky left-0 bg-[#faf6f5] text-left">標的</th>
                 <th class="text-left">判定</th>
                 <th class="text-left">鉅額方向</th>
@@ -83,7 +83,7 @@
             </thead>
             <tbody class="divide-y divide-[#f0e7e5]">
               @for (r of rows(); track r.code) {
-                <tr class="bg-white hover:bg-[#fdf9f7] [&>td]:whitespace-nowrap [&>td]:px-3 [&>td]:py-2.5">
+                <tr class="bg-white hover:bg-[#fdf9f7] [&>td]:whitespace-nowrap [&>td]:px-2 [&>td]:py-2.5">
                   <td class="sticky left-0 bg-inherit">
                     <a [href]="'https://tw.stock.yahoo.com/quote/' + r.code + '.TW'" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">
                       <b class="mr-1 font-mono">{{ r.code }}</b>{{ r.name }}
@@ -93,7 +93,7 @@
                   <td [class]="toneClass(r.blk_dir === 'neutral' ? 0 : r.blk_wdir)">{{ directions[r.blk_dir] }} <span class="font-mono text-xs">{{ signed(r.blk_wdir, 2) }}</span></td>
                   <td class="text-right font-mono" [class]="toneClass(r.blk_prem)">{{ signed(r.blk_prem === null ? null : r.blk_prem * 100, 2, "%") }}</td>
                   <td class="text-right font-mono" [class]="toneClass(r.blk_inst_ratio)">{{ signed(r.blk_inst_ratio, 2) }}</td>
-                  <td class="text-right font-mono">{{ r.blk_value / 1e6 | number: "1.1-1" }} <span class="text-xs text-[#705e5e]">{{ r.blk_n }} 筆</span></td>
+                  <td class="text-right font-mono">{{ r.blk_value / 1e6 | number: "1.1-1" }} <span class="text-xs text-muted">{{ r.blk_n }} 筆</span></td>
                   <td class="text-right font-mono">{{ r.blk_last.slice(5) }}</td>
                   <td class="text-right font-mono">{{ r.streak ?? "—" }}</td>
                   <td class="text-right font-mono">{{ r.vol_mult === null ? "—" : r.vol_mult.toFixed(1) + "×" }}</td>
@@ -103,13 +103,13 @@
                   <td>
                     {{ quality(r) }}
                     @if (r.wq !== null && r.call_spread !== null && r.call_quote_ratio !== null) {
-                      <span class="ml-1 text-xs text-[#705e5e]">價差 {{ r.call_spread * 100 | number: "1.1-1" }}% · 雙邊 {{ r.call_quote_ratio * 100 | number: "1.0-0" }}%</span>
+                      <span class="ml-1 text-xs text-muted">價差 {{ r.call_spread * 100 | number: "1.1-1" }}% · 雙邊 {{ r.call_quote_ratio * 100 | number: "1.0-0" }}%</span>
                     }
                   </td>
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="13" class="px-3 py-10 text-xs text-[#705e5e]">
+                  <td colspan="13" class="px-3 py-10 text-xs text-muted">
                     @if (hiddenMatches(); as n) {
                       其他判定裡有 {{ n }} 檔符合搜尋。
                       <button (click)="filter.set('ALL')" class="hover:opacity-70 ml-1 font-semibold text-[#4a1c1c] underline underline-offset-4">顯示全部判定</button>
@@ -124,7 +124,7 @@
             </tbody>
           </table>
         </div>
-        <p class="border-t border-[#e8dedd] px-4 py-3 text-xs leading-relaxed text-[#705e5e]">
+        <p class="border-t border-[#e8dedd] px-4 py-3 text-xs leading-relaxed text-muted">
           同向買入條件：鉅額方向為買、認購連買 ≥ {{ d.params.streak_min }} 日、量能 ≥ {{ d.params.vol_mult }} 倍。
           鉅額方向由溢折價（±{{ d.params.prem_th * 100 }}%）與同日法人買賣超（±{{ d.params.inst_ratio }} 倍）推估，並非公開揭露的事實。
         </p>
@@ -132,10 +132,10 @@
 
       <section class="rounded-xl border border-[#e8dedd] bg-white p-4 shadow-xs sm:p-5">
         <h2 class="text-base font-bold text-[#4a1c1c]">多窗共振</h2>
-        <p class="mt-1 text-xs text-[#705e5e]">同一判定出現在 2 個以上偵查窗較可信。「·」代表該窗沒有鉅額成交。</p>
+        <p class="mt-1 text-xs text-muted">同一判定出現在 2 個以上偵查窗較可信。「·」代表該窗沒有鉅額成交。</p>
         <div class="mt-3 overflow-x-auto">
           <table class="w-full text-sm">
-            <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-[#705e5e]">
+            <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-muted">
               <tr class="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-2 [&>th]:text-left">
                 <th>標的</th>
                 @for (key of windows(); track key) { <th>{{ windowLabel(key) }}</th> }
@@ -151,14 +151,14 @@
                     <td>
                       @if (v) {
                         <span class="rounded px-2 py-0.5 text-xs font-semibold" [class]="verdict(v).badge">{{ verdict(v).label }}</span>
-                      } @else { <span class="text-[#bfa5a5]">·</span> }
+                      } @else { <span class="text-muted">·</span> }
                     </td>
                   }
                   <td class="font-mono" [class.font-bold]="row.buy >= 2">{{ row.buy }} 窗</td>
                   <td class="font-mono" [class.font-bold]="row.hedge >= 2">{{ row.hedge }} 窗</td>
                 </tr>
               } @empty {
-                <tr><td [attr.colspan]="windows().length + 3" class="px-3 py-8 text-center text-xs text-[#705e5e]">目前沒有共振標的</td></tr>
+                <tr><td [attr.colspan]="windows().length + 3" class="px-3 py-8 text-center text-xs text-muted">目前沒有共振標的</td></tr>
               }
             </tbody>
           </table>
@@ -167,16 +167,16 @@
 
       @if (details(); as section) { <app-report-section [section]="section" /> }
       @else if (details() === null) {
-        <p class="text-xs text-[#705e5e]">逐筆明細暫時無法載入。</p>
+        <p class="text-xs text-muted">逐筆明細暫時無法載入。</p>
       }
 
-      <p class="text-xs leading-relaxed text-[#705e5e]">
+      <p class="text-xs leading-relaxed text-muted">
         資料來源：TWSE 鉅額交易、每日收盤行情與三大法人買賣超（僅上市），由 tw-block-warrant 每交易日 19:00 更新。僅供研究，不構成投資建議。
       </p>
     } @else if (data() === null) {
       <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">鉅額權證資料載入失敗，請重新整理再試一次。</p>
     } @else {
-      <p class="py-16 text-center text-sm text-[#705e5e]">資料載入中…</p>
+      <p class="py-16 text-center text-sm text-muted">資料載入中…</p>
     }
   </main>
   <app-back-to-top />

@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+/* 全站的字級與文字顏色，想再放大或加深改這裡就好 */
+@theme {
+  --text-2xs: 0.8125rem; /* 13px：日期、單位，全站最小的字 */
+  --text-2xs--line-height: 1.5;
+  --text-xs: 0.875rem; /* 14px：說明文字 */
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.9375rem; /* 15px：表格與內文 */
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem; /* 17px：小標題 */
+  --text-base--line-height: 1.5;
+  --color-body: #2f2323; /* 內文 */
+  --color-muted: #4f3f3f; /* 說明文字 */
+  --color-dim: #75635f; /* 刻意淡化：不重要或已排除的資料 */
+}
+
 html,
 body {
   margin: 0;
@@ -9,15 +24,15 @@ body {
 
 /* 漲跌顏色（紅漲綠跌），所有畫面共用 */
 .price-up {
-  color: #c23f2d;
+  color: #b02a1a;
 }
 
 .price-down {
-  color: #16805f;
+  color: #0c6a4d;
 }
 
 .price-flat {
-  color: #8a6a6a;
+  color: #5f4a4a;
 }
 
 /* 滑鼠游標：可以點的是手指，停用的是禁止，有補充說明的是問號 */

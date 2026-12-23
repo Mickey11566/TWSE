@@ -1,7 +1,7 @@
 @let me = mine();
 @let market = referenceRows()[0];
 <app-collapsible [title]="'策略對照（' + sideLabel() + '）'" [note]="note()" key="compare">
-  <p class="mt-2 text-xs text-[#523d3d]">
+  <p class="mt-2 text-xs text-body">
     台股雷達{{ sideLabel() }}平均每筆
     <b [class]="tone(me.averagePercent!)">{{ signed(me.averagePercent!) }}{{ me.averagePercent | number: "1.2-2" }}%</b>，在 {{ strategyRows().length }} 種指標策略中排第 <b>{{ myRank() }}</b>。
     @if (strategyRows()[0].averagePercent! < 0) {
@@ -10,12 +10,12 @@
       和 0050 比：年化{{ me.annualPercent >= market.annualPercent ? "較高" : "較低" }}，最大回撤{{ me.maxDrawdownPercent >= market.maxDrawdownPercent ? "較小" : "較大" }}。
     }
   </p>
-  <p class="mt-1 text-xs text-[#705e5e]">{{ data().months[0] }} ～ {{ data().months.at(-1) }}，只比完整月份</p>
+  <p class="mt-1 text-xs text-muted">{{ data().months[0] }} ～ {{ data().months.at(-1) }}，只比完整月份</p>
 
   <div class="mt-3 overflow-x-auto">
     <table class="w-full text-xs">
       <thead>
-        <tr class="border-b border-[#e8dedd] text-[#705e5e]">
+        <tr class="border-b border-[#e8dedd] text-muted">
           <th class="py-2 pr-3 text-left font-semibold">策略</th>
           <th class="whitespace-nowrap px-2 py-2 text-right font-semibold">平均每筆</th>
           <th class="whitespace-nowrap px-2 py-2 text-right font-semibold">年化報酬</th>
@@ -27,18 +27,18 @@
         <tbody>
           @if (isReference) {
             <tr>
-              <td colspan="5" class="bg-[#f8f4f3] px-2 py-1.5 text-[11px] font-semibold text-[#705e5e]">參考（規則不同）</td>
+              <td colspan="5" class="bg-[#f8f4f3] px-2 py-1.5 text-2xs font-semibold text-muted">參考（規則不同）</td>
             </tr>
           }
           @for (row of group; track row.name) {
             <tr class="border-b border-[#f2e9e8]" [class.bg-[#fcf5f4]]="row.isMine">
               <td class="py-2.5 pr-3">
                 <p class="font-bold text-[#241c1c]">{{ row.name }}</p>
-                <p class="mt-0.5 text-[11px] text-[#705e5e]">{{ row.hint }}</p>
+                <p class="mt-0.5 text-2xs text-muted">{{ row.hint }}</p>
               </td>
               <td class="px-2 text-right font-mono text-sm font-bold">
                 @if (row.averagePercent === null) {
-                  <span class="text-[#8c7a77]">—</span>
+                  <span class="text-muted">—</span>
                 } @else {
                   <span [class]="tone(row.averagePercent)">{{ signed(row.averagePercent) }}{{ row.averagePercent | number: "1.2-2" }}%</span>
                 }
@@ -48,7 +48,7 @@
                   {{ signed(row.annualPercent) }}{{ row.annualPercent | number: "1.1-1" }}%
                 </p>
                 @if (row.annualRange; as range) {
-                  <p class="whitespace-nowrap text-[11px] text-[#705e5e]">{{ range[0] | number: "1.0-0" }} ～ {{ range[1] | number: "1.0-0" }}%</p>
+                  <p class="whitespace-nowrap text-2xs text-muted">{{ range[0] | number: "1.0-0" }} ～ {{ range[1] | number: "1.0-0" }}%</p>
                 }
               </td>
               <td class="hidden px-2 text-right font-mono sm:table-cell" [class]="tone(row.totalPercent)">
@@ -62,9 +62,9 @@
     </table>
   </div>
   @if (surgeMissing()) {
-    <p class="mt-2 text-xs text-[#705e5e]">讀不到 SURGE PRO 的月報酬，先不列入。</p>
+    <p class="mt-2 text-xs text-muted">讀不到 SURGE PRO 的月報酬，先不列入。</p>
   }
-  <ul class="mt-3 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-[#705e5e]">
+  <ul class="mt-3 list-disc space-y-0.5 pl-4 text-2xs leading-relaxed text-muted">
     <li>五種指標策略只差在進場條件，出場規則、成交量門檻和資金配置都相同。</li>
     <li>平均每筆：每個訊號都買。年化、累積、回撤：最多同時持有 {{ data().slots }} 檔。</li>
     <li>每次隨機漏掉 {{ data().skipPercent }}% 的訊號，跑 {{ data().runs }} 次取中間成績；年化下方的小字是常見範圍。</li>

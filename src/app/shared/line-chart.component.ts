@@ -1,11 +1,12 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal } from '@angular/core';
+import { yahooUrl } from '../@service/stock-info.service';
 import type { ReportChart } from '../models/report.model';
 
 /** 固定順序，同一個策略在每張圖都是同一色（已用色盲檢查工具驗證） */
 const COLORS = ['#b82e1f', '#2a78d6', '#c98500', '#4a3aa7', '#1baf7a', '#e87ba4', '#008300'];
 const HEIGHT = 300;
-const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
+const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
 
 /** 簡單折線圖（SVG），滑過顯示當日數值 */
 @Component({
@@ -26,10 +27,10 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
       >
         @for (t of yTicks(); track t) {
           <line [attr.x1]="pad.left" [attr.x2]="width() - pad.right" [attr.y1]="y(t)" [attr.y2]="y(t)" stroke="#f0e7e5" />
-          <text [attr.x]="pad.left - 8" [attr.y]="y(t) + 4" text-anchor="end" font-size="11" fill="#7a6b6b">{{ t | number }}</text>
+          <text [attr.x]="pad.left - 8" [attr.y]="y(t) + 4" text-anchor="end" font-size="13" fill="#4f3f3f">{{ t | number }}</text>
         }
         @for (i of xTicks(); track i) {
-          <text [attr.x]="x(i)" [attr.y]="height - 6" text-anchor="middle" font-size="11" fill="#7a6b6b">{{ c.labels[i].slice(0, 7) }}</text>
+          <text [attr.x]="x(i)" [attr.y]="height - 6" text-anchor="middle" font-size="13" fill="#4f3f3f">{{ c.labels[i].slice(0, 7) }}</text>
         }
         @for (p of paths(); track p.name) {
           <path [attr.d]="p.d" fill="none" [attr.stroke]="p.color" stroke-width="2" stroke-linejoin="round" [attr.stroke-dasharray]="p.dashed ? '6 4' : null" />
@@ -44,9 +45,9 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
           [style.left.px]="h.index < c.labels.length / 2 ? x(h.index) + 10 : null"
           [style.right.px]="h.index < c.labels.length / 2 ? null : width() - x(h.index) + 10"
         >
-          <p class="mb-1 font-semibold text-[#4a3939]">{{ c.labels[h.index] }}</p>
+          <p class="mb-1 font-semibold text-body">{{ c.labels[h.index] }}</p>
           @for (s of c.series; track s.name; let i = $index) {
-            <p class="flex items-center gap-2 whitespace-nowrap text-[#523d3d]">
+            <p class="flex items-center gap-2 whitespace-nowrap text-body">
               <span class="h-0.5 w-3" [style.background]="colors[i % colors.length]"></span>
               {{ s.name }}
               <b class="ml-auto pl-3 font-mono text-[#241c1c]">{{ s.values[h.index] === null ? '—' : (s.values[h.index] | number: '1.1-1') }}</b>
@@ -55,19 +56,24 @@ const PAD = { top: 12, right: 12, bottom: 26, left: 48 };
         </div>
       }
     </div>
-    <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-[#523d3d]">
+    <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-body">
       @for (s of c.series; track s.name; let i = $index) {
         <li class="flex items-center gap-1.5">
           <span class="w-4 border-t-2" [style.border-color]="colors[i % colors.length]" [class.border-dashed]="s.dashed"></span>
-          {{ s.name }}
+          @if (codeOf(s.name); as code) {
+            <a [href]="yahooUrl(code, 'TWSE')" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ s.name }}</a>
+          } @else {
+            {{ s.name }}
+          }
           <b class="font-mono text-[#241c1c]">{{ last(s.values) | number: '1.1-1' }}</b>
         </li>
       }
     </ul>
-    <p class="mt-2 text-[11px] text-[#705e5e]">起點 = 100，圖例數字為最新值{{ c.log ? '；縱軸為對數刻度' : '' }}</p>
+    <p class="mt-2 text-2xs text-muted">起點 = 100，圖例數字為最新值{{ c.log ? '；縱軸為對數刻度' : '' }}</p>
   `,
 })
 export class LineChartComponent implements OnInit {
+  readonly yahooUrl = yahooUrl;
   chart = input.required<ReportChart>();
 
   readonly colors = COLORS;
@@ -152,5 +158,10 @@ export class LineChartComponent implements OnInit {
     const count = this.chart().labels.length - 1;
     const ratio = (event.clientX - box.left - PAD.left) / (box.width - PAD.left - PAD.right);
     this.hover.set({ index: Math.min(count, Math.max(0, Math.round(ratio * count))) });
+  }
+
+  /** 圖例名稱開頭的股票或 ETF 代號，例如「00877 復華中國5G」；沒有就是空字串 */
+  codeOf(name: string): string {
+    return /^\d{4,6}(?= )/.exec(name)?.[0] ?? '';
   }
 }

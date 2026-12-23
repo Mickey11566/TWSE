@@ -9,7 +9,7 @@ const OPEN_KEY = 'stockie_legend_open';
   standalone: true,
   host: { class: 'block' },
   template: `
-    <details [open]="open()" (toggle)="remember($event)" class="rounded-lg border border-[#ede4e3] bg-[#fdfbfa] px-3.5 py-2.5 text-xs text-[#523d3d]">
+    <details [open]="open()" (toggle)="remember($event)" class="rounded-lg border border-[#ede4e3] bg-[#fdfbfa] px-3.5 py-2.5 text-xs text-body">
       <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">{{ title() }}</summary>
       <div class="mt-3 grid gap-x-8 gap-y-4 md:grid-cols-2">
         @for (group of groups(); track group.title) {
@@ -22,13 +22,13 @@ const OPEN_KEY = 'stockie_legend_open';
                     class="min-w-20 shrink-0 font-semibold"
                     [class.price-up]="item.style === 'up'"
                     [class.price-down]="item.style === 'down'"
-                    [class.text-[#8c7a77]]="item.style === 'muted'"
+                    [class.text-dim]="item.style === 'muted'"
                   >{{ item.mark }}</dt>
                   <dd>{{ item.text }}</dd>
                 </div>
               }
             </dl>
-            @if (group.note) { <p class="mt-1.5 leading-relaxed text-[#705e5e]">{{ group.note }}</p> }
+            @if (group.note) { <p class="mt-1.5 leading-relaxed text-muted">{{ group.note }}</p> }
           </section>
         }
       </div>

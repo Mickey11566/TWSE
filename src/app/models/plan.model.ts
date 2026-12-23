@@ -59,7 +59,7 @@ export interface PlanData {
     averageWinPercent: number;
     averageLossPercent: number;
     /** 最賺的一筆，以及完全不買這檔時的年化；用來看成績是不是只靠一檔 */
-    best: { name: string; returnPercent: number; annualWithout: number } | null;
+    best: { code: string; name: string; returnPercent: number; annualWithout: number } | null;
   };
   marketStats: PlanStats; // 同期 0050 買進持有（含息）
 }

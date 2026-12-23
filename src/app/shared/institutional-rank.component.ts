@@ -39,7 +39,7 @@ const COLUMNS: Record<Category, Column[]> = {
   imports: [DecimalPipe, FormsModule],
   template: `
     @let r = result();
-    <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-[#523d3d]">
+    <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-body">
       <select [ngModel]="category()" (ngModelChange)="category.set($event)" aria-label="類別" [class]="selectClass">
         <option value="foreign">外資</option>
         <option value="trust">投信</option>
@@ -58,7 +58,7 @@ const COLUMNS: Record<Category, Column[]> = {
         <input type="checkbox" class="accent-[#4a1c1c]" [ngModel]="excludeEtf()" (ngModelChange)="excludeEtf.set($event)" />
         排除 ETF
       </label>
-      @if (r.date) { <span class="ml-auto text-[#705e5e]">資料截至 {{ r.date }}</span> }
+      @if (r.date) { <span class="ml-auto text-muted">資料截至 {{ r.date }}</span> }
     </div>
 
     @if (warning(); as w) {
@@ -67,7 +67,7 @@ const COLUMNS: Record<Category, Column[]> = {
 
     <div class="max-h-[480px] overflow-auto">
       <table class="w-full text-sm">
-        <thead class="sticky top-0 bg-[#faf6f5] text-xs text-[#705e5e]">
+        <thead class="sticky top-0 bg-[#faf6f5] text-xs text-muted">
           <tr>
             <th class="px-3 py-2 text-left">#</th>
             <th class="px-3 py-2 text-left">股票</th>
@@ -78,9 +78,9 @@ const COLUMNS: Record<Category, Column[]> = {
         <tbody class="divide-y divide-[#f0e7e5]">
           @for (row of rows(); track row.code; let i = $index) {
             <tr class="hover:bg-[#fdf9f7]">
-              <td class="px-3 py-2 text-[#705e5e]">{{ i + 1 }}</td>
+              <td class="px-3 py-2 text-muted">{{ i + 1 }}</td>
               <td class="whitespace-nowrap px-3 py-2"><a [href]="yahooUrl(row.code, row.market)" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]"><b class="mr-1.5 font-mono">{{ row.code }}</b>{{ row.name }}</a></td>
-              <td class="px-3 py-2 text-xs text-[#705e5e]">{{ row.market }}</td>
+              <td class="px-3 py-2 text-xs text-muted">{{ row.market }}</td>
               @for (c of columns(); track c.label) {
                 @let v = value(row, c);
                 <td class="px-3 py-2 text-right font-mono" [class.price-up]="c.type === 'lots' && v > 0" [class.price-down]="c.type === 'lots' && v < 0">
@@ -94,7 +94,7 @@ const COLUMNS: Record<Category, Column[]> = {
             </tr>
           } @empty {
             <tr>
-              <td [attr.colspan]="3 + columns().length" class="px-3 py-8 text-center text-xs text-[#705e5e]">
+              <td [attr.colspan]="3 + columns().length" class="px-3 py-8 text-center text-xs text-muted">
                 {{ r.state === 'loading' ? '載入中…' : r.state === 'error' ? '法人排行載入失敗，請稍後重試' : '此條件下無資料' }}
               </td>
             </tr>

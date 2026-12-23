@@ -1,5 +1,5 @@
 <app-collapsible [title]="isShort() ? '策略說明與建議做法（作空）' : '策略說明與建議做法（作多）'" key="guide">
-  <div class="mt-3 grid gap-x-8 gap-y-5 text-xs leading-relaxed text-[#523d3d] md:grid-cols-2">
+  <div class="mt-3 grid gap-x-8 gap-y-5 text-xs leading-relaxed text-body md:grid-cols-2">
     <section>
       <h3 class="font-bold text-[#4a1c1c]">用的策略</h3>
       @if (isShort()) {
@@ -42,11 +42,11 @@
   </div>
 
   @if (!isShort()) {
-    <details class="mt-4 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+    <details class="mt-4 border-t border-[#ede4e3] pt-3 text-xs text-body">
       <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">長期驗證成績（2008～2026 年）</summary>
       <table class="mt-2 w-full max-w-xl">
         <thead>
-          <tr class="border-b border-[#e8dedd] text-[#705e5e]">
+          <tr class="border-b border-[#e8dedd] text-muted">
             <th class="py-1.5 pr-2 text-left font-semibold">策略</th>
             <th class="whitespace-nowrap px-2 text-right font-semibold">年化報酬</th>
             <th class="whitespace-nowrap pl-2 text-right font-semibold">最大回撤</th>
@@ -62,13 +62,13 @@
           }
         </tbody>
       </table>
-      <p class="mt-2 leading-relaxed text-[#705e5e]">
+      <p class="mt-2 leading-relaxed text-muted">
         上市電子股，含股利、已扣成本與滑價，回撤用每日淨值算。上市、上櫃、電子、非電子分成新舊兩個年代共八組資料，回撤都比舊規則小，平均年化 14.9%、回撤 -23%。這是 2026/12/23 的研究結果，不會每天更新。
       </p>
     </details>
   }
 
-  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
     <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">對照的策略是什麼{{ isShort() ? "（作空時方向相反）" : "" }}</summary>
     <dl class="mt-2 grid gap-x-3 gap-y-1.5 leading-relaxed sm:grid-cols-[7rem_1fr]">
       <dt class="font-semibold">均線交叉</dt>
@@ -88,7 +88,7 @@
   </details>
 
   @if (!isShort()) {
-    <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+    <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
       <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用的方法</summary>
       <p class="mt-2">重點：獲利主要來自<b>「貼近一年高點」</b>和<b>「讓賺的股票繼續漲」</b>，多加進場條件幫助不大。</p>
       <div class="mt-2 grid gap-x-8 gap-y-3 leading-relaxed md:grid-cols-2">
@@ -116,7 +116,7 @@
     </details>
   }
 
-  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-[#523d3d]">
+  <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
     <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">使用前要知道的限制</summary>
     <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
       <li>規則是看過歷史資料後選出來的，未來成績通常會比回測差。</li>
@@ -127,5 +127,5 @@
       <li>收盤才判斷停損，遇到連續跌停，單筆虧損可能超過 10%（回測最多賠 25%）。</li>
     </ul>
   </details>
-  <p class="mt-3 text-[11px] text-[#705e5e]">以上依回測結果整理，不是投資建議。</p>
+  <p class="mt-3 text-2xs text-muted">以上依回測結果整理，不是投資建議。</p>
 </app-collapsible>

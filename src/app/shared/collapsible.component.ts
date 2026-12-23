@@ -13,7 +13,7 @@ import { Component, input, OnInit, signal } from '@angular/core';
     >
       <summary class="text-sm font-bold text-[#4a1c1c] hover:opacity-70">
         {{ title() }}
-        @if (note()) { <span class="ml-1 text-xs font-normal text-[#705e5e]">{{ note() }}</span> }
+        @if (note()) { <span class="ml-1 text-xs font-normal text-muted">{{ note() }}</span> }
       </summary>
       <ng-content />
     </details>

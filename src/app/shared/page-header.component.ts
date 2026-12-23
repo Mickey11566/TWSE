@@ -17,7 +17,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
               {{ badge() }}
             </span>
           </div>
-          <p class="text-xs text-[#705e5e] mt-0.5">{{ subtitle() }}</p>
+          <p class="text-xs text-muted mt-0.5">{{ subtitle() }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
           <nav class="inline-flex rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1" aria-label="主要畫面">
@@ -28,7 +28,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
                 #active="routerLinkActive"
                 [routerLinkActiveOptions]="{ exact: link.path === '/' }"
                 ariaCurrentWhenActive="page"
-                [class.text-[#635050]]="!active.isActive"
+                [class.text-muted]="!active.isActive"
                 class="tap whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
               >{{ link.label }}</a>
             }

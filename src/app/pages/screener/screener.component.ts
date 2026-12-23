@@ -6,9 +6,11 @@ import { TechnicalAnalysisService } from '../../@service/technical-analysis.serv
 import { HISTORY_PERIOD, isCommonStock, YEAR_FILTER } from '../../@service/triple-signal';
 import { TwseService } from '../../@service/twse.service';
 import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/backtest';
+import { yahooUrl } from '../../@service/stock-info.service';
 import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
+import { StockLinkComponent } from '../../shared/stock-link.component';
 import { StrategyCompareComponent } from './strategy-compare.component';
 import { StrategyGuideComponent } from './strategy-guide.component';
 import type { TradeRecord, TradeSide } from '../../models/backtest.model';
@@ -29,7 +31,7 @@ import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent, StrategyCompareComponent, StrategyGuideComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
   styleUrl: './screener.component.scss',
 })
@@ -94,6 +96,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   /** 建議投入資金的比例 % */
   readonly positionPercent = positionPercent;
   readonly periodLabel = HISTORY_PERIOD.label;
+  readonly yahooUrl = yahooUrl;
   /** 每日排程算好的結果，股價到哪一天；null = 沒有每日結果 */
   dailyDataDate = signal<string | null>(null);
   /** 三條件和其他指標策略、0050、SURGE PRO 的成績對照 */

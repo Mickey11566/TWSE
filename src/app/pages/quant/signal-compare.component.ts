@@ -19,7 +19,7 @@ const RESULTS: { key: Verdict3; label: string; hint: string; badge: string }[] =
   { key: 'conflict', label: '訊號衝突', hint: '有來源偏多，也有來源偏空', badge: 'bg-amber-100 text-amber-900' },
   { key: 'agree', label: '方向一致', hint: '兩個以上來源偏多，沒有偏空', badge: 'bg-[#b82e1f] text-white' },
   { key: 'single', label: '單一訊號', hint: '只有一個來源偏多', badge: 'bg-[#fbeae7] text-[#8f2d1e]' },
-  { key: 'weak', label: '無偏多訊號', hint: '沒有來源偏多', badge: 'bg-[#f5efee] text-[#705e5e]' },
+  { key: 'weak', label: '無偏多訊號', hint: '沒有來源偏多', badge: 'bg-[#f5efee] text-muted' },
 ];
 
 const AI_LABELS: Record<AiSignal['status'], string> = { pick: '入選', candidate: '候補', watch: '觀察' };
@@ -35,8 +35,8 @@ const RADAR_LABELS: Record<SignalRating, string> = {
 const STANCE_CLASS: Record<Stance, string> = {
   bull: 'price-up font-semibold',
   bear: 'price-down font-semibold',
-  neutral: 'text-[#523d3d]',
-  none: 'text-[#8c7a77]',
+  neutral: 'text-body',
+  none: 'text-dim',
 };
 
 /** 同一檔股票在 AI 策略、鉅額權證、台股雷達的看法對照 */

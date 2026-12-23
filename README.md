@@ -89,6 +89,8 @@ For more information on using the Angular CLI, including detailed command refere
 - 排程程式的測試：`npm run test:scripts`。
 - 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整；會多抓 1 年股價來算一年高點。
 - `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。
+- 字級與文字顏色集中在 `src/styles.scss` 的 `@theme`：`text-2xs`（13px）是最小的字，說明文字用 `text-muted`，刻意淡化才用 `text-dim`。想整站放大或加深改這裡就好，不要再寫死 `text-[11px]` 或色碼。
+- 顯示股票時用 `app-stock-link`（名稱＋代號，點了開 Yahoo 股市）。
 - 圖示與顏色說明的文字在 `src/app/shared/legend.ts`，門檻和 wocker 相同，wocker 改了要一起改。
 - wocker 仍會產生 v8.5 基準，網頁由 `remove-baseline.ts` 拿掉，不顯示。
 - 來源報表若改了版面，先看 `report-parser.ts` 要不要跟著調整。

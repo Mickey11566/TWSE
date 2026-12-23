@@ -4,10 +4,10 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
 import { PLAN_RULES } from '../../@service/plan-rules';
-import { yahooUrl } from '../../@service/stock-info.service';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
+import { StockLinkComponent } from '../../shared/stock-link.component';
 import type { PlanCandidate, PlanData, PlanExitReason } from '../../models/plan.model';
 
 /** 長期驗證成績：2026/12/23 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
@@ -25,7 +25,7 @@ const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDIN
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, BackToTopComponent, CollapsibleComponent, PageHeaderComponent],
+  imports: [DecimalPipe, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
   templateUrl: './plan.component.html',
 })
 export class PlanComponent {
@@ -33,7 +33,6 @@ export class PlanComponent {
   readonly longTerm = LONG_TERM;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
-  readonly yahooUrl = yahooUrl;
 
   /** undefined＝載入中、null＝失敗 */
   readonly data = toSignal(

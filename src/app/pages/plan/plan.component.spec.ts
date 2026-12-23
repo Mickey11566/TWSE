@@ -22,7 +22,7 @@ const plan: PlanData = {
   closed: [],
   stats: {
     annualPercent: 30, totalPercent: 270, maxDrawdownPercent: -17, annualRange: [25, 35], winRate: 48, averageWinPercent: 50, averageLossPercent: -10,
-    best: { name: '大賺的', returnPercent: 900, annualWithout: 20 },
+    best: { code: '4000', name: '大賺的', returnPercent: 900, annualWithout: 20 },
   },
   marketStats: { annualPercent: 20, totalPercent: 150, maxDrawdownPercent: -34 },
 };

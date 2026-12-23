@@ -1,7 +1,7 @@
 <div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
   <app-page-header title="AI 量化策略" badge="動量 × 三策略" subtitle="每日收盤後自動回測，比較 SURGE PRO、SURGE 與 GUARD">
     @if (date()) {
-      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-[#4a3939]">報表日期 {{ date() }}</span>
+      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body">報表日期 {{ date() }}</span>
     }
   </app-page-header>
 
@@ -14,7 +14,7 @@
           ariaCurrentWhenActive="page"
           #active="routerLinkActive"
           [class.bg-[#f5efee]]="!active.isActive"
-          [class.text-[#5e4b4b]]="!active.isActive"
+          [class.text-body]="!active.isActive"
           class="tap whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors"
         >{{ tab.label }}</a>
       }
@@ -23,7 +23,7 @@
     @let s = state();
     @switch (s.status) {
       @case ("loading") {
-        <p class="py-16 text-center text-sm text-[#705e5e]">報表載入中…</p>
+        <p class="py-16 text-center text-sm text-muted">報表載入中…</p>
       }
       @case ("error") {
         <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">報表載入失敗，請重新整理再試一次。</p>
@@ -34,12 +34,12 @@
             @for (card of s.cards; track card.key) {
               <a [routerLink]="['/quant', card.key]" class="flex flex-col rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs transition-colors hover:border-[#4a1c1c]">
                 <h2 class="text-sm font-bold text-[#8f2d1e]">{{ card.tag }}</h2>
-                <p class="mt-2 text-xs leading-relaxed text-[#705e5e]">{{ card.desc }}</p>
+                <p class="mt-2 text-xs leading-relaxed text-muted">{{ card.desc }}</p>
                 @if (card.stats.length) {
                   <dl class="mt-auto grid grid-cols-3 gap-2 pt-4">
                     @for (stat of card.stats; track stat.label) {
                       <div>
-                        <dt class="text-[11px] text-[#705e5e]">{{ stat.label }}</dt>
+                        <dt class="text-2xs text-muted">{{ stat.label }}</dt>
                         <dd class="font-mono text-lg font-bold" [class.price-up]="stat.tone === 'up'" [class.price-down]="stat.tone === 'down'">{{ stat.value }}</dd>
                       </div>
                     }
@@ -54,7 +54,7 @@
         } @else {
           @if (s.key !== "overview" && s.report) {
             <nav class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" aria-label="本頁段落">
-              <span class="font-semibold text-[#705e5e]">跳到：</span>
+              <span class="font-semibold text-muted">跳到：</span>
               @for (section of s.report.sections; track $index) {
                 <button (click)="jumpTo($index)" class="font-semibold text-[#4a1c1c] underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ shortTitle(section.title) }}</button>
               }
@@ -64,7 +64,7 @@
             <app-report-section class="scroll-mt-28" [id]="'section-' + $index" [section]="section" [assetBase]="base" [stocks]="stocks()" />
           }
         }
-        <p class="text-xs leading-relaxed text-[#705e5e]">
+        <p class="text-xs leading-relaxed text-muted">
           {{ footer() || "回測績效不代表未來報酬，內容僅供研究，不構成投資建議。" }}
         </p>
       }
