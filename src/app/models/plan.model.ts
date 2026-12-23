@@ -7,6 +7,9 @@ export interface FreshnessNote {
 /** 出場原因：比買進價低太多、從最高點回落太多 */
 export type PlanExitReason = 'STOP' | 'TRAILING';
 
+/** 已出場的原因；REBOUND 是急跌反彈單抱滿天數 */
+export type PlanTradeReason = PlanExitReason | 'REBOUND';
+
 /** 籌碼狀態：偏強、普通、偏弱 */
 export type ChipState = 'STRONG' | 'NORMAL' | 'WEAK';
 
@@ -60,7 +63,40 @@ export interface PlanTrade {
   exitDate: string;
   exitPrice: number;
   returnPercent: number;
-  exitReason: PlanExitReason;
+  exitReason: PlanTradeReason;
+}
+
+/** 急跌反彈單的候選股：近幾天跌最多的排前面 */
+export interface ReboundCandidate {
+  code: string;
+  name: string;
+  lastPrice: number;
+  changePercent: number; // 近 5 個交易日的漲跌 %
+  action: PlanCandidate['action'];
+  buyPercent: number; // 明天投入總資金幾 %，不用買是 0
+  restrictedUntil: string | null; // 處置到哪一天；沒被處置是 null
+}
+
+/** 手上的反彈單 */
+export interface ReboundHolding {
+  code: string;
+  name: string;
+  entryDate: string;
+  entryPrice: number;
+  lastPrice: number;
+  returnPercent: number;
+  weightPercent: number;
+  heldDays: number; // 抱了幾個交易日，買進那天算第 1 天
+  isLeaving: boolean; // 抱滿了，下個交易日開盤賣
+}
+
+/** 大盤急跌時的反彈單 */
+export interface PlanRebound {
+  isActive: boolean; // 0050 跌得夠深，今天有啟動
+  marketChangePercent: number; // 0050 近 10 個交易日的漲跌 %
+  candidates: ReboundCandidate[];
+  holdings: ReboundHolding[];
+  stats: { trades: number; winRate: number; averagePercent: number }; // 模擬期間做過的反彈單
 }
 
 export interface PlanStats {
@@ -79,7 +115,8 @@ export interface PlanData {
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];
   candidates: PlanCandidate[];
-  closed: PlanTrade[]; // 新的在前面
+  closed: PlanTrade[]; // 新的在前面，含反彈單
+  rebound?: PlanRebound; // 舊資料沒有
   stats: PlanStats & {
     annualRange: [number, number]; // 多次模擬的年化，去掉頭尾各 10%
     winRate: number; // 已出場中賺錢的比例 %

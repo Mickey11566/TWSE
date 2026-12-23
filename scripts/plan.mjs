@@ -1,5 +1,6 @@
 // 算「操作單」：大盤在季線上時，從貼近一年高點的股票裡，挑波動小、還沒被炒熱的補滿 12 檔
-// 停利放寬或縮緊看籌碼狀態（法人買賣超、融資使用率）和爆量見頂；跌破後等一根紅K再賣；規則的數字在 src/app/@service/plan-rules.ts
+// 停利放寬或縮緊看籌碼狀態（法人買賣超、融資使用率）和爆量見頂；跌破後等一根紅K再賣
+// 大盤急跌時，另外用閒錢買跌最深的幾檔，抱幾天就賣（反彈單）；規則的數字在 src/app/@service/plan-rules.ts
 import { PLAN_RULES as RULES, planWeight, trailingPercentOf } from '../src/app/@service/plan-rules.ts';
 import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
 import { dailyChips } from './chips.mjs';
@@ -8,6 +9,7 @@ import { fixedRandom } from './strategy-compare.mjs';
 const RUNS = 100;
 const SKIP_RATE = 0.15;
 const CANDIDATE_LIMIT = 20;
+const LOSER_LIMIT = 6;
 const EXCLUDED = new Set(RULES.excluded.map((s) => s.code));
 const BUY_COST = 1 + (RULES.feePercent + RULES.slippagePercent) / 100;
 const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePercent) / 100;
@@ -41,14 +43,11 @@ function prepare({ code, name, history }, chips) {
   const ma = calcSMA(closes, RULES.stockMaDays);
   const high = rollingMax(closes, RULES.yearHighDays);
   const amount = calcSMA(history.closes.map((c, i) => c * volumes[i]), 20);
-  const isCandidate = (i) =>
-    i >= RULES.yearHighDays &&
-    volumes[i] >= RULES.minVolumeLots * 1000 &&
-    amount[i] >= RULES.minAverageAmount &&
-    closes[i] > ma[i] &&
-    closes[i] > high[i] * (1 - RULES.nearHighPercent / 100);
+  /** 資料夠久、量夠大，實際上買得到 */
+  const isLiquid = (i) => i >= RULES.yearHighDays && volumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
+  const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100);
   const index = new Map(fullDates.map((date, i) => [date, i]));
-  return { code, name, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isCandidate, index, chips: dailyChips(chips, code, history), climax: climaxDays(history) };
+  return { code, name, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), climax: climaxDays(history) };
 }
 
 /** 某一天的候選股，優先的排前面：波動名次＋成交額名次，加起來越小越優先 */
@@ -64,6 +63,26 @@ function rankCandidates(stocks, date) {
   return list.sort((a, b) => score(a) - score(b) || a.stock.code.localeCompare(b.stock.code));
 }
 
+/** 大盤急跌那天的反彈候選：近幾天跌超過門檻的，跌越深排越前面 */
+function rankLosers(stocks, date) {
+  const { stockDays, stockDropPercent } = RULES.rebound;
+  const list = stocks.flatMap((stock) => {
+    const i = stock.index.get(date);
+    if (i === undefined || !stock.isLiquid(i)) return [];
+    const changePercent = (stock.closes[i] / stock.closes[i - stockDays] - 1) * 100;
+    return changePercent < -stockDropPercent ? [{ stock, changePercent }] : [];
+  });
+  return list.sort((a, b) => a.changePercent - b.changePercent || a.stock.code.localeCompare(b.stock.code));
+}
+
+/** 開盤就鎖在漲停（買不到）或跌停（賣不掉） */
+const openChange = ({ opens, closes }, i) => (opens[i] / closes[i - 1] - 1) * 100;
+const isLockedUp = (stock, i) => openChange(stock, i) > RULES.rebound.lockedPercent;
+const isLockedDown = (stock, i) => openChange(stock, i) < -RULES.rebound.lockedPercent;
+
+/** 反彈單抱滿天數了 */
+const isExpired = (h) => h.heldDays >= RULES.rebound.holdDays;
+
 /** 停損價、移動停利價（還原股價）；回落幾 % 就賣，看今天的籌碼狀態和最近有沒有爆量見頂 */
 const lossPrice = (h) => h.price * (1 - RULES.stopLossPercent / 100);
 const trailingPrice = (h) => h.high * (1 - trailingPercentOf(h.chip.state, h.isClimax) / 100);
@@ -75,19 +94,28 @@ function affordable(equity, cash, { volatility, chip }) {
   return cost < target * 0.3 ? 0 : cost;
 }
 
+/** 反彈單每檔買一份；剩下的錢不到半份就不買 */
+function reboundCost(equity, cash) {
+  const unit = equity / RULES.slots;
+  const cost = Math.min(unit, cash);
+  return cost < unit / 2 ? 0 : cost;
+}
+
 /**
  * 從空手開始，每天照規則操作
- * @param days 每個交易日的 { date, isUp, candidates }，由舊到新
+ * @param days 每個交易日的 { date, isUp, candidates, losers }，由舊到新；losers 是急跌時的反彈候選，平常是空的
  * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
  */
 function simulate(days, isSkipped = () => false) {
   let cash = 1;
   let equity = 1;
   let orders = [];
+  let reboundOrders = [];
   const holding = new Map();
+  const rebounds = new Map();
   const closed = [];
   const curve = [];
-  for (const { date, isUp, candidates } of days) {
+  for (const { date, isUp, candidates, losers } of days) {
     // 開盤先賣：昨天收盤已經跌破出場價的；停牌就等下一個交易日
     for (const h of [...holding.values()]) {
       const i = h.stock.index.get(date);
@@ -95,6 +123,15 @@ function simulate(days, isSkipped = () => false) {
       cash += h.shares * h.stock.opens[i] * SELL_COST;
       closed.push({ ...h, exitIndex: i });
       holding.delete(h.stock.code);
+    }
+    const soldRebounds = new Set();
+    for (const h of [...rebounds.values()]) {
+      const i = h.stock.index.get(date);
+      if (!isExpired(h) || i === undefined || isLockedDown(h.stock, i)) continue;
+      cash += h.shares * h.stock.opens[i] * SELL_COST;
+      closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND' });
+      rebounds.delete(h.stock.code);
+      soldRebounds.add(h.stock.code);
     }
     // 開盤再買：照昨天收盤的順序補滿空位
     for (const order of orders) {
@@ -108,6 +145,19 @@ function simulate(days, isSkipped = () => false) {
       const price = stock.opens[i];
       const bought = { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), high: price, close: price, breach: null, exitReason: null };
       holding.set(stock.code, { ...bought, stop: lossPrice(bought) });
+    }
+    // 剩下的錢買反彈單；今天剛賣掉的不買回
+    for (const { stock } of reboundOrders) {
+      const { code } = stock;
+      if (rebounds.size >= RULES.rebound.slots) break;
+      const i = stock.index.get(date);
+      if (i === undefined || holding.has(code) || rebounds.has(code) || soldRebounds.has(code)) continue;
+      if (isSkipped(code, date) || isLockedUp(stock, i)) continue;
+      const cost = reboundCost(equity, cash);
+      if (!cost) break;
+      cash -= cost;
+      const price = stock.opens[i];
+      rebounds.set(code, { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
     }
     // 收盤：跌破出場價就開始等紅K，收紅或等滿天數才在明天開盤賣；出場價只升不降
     equity = cash;
@@ -129,10 +179,19 @@ function simulate(days, isSkipped = () => false) {
       }
       equity += h.shares * h.close;
     }
+    for (const h of rebounds.values()) {
+      const i = h.stock.index.get(date);
+      if (i !== undefined) {
+        h.close = h.stock.closes[i];
+        h.heldDays++;
+      }
+      equity += h.shares * h.close;
+    }
     curve.push(equity);
     orders = isUp ? candidates : [];
+    reboundOrders = losers;
   }
-  return { cash, equity, holding, closed, orders, curve };
+  return { cash, equity, holding, rebounds, closed, orders, reboundOrders, curve };
 }
 
 /** 每日淨值 → 年化、累積、最大回撤 % */
@@ -149,14 +208,15 @@ function curveStats(dates, curve) {
 }
 
 /**
- * 明天開盤要買哪幾檔：照順序補滿空位，錢用完就停
+ * 明天開盤要買哪幾檔：照順序補滿空位，錢用完就停；剩下的錢再買反彈單
  * 賣股票拿回的錢用今天收盤價估算
- * @returns 代號 → 投入總資金的幾 %
+ * @returns 代號 → 投入總資金的幾 %；一般的和反彈單分開
  */
-function nextBuys({ cash, equity, holding, orders }) {
+function nextBuys({ cash, equity, holding, rebounds, orders, reboundOrders }) {
   const leaving = [...holding.values()].filter((h) => h.exitReason);
+  const expired = [...rebounds.values()].filter(isExpired);
   let free = RULES.slots - holding.size + leaving.length;
-  let money = cash + leaving.reduce((sum, h) => sum + h.shares * h.close * SELL_COST, 0);
+  let money = cash + [...leaving, ...expired].reduce((sum, h) => sum + h.shares * h.close * SELL_COST, 0);
   const buys = new Map();
   for (const order of orders) {
     const { stock } = order;
@@ -167,7 +227,17 @@ function nextBuys({ cash, equity, holding, orders }) {
     money -= cost;
     free--;
   }
-  return buys;
+  const reboundBuys = new Map();
+  let reboundFree = RULES.rebound.slots - rebounds.size + expired.length;
+  for (const { stock } of reboundOrders) {
+    if (holding.has(stock.code) || rebounds.has(stock.code)) continue;
+    const cost = reboundFree > 0 ? reboundCost(equity, money) : 0;
+    if (!cost) break;
+    reboundBuys.set(stock.code, (cost / equity) * 100);
+    money -= cost;
+    reboundFree--;
+  }
+  return { buys, reboundBuys };
 }
 
 /** 扣掉成本後的報酬 % */
@@ -206,6 +276,18 @@ const toHolding = (h, equity) => {
   };
 };
 
+const toRebound = (h, equity) => ({
+  code: h.stock.code,
+  name: h.stock.name,
+  entryDate: h.stock.dates[h.entryIndex],
+  entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+  lastPrice: round(h.stock.rawCloses.at(-1)),
+  returnPercent: netReturn(h, h.close),
+  weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
+  heldDays: h.heldDays,
+  isLeaving: isExpired(h),
+});
+
 const toTrade = (h) => ({
   code: h.stock.code,
   name: h.stock.name,
@@ -230,8 +312,12 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null) 
 
   const start = market.fullDates.findIndex((d) => d >= RULES.simulateFrom);
   const firstDate = market.fullDates[Math.max(start, RULES.marketMaDays)];
+  const marketChange = (i) => (marketCloses[i] / marketCloses[i - RULES.rebound.marketDays] - 1) * 100;
+  const isCrash = (i) => marketChange(i) < -RULES.rebound.marketDropPercent;
   const days = market.fullDates.flatMap((date, i) =>
-    date < firstDate ? [] : [{ date, isUp: marketCloses[i] >= marketMa[i], candidates: rankCandidates(prepared, date) }],
+    date < firstDate
+      ? []
+      : [{ date, isUp: marketCloses[i] >= marketMa[i], candidates: rankCandidates(prepared, date), losers: isCrash(i) ? rankLosers(prepared, date) : [] }],
   );
   const dates = days.map((d) => d.date);
 
@@ -247,7 +333,8 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null) 
   const at = manyRuns();
 
   const holdings = [...main.holding.values()].map((h) => toHolding(h, main.equity));
-  const buys = nextBuys(main);
+  const { buys, reboundBuys } = nextBuys(main);
+  const restrictedUntil = (code) => (restricted.get(code) > dates.at(-1) ? restricted.get(code) : null);
   const candidates = days.at(-1).candidates.slice(0, CANDIDATE_LIMIT).map(({ stock, volatility, amount, chip }) => {
     const buyPercent = buys.get(stock.code) ?? 0;
     return {
@@ -260,11 +347,32 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null) 
       chip: toChip(chip),
       action: main.holding.has(stock.code) ? 'HOLDING' : buyPercent ? 'BUY' : 'WAIT',
       buyPercent: round(buyPercent, 1),
-      restrictedUntil: restricted.get(stock.code) > dates.at(-1) ? restricted.get(stock.code) : null,
+      restrictedUntil: restrictedUntil(stock.code),
     };
   });
 
   const closed = main.closed.map(toTrade).sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
+  const lastDay = market.closes.length - 1;
+  const reboundTrades = closed.filter((t) => t.exitReason === 'REBOUND').map((t) => t.returnPercent);
+  const rebound = {
+    isActive: isCrash(lastDay),
+    marketChangePercent: round(marketChange(lastDay), 1),
+    candidates: days.at(-1).losers.slice(0, LOSER_LIMIT).map(({ stock: { code, name, rawCloses }, changePercent }) => ({
+      code,
+      name,
+      lastPrice: round(rawCloses.at(-1)),
+      changePercent: round(changePercent, 1),
+      action: main.holding.has(code) || main.rebounds.has(code) ? 'HOLDING' : reboundBuys.has(code) ? 'BUY' : 'WAIT',
+      buyPercent: round(reboundBuys.get(code) ?? 0, 1),
+      restrictedUntil: restrictedUntil(code),
+    })),
+    holdings: [...main.rebounds.values()].map((h) => toRebound(h, main.equity)),
+    stats: {
+      trades: reboundTrades.length,
+      winRate: round((reboundTrades.filter((r) => r > 0).length / (reboundTrades.length || 1)) * 100, 1),
+      averagePercent: round(average(reboundTrades), 1),
+    },
+  };
   const wins = closed.filter((t) => t.returnPercent > 0);
   const losses = closed.filter((t) => t.returnPercent <= 0);
   const [best] = [...wins].sort((a, b) => b.returnPercent - a.returnPercent);
@@ -280,6 +388,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null) 
     cashPercent: round((main.cash / main.equity) * 100, 1),
     holdings,
     candidates,
+    rebound,
     closed,
     stats: {
       annualPercent: at('annualPercent', 0.5),

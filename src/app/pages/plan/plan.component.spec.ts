@@ -3,7 +3,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { PlanComponent } from './plan.component';
-import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding } from '../../models/plan.model';
+import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanRebound, ReboundCandidate, ReboundHolding } from '../../models/plan.model';
 
 const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHolding => ({
   code: '1000', name, entryDate: '2026/01/02', entryPrice: 100, lastPrice: 88, returnPercent: -12.7, weightPercent: 8,
@@ -71,6 +71,59 @@ describe('PlanComponent', () => {
     const text = render({ ...plan, market: { ...plan.market, isUp: false }, holdings: [], candidates: [candidate('2000', '候選', 'WAIT')] });
     expect(text).toContain('先不買新股');
     expect(text).toContain('不用動作');
+  });
+
+  describe('急跌反彈單', () => {
+    const loser = (code: string, name: string, action: ReboundCandidate['action']): ReboundCandidate => ({
+      code, name, lastPrice: 70, changePercent: -28.5, action, buyPercent: action === 'BUY' ? 8.3 : 0, restrictedUntil: null,
+    });
+    const held = (name: string, heldDays: number): ReboundHolding => ({
+      code: '5000', name, entryDate: '2026/01/02', entryPrice: 60, lastPrice: 66, returnPercent: 9.1, weightPercent: 9, heldDays, isLeaving: heldDays >= 3,
+    });
+    const quiet: PlanRebound = { isActive: false, marketChangePercent: -3.8, candidates: [], holdings: [], stats: { trades: 26, winRate: 80.8, averagePercent: 7.8 } };
+    const withRebound = (rebound: Partial<PlanRebound>, isUp = false) =>
+      render({ ...plan, market: { ...plan.market, isUp }, holdings: [], candidates: [], rebound: { ...quiet, ...rebound } });
+
+    it('平常只寫一行大盤跌多少、還沒啟動', () => {
+      const text = withRebound({});
+      expect(text).toContain('先不買新股');
+      expect(text).toContain('0050近10個交易日-3.8%，跌超過8%才啟動急跌反彈單，現在沒有。');
+      expect(text).toContain('不用動作');
+      expect(text).not.toContain('買進那天算第1天');
+    });
+
+    it('啟動時列出要買的、抱幾天，以及風險', () => {
+      const text = withRebound({ isActive: true, marketChangePercent: -9.2, candidates: [loser('6000', '跌最深', 'BUY'), loser('6001', '第四名', 'WAIT')] });
+      expect(text).toContain('大盤急跌，只買反彈單');
+      expect(text).toContain('開盤買進跌最深6000反彈單，參考價70，投入總資金的8.3%，抱3天就賣');
+      expect(text).toContain('買進那天算第1天，第3天收盤後，隔天開盤就賣');
+      expect(text).toContain('做過26筆，平均+7.8%、勝率81%');
+      expect(text).toContain('第四名6001-28.5%70先等');
+      expect(text).not.toContain('不用動作。');
+    });
+
+    it('抱滿 3 天的列在要賣的；還沒滿的寫第幾天，不用動作', () => {
+      const leaving = withRebound({ holdings: [held('抱滿的', 3)] });
+      expect(leaving).toContain('開盤賣出抱滿的5000反彈單，抱滿3天了，賺賠都賣；今天收盤66');
+      expect(leaving).toContain('明天開盤賣');
+      TestBed.resetTestingModule();
+      const second = withRebound({ holdings: [held('剛買的', 2)] });
+      expect(second).toContain('抱第2/3天');
+      expect(second).toContain('不用動作');
+      expect(second).toContain('另有反彈單1檔');
+    });
+
+    it('大盤還在季線上也可能啟動；沒有股票跌夠深就寫不用買', () => {
+      const text = withRebound({ isActive: true, marketChangePercent: -8.4 }, true);
+      expect(text).toContain('可以買新股，另外有急跌反彈單');
+      expect(text).toContain('沒有股票5天跌超過20%，今天不用買');
+    });
+
+    it('舊資料沒有這個欄位，畫面照常顯示', () => {
+      const text = render(plan);
+      expect(text).toContain('可以買新股');
+      expect(text).not.toContain('急跌反彈單，現在沒有');
+    });
   });
 
   it('說明建議資金怎麼算，並用排名第一的股票示範', () => {

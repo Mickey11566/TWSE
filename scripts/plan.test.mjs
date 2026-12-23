@@ -218,3 +218,64 @@ test('等到收紅的標示明天賣，空出來的位子由下一順位補上�
   assert.deepEqual(nextDay(fall(DAYS - 1, 0.8)), [[], []]);
   assert.deepEqual(nextDay(fall(DAYS - 2, 0.8, 0.01)), [['101'], ['113']]);
 });
+
+/** 大盤和股票在 daysAgo 天前那天急跌；rates 是每檔跌到前一天的幾倍。股票早就離一年高點很遠，一般規則不會買 */
+const crash = (daysAgo, rates, { marketRate = 0.9, change = () => {}, others = [] } = {}) => {
+  const at = DAYS - 1 - daysAgo;
+  const stocks = rates.map((rate, k) => {
+    const s = stock(201 + k, {}, rising.map((_, i) => (i < 100 ? 100 : i < at ? 80 : 80 * rate)));
+    change(s.history, at, k);
+    return s;
+  });
+  const market = history(rising.map((c, i) => (i >= at ? c * marketRate : c)));
+  return buildPlan([...others, ...stocks], market);
+};
+
+test('大盤急跌：買 5 天跌超過 20% 裡跌最深的 3 檔，每檔一份', () => {
+  const { rebound, holdings } = crash(0, [0.79, 0.7, 0.85, 0.78, 0.75]);
+  assert.equal(rebound.isActive, true);
+  assert.deepEqual(rebound.candidates.map((c) => [c.code, c.changePercent, c.action, c.buyPercent]), [
+    ['202', -30, 'BUY', 8.3],
+    ['205', -25, 'BUY', 8.3],
+    ['204', -22, 'BUY', 8.3],
+    ['201', -21, 'WAIT', 0],
+  ]);
+  assert.deepEqual([rebound.holdings, holdings], [[], []]);
+});
+
+test('反彈單抱滿 3 個交易日，隔天開盤賣；賣掉的當天不買回', () => {
+  const rates = [0.7, 0.72, 0.74, 0.76];
+  const first = crash(1, rates).rebound;
+  assert.deepEqual(first.holdings.map((h) => [h.code, h.entryDate, h.heldDays, h.isLeaving]), ['201', '202', '203'].map((c) => [c, fullDates.at(-1), 1, false]));
+  assert.equal(first.holdings[0].entryPrice, 56.06); // 開盤價，不是收盤價
+  const third = crash(3, rates).rebound;
+  assert.deepEqual(third.holdings.map((h) => [h.heldDays, h.isLeaving]), new Array(3).fill([3, true]));
+  assert.deepEqual(third.candidates.map((c) => c.action), ['HOLDING', 'HOLDING', 'HOLDING', 'BUY']);
+  const sold = crash(4, rates);
+  assert.deepEqual(sold.closed.map((t) => [t.code, t.exitReason, t.exitDate]), ['201', '202', '203'].map((c) => [c, 'REBOUND', fullDates.at(-1)]));
+  assert.deepEqual(codes(sold.rebound.holdings), ['204']);
+  assert.deepEqual([sold.rebound.stats.trades, sold.rebound.stats.winRate], [3, 0]); // 股價沒動，賠掉成本
+});
+
+test('大盤跌不夠深、個股跌不夠多、量太少：都不買反彈單', () => {
+  const calm = crash(0, [0.7], { marketRate: 0.93 }).rebound;
+  assert.deepEqual([calm.isActive, calm.candidates], [false, []]);
+  assert.deepEqual(crash(0, [0.82]).rebound.candidates, []);
+  const thin = (h, at) => (h.volumes = h.volumes.map((v, i) => (i === at ? 400_000 : v)));
+  assert.deepEqual(crash(0, [0.7], { change: thin }).rebound.candidates, []);
+});
+
+test('反彈單：開盤鎖漲停買不到，改買下一檔；開盤鎖跌停賣不掉，順延一天', () => {
+  const rates = [0.7, 0.72, 0.74, 0.76];
+  const openAt = (day, rate) => (h, at, k) => k === 0 && (h.opens = h.opens.map((o, i) => (i === at + day ? o * rate : o)));
+  assert.deepEqual(codes(crash(1, rates, { change: openAt(1, 1.1) }).rebound.holdings), ['202', '203', '204']);
+  const stuck = crash(4, rates, { change: openAt(4, 0.9) });
+  assert.deepEqual([codes(stuck.closed), codes(stuck.rebound.holdings)], [['202', '203'], ['201', '204']]);
+});
+
+test('錢都在一般持股上：沒有現金就不買反彈單', () => {
+  const calm = Array.from({ length: 8 }, (_, i) => stock(101 + i, { volatility: 1 }));
+  const { rebound, holdings } = crash(0, [0.7], { others: calm });
+  assert.equal(holdings.length, 8);
+  assert.deepEqual(rebound.candidates.map((c) => [c.action, c.buyPercent]), [['WAIT', 0]]);
+});

@@ -9,14 +9,15 @@ import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
-import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanExitReason, PlanHolding } from '../../models/plan.model';
+import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanTradeReason } from '../../models/plan.model';
 
 /** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
-  { name: '操作單（這一頁）', annual: '+24.4%', drawdown: '-18%', isMine: true },
-  { name: '操作單，跌破隔天就賣（改版前）', annual: '+22.1%', drawdown: '-21%', isMine: false },
-  { name: '操作單，不看籌碼', annual: '+21.3%', drawdown: '-21%', isMine: false },
-  { name: '操作單，連電信三雄也買', annual: '+22.9%', drawdown: '-17%', isMine: false },
+  { name: '操作單（這一頁）', annual: '+27.1%', drawdown: '-18%', isMine: true },
+  { name: '操作單，不做急跌反彈單', annual: '+24.4%', drawdown: '-18%', isMine: false },
+  { name: '操作單，跌破隔天就賣', annual: '+25.1%', drawdown: '-20%', isMine: false },
+  { name: '操作單，不看籌碼', annual: '+23.8%', drawdown: '-21%', isMine: false },
+  { name: '操作單，連電信三雄也買', annual: '+25.4%', drawdown: '-17%', isMine: false },
   { name: '台股雷達三條件', annual: '+17.7%', drawdown: '-22%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.6%', drawdown: '-23%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
@@ -26,9 +27,9 @@ const LONG_TERM = [
 const comma = (value: number) => value.toLocaleString('en-US');
 
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
-const WORST = { months: 19, period: '2011/06～2012/12', losingYears: 3, years: 19, worst12Months: '-13%', losingStreak: 9, worstDay: '-7.6%', worstDrawdown: '-20%', worstTrade: '-31%' };
+const WORST = { months: 12, period: '2008/05～2009/05', losingYears: 2, years: 19, worst12Months: '-10%', losingStreak: 9, worstDay: '-7.6%', worstDrawdown: '-20%', worstTrade: '-33%' };
 
-const EXIT_REASONS: Record<PlanExitReason, string> = { STOP: '停損', TRAILING: '從高點回落' };
+const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', REBOUND: '反彈單抱滿' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
 const CHIP_NAMES: Record<ChipState, string> = { STRONG: '偏強', NORMAL: '普通', WEAK: '偏弱' };
 
@@ -83,11 +84,23 @@ export class PlanComponent {
   /** 已經跌破出場價，還在等收紅 */
   readonly waits = computed(() => this.data()?.holdings.filter((h) => this.isWaiting(h)) ?? []);
 
+  /** 急跌反彈單：下個交易日開盤要賣、要買的 */
+  readonly reboundSells = computed(() => this.data()?.rebound?.holdings.filter((h) => h.isLeaving) ?? []);
+  readonly reboundBuys = computed(() => this.data()?.rebound?.candidates.filter((c) => c.action === 'BUY') ?? []);
+  readonly isIdle = computed(() => [this.sells(), this.waits(), this.buys(), this.reboundSells(), this.reboundBuys()].every((list) => !list.length));
+
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);
 
   refreshNow(): void {
     this.now.set(new Date());
+  }
+
+  /** 最上面的大標題：今天能不能買 */
+  headline({ market, rebound }: PlanData): string {
+    const canBuy = market.isUp ? '大盤在季線上，可以買新股' : '大盤在季線下，先不買新股';
+    if (!rebound?.isActive) return canBuy;
+    return market.isUp ? `${canBuy}，另外有急跌反彈單` : '大盤急跌，只買反彈單';
   }
 
   /** 用一檔股票示範建議資金怎麼算 */
