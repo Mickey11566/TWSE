@@ -1,6 +1,7 @@
 // 算「操作單」：大盤在季線上時，從貼近一年高點的股票裡，挑波動小、還沒被炒熱的補滿 12 檔
 // 停利放寬或縮緊看籌碼狀態（法人買賣超、融資使用率）和爆量見頂；跌破後等一根紅K再賣
 // 大盤急跌時，另外用閒錢買跌最深的幾檔，抱幾天就賣（反彈單）；規則的數字在 src/app/@service/plan-rules.ts
+// 成交時間：賣單都在開盤；一般買單在收盤（台股常常盤中弱、隔夜強，收盤買比較便宜），反彈單在開盤買
 import { PLAN_RULES as RULES, planWeight, trailingPercentOf } from '../src/app/@service/plan-rules.ts';
 import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
 import { dailyChips } from './chips.mjs';
@@ -75,10 +76,10 @@ function rankLosers(stocks, date) {
   return list.sort((a, b) => a.changePercent - b.changePercent || a.stock.code.localeCompare(b.stock.code));
 }
 
-/** 開盤就鎖在漲停（買不到）或跌停（賣不掉） */
-const openChange = ({ opens, closes }, i) => (opens[i] / closes[i - 1] - 1) * 100;
-const isLockedUp = (stock, i) => openChange(stock, i) > RULES.rebound.lockedPercent;
-const isLockedDown = (stock, i) => openChange(stock, i) < -RULES.rebound.lockedPercent;
+/** 這個成交價比前一天收盤漲跌幾 %；鎖在漲停買不到，鎖在跌停賣不掉 */
+const changeFrom = ({ closes }, i, price) => (price / closes[i - 1] - 1) * 100;
+const isLockedUp = (stock, i, price) => changeFrom(stock, i, price) > RULES.lockedPercent;
+const isLockedDown = (stock, i, price) => changeFrom(stock, i, price) < -RULES.lockedPercent;
 
 /** 反彈單抱滿天數了 */
 const isExpired = (h) => h.heldDays >= RULES.rebound.holdDays;
@@ -127,37 +128,38 @@ function simulate(days, isSkipped = () => false) {
     const soldRebounds = new Set();
     for (const h of [...rebounds.values()]) {
       const i = h.stock.index.get(date);
-      if (!isExpired(h) || i === undefined || isLockedDown(h.stock, i)) continue;
+      if (!isExpired(h) || i === undefined || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
       closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND' });
       rebounds.delete(h.stock.code);
       soldRebounds.add(h.stock.code);
     }
-    // 開盤再買：照昨天收盤的順序補滿空位
+    // 一般買單：照昨天收盤的順序補滿空位，用今天的收盤價成交；錢先留給它，剩下的才買反彈單
     for (const order of orders) {
       const { stock } = order;
       if (holding.size >= RULES.slots) break;
       const i = stock.index.get(date);
       if (i === undefined || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
+      const price = stock.closes[i];
+      if (isLockedUp(stock, i, price)) continue;
       const cost = affordable(equity, cash, order);
       if (!cost) break;
       cash -= cost;
-      const price = stock.opens[i];
-      const bought = { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), high: price, close: price, breach: null, exitReason: null };
+      const bought = { stock, entryIndex: i, price, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), high: price, close: price, breach: null, exitReason: null };
       holding.set(stock.code, { ...bought, stop: lossPrice(bought) });
     }
-    // 剩下的錢買反彈單；今天剛賣掉的不買回
+    // 反彈單：用今天的開盤價成交；今天剛賣掉的不買回
     for (const { stock } of reboundOrders) {
       const { code } = stock;
       if (rebounds.size >= RULES.rebound.slots) break;
       const i = stock.index.get(date);
       if (i === undefined || holding.has(code) || rebounds.has(code) || soldRebounds.has(code)) continue;
-      if (isSkipped(code, date) || isLockedUp(stock, i)) continue;
+      const price = stock.opens[i];
+      if (isSkipped(code, date) || isLockedUp(stock, i, price)) continue;
       const cost = reboundCost(equity, cash);
       if (!cost) break;
       cash -= cost;
-      const price = stock.opens[i];
-      rebounds.set(code, { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
+      rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
     }
     // 收盤：跌破出場價就開始等紅K，收紅或等滿天數才在明天開盤賣；出場價只升不降
     equity = cash;
@@ -208,7 +210,7 @@ function curveStats(dates, curve) {
 }
 
 /**
- * 明天開盤要買哪幾檔：照順序補滿空位，錢用完就停；剩下的錢再買反彈單
+ * 明天要買哪幾檔：照順序補滿空位，錢用完就停；剩下的錢再買反彈單
  * 賣股票拿回的錢用今天收盤價估算
  * @returns 代號 → 投入總資金的幾 %；一般的和反彈單分開
  */
@@ -261,7 +263,7 @@ const toHolding = (h, equity) => {
     code: h.stock.code,
     name: h.stock.name,
     entryDate: h.stock.dates[h.entryIndex],
-    entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+    entryPrice: round(h.rawPrice),
     lastPrice: round(rawClose),
     returnPercent: netReturn(h, h.close),
     weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
@@ -280,7 +282,7 @@ const toRebound = (h, equity) => ({
   code: h.stock.code,
   name: h.stock.name,
   entryDate: h.stock.dates[h.entryIndex],
-  entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+  entryPrice: round(h.rawPrice),
   lastPrice: round(h.stock.rawCloses.at(-1)),
   returnPercent: netReturn(h, h.close),
   weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
@@ -292,7 +294,7 @@ const toTrade = (h) => ({
   code: h.stock.code,
   name: h.stock.name,
   entryDate: h.stock.dates[h.entryIndex],
-  entryPrice: round(h.stock.rawOpens[h.entryIndex]),
+  entryPrice: round(h.rawPrice),
   exitDate: h.stock.dates[h.exitIndex],
   exitPrice: round(h.stock.rawOpens[h.exitIndex]),
   returnPercent: netReturn(h, h.stock.opens[h.exitIndex]),

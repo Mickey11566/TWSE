@@ -47,8 +47,8 @@ describe('PlanComponent', () => {
     const text = render(plan);
     expect(text).toContain('可以買新股');
     expect(text).toContain('開盤賣出要賣的');
-    expect(text).toContain('開盤買進要買的2000參考價50，投入總資金的8.3%');
-    expect(text).not.toContain('開盤買進排隊的');
+    expect(text).toContain('收盤買進要買的2000參考價50，投入總資金的8.3%');
+    expect(text).not.toContain('收盤買進排隊的');
     expect(text).toContain('不買大賺的剩+20.0%');
   });
 

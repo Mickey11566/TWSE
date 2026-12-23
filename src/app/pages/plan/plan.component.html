@@ -44,21 +44,6 @@
                 <span class="ml-1 text-xs text-muted">反彈單，抱滿 {{ rules.rebound.holdDays }} 天了，賺賠都賣；今天收盤 {{ h.lastPrice | number }}</span>
               </li>
             }
-            @for (h of waits(); track h.code) {
-              <li>
-                <span class="mr-2 rounded bg-[#8a5a00] px-2 py-0.5 text-xs font-bold text-white">先不賣</span>
-                <app-stock-link [code]="h.code" [name]="h.name" />
-                <span class="ml-1 text-xs text-muted">收盤 {{ h.lastPrice | number }}，跌破出場價 {{ h.stopPrice | number }}，等收紅再賣（已等 {{ h.waitedDays }} 天，最多 {{ rules.exitWaitDays }} 天）</span>
-              </li>
-            }
-            @for (c of buys(); track c.code) {
-              <li>
-                <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
-                <app-stock-link [code]="c.code" [name]="c.name" />
-                <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.buyPercent ?? c.weightPercent }}%@if (c.buyPercent < c.weightPercent - 0.1) {（現金不夠，原本建議 {{ c.weightPercent }}%）}</span>
-                @if (c.restrictedUntil) { <p class="mt-1 text-xs font-bold text-amber-900">處置中到 {{ c.restrictedUntil }}，很難買到。跳過，改買排名下一檔「先等」的。</p> }
-              </li>
-            }
             @for (c of reboundBuys(); track c.code) {
               <li>
                 <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
@@ -67,14 +52,29 @@
                 @if (c.restrictedUntil) { <p class="mt-1 text-xs font-bold text-amber-900">處置中到 {{ c.restrictedUntil }}，很難買到。跳過，改買下面表格裡下一檔「先等」的。</p> }
               </li>
             }
+            @for (c of buys(); track c.code) {
+              <li>
+                <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">收盤買進</span>
+                <app-stock-link [code]="c.code" [name]="c.name" />
+                <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.buyPercent ?? c.weightPercent }}%@if (c.buyPercent < c.weightPercent - 0.1) {（現金不夠，原本建議 {{ c.weightPercent }}%）}</span>
+                @if (c.restrictedUntil) { <p class="mt-1 text-xs font-bold text-amber-900">處置中到 {{ c.restrictedUntil }}，很難買到。跳過，改買排名下一檔「先等」的。</p> }
+              </li>
+            }
+            @for (h of waits(); track h.code) {
+              <li>
+                <span class="mr-2 rounded bg-[#8a5a00] px-2 py-0.5 text-xs font-bold text-white">先不賣</span>
+                <app-stock-link [code]="h.code" [name]="h.name" />
+                <span class="ml-1 text-xs text-muted">收盤 {{ h.lastPrice | number }}，跌破出場價 {{ h.stopPrice | number }}，等收紅再賣（已等 {{ h.waitedDays }} 天，最多 {{ rules.exitWaitDays }} 天）</span>
+              </li>
+            }
           </ul>
           @if (waits().length) {
             <p class="mt-2 text-xs text-muted"><b>收紅</b>＝收盤價高於開盤價。哪天收紅，隔天開盤就賣；等滿 {{ rules.exitWaitDays }} 個交易日還沒收紅，也是隔天開盤賣。</p>
           }
           @if (buys().length) {
             <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
-              <li>參考價是資料基準日的收盤價。開盤就直接買，不用等到這個價格；過去約八成的成交價差在 2% 以內。</li>
-              <li>開盤沒空，或只買得起零股：當天收盤前買也可以，回測平均還便宜 0.3%。</li>
+              <li><b>收盤買進</b>：13:25～13:30 下單，會用當天收盤價成交。台股常常盤中弱、隔夜強，收盤買平均比開盤便宜 0.2%～0.4%。只有開盤有空也可以買，差別不大。</li>
+              <li>參考價是資料基準日的收盤價，不用等到這個價格；過去約八成的成交價差在 3% 以內。收盤鎖漲停買不到，就買下一檔「先等」的。</li>
               <li>比例看股票穩不穩，越穩買越多；算法在下面「今天的排名」。</li>
             </ul>
           }
@@ -244,7 +244,7 @@
               @if (d.candidates[0]; as first) {
                 <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
               }
-              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化少約 1%，回撤多 1.5%。但不要集中在少數幾檔：只買 3 檔，回撤會從 -18% 變成 -29%。</li>
+              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化少約 1%，回撤多 1%。但不要集中在少數幾檔：只買 3 檔，回撤會從 -17% 變成 -26%。</li>
             </ul>
           </div>
         </div>
@@ -301,8 +301,8 @@
               <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，<b>先等到收紅那天</b>（收盤高於開盤），隔天開盤再賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
               <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或從買進後最高收盤價回落 {{ rules.trailingPercent }}%。只升不降，除息時才會扣掉股利。</li>
               <li><b>回落幾 % 看籌碼</b>：偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，讓它繼續漲；偏弱縮到 {{ rules.chip.weakTrailingPercent }}%，早點保住獲利。爆量見頂後 {{ rules.climax.days }} 個交易日內再少 {{ rules.climax.tightenPercent }}%。</li>
-              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 26% 降到 19%～20%。</li>
-              <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 52%）。</li>
+              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 26% 降到 19%～22%。</li>
+              <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 50%）。</li>
             </ul>
           </div>
         </div>
@@ -421,6 +421,7 @@
               <li><b>看大盤</b>：0050 收盤在季線之上，才買新股。</li>
               <li><b>挑強勢</b>：離一年最高點 {{ rules.nearHighPercent }}% 以內、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
               <li><b>排順序</b>：波動小、成交額小（還沒被炒熱）的優先，補滿 {{ rules.slots }} 檔。</li>
+              <li><b>什麼時候買</b>：晚上看到名單，隔天收盤時買（13:25～13:30 下單）。</li>
               <li><b>停損</b>：收盤比買進價低 {{ rules.stopLossPercent }}%。</li>
               <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%；籌碼偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，偏弱縮到 {{ rules.chip.weakTrailingPercent }}%，爆量見頂後再少 {{ rules.climax.tightenPercent }}%。</li>
               <li><b>什麼時候賣</b>：碰到停損或停利後，等到收盤高於開盤那天，隔天開盤賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
@@ -431,7 +432,7 @@
             <h3 class="font-bold text-[#4a1c1c]">建議做法</h3>
             <ol class="mt-1.5 list-decimal space-y-1 pl-4">
               <li>交易日晚上 7 點後看最上面的<b>「下個交易日要做的事」</b>。</li>
-              <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，金額照建議資金。</li>
+              <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，收盤時買，金額照建議資金。</li>
               <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%），取高的。收盤跌破後，等收紅再賣。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
               <li>大盤急跌時，最上面會多出<b>「反彈單」</b>，約一年一次。不想做可以跳過，長期年化約 {{ longTerm[1].annual }}。</li>
@@ -480,7 +481,7 @@
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼大盤急跌時要買跌最深的（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>原因</b>：急跌時很多人被迫賣（例如融資追繳），價格跌過頭，幾天內常常彈回來一些。這時大盤在季線下，資金本來就閒著。</li>
-            <li><b>成績</b>：年化從 {{ longTerm[1].annual }} 變 {{ longTerm[0].annual }}，最大回撤一樣約 {{ longTerm[0].drawdown }}，最久沒有創新高從 19 個月縮短到 {{ worst.months }} 個月。四個年代的年化都變高。</li>
+            <li><b>成績</b>：年化從 {{ longTerm[1].annual }} 變 {{ longTerm[0].annual }}，最大回撤從 {{ longTerm[1].drawdown }} 變 {{ longTerm[0].drawdown }}，最久沒有創新高從 18 個月縮短到 {{ worst.months }} 個月。四個年代的年化都變高。</li>
             <li><b>不只是大盤反彈</b>：同樣的日子改買隨機的股票、強勢股或權值股，年化只多 0.2%～0.4%，回撤還大 2%～3%。</li>
             <li><b>有算進下市的公司</b>：用證交所當年的完整名單重算，283 筆平均 +4.2%；只算現在還上市的是 +4.1%，差不多。</li>
             <li><b>不靠特定數字</b>：跌幅、檔數、金額、抱 2～5 天換 72 種，年化全部變高。每檔只投入 {{ rules.rebound.sizePercent }}% 是為了不放大回撤：買到 8%，年化再多 1%，但回撤平均也多 0.5%。上櫃、韓國、日本、美國電子股的年化也都變高。</li>
@@ -494,7 +495,7 @@
             <li><b>原因</b>：跌破出場價那天，大家一起賣，常常跌過頭；晚一兩天，等有人接手再賣，價格通常比較好。</li>
             <li><b>成績</b>：加上爆量見頂縮緊停利，年化從 {{ longTerm[2].annual }} 變 {{ longTerm[0].annual }}，最大回撤從 {{ longTerm[2].drawdown }} 縮小到 {{ longTerm[0].drawdown }}。</li>
             <li><b>沒看過的資料也有效</b>：2001～2007 年的上市電子股，年化從 17.8% 變 21.5%，回撤從 -26% 變 -23%。韓國電子股年化也變高，但回撤沒有變小；日本幾乎沒差。</li>
-            <li><b>不靠特定數字</b>：等幾天、量幾倍、縮多少各自調大調小，40 種裡有 39 種年化和回撤都比原本好。</li>
+            <li><b>不靠特定數字</b>：把全部規則的數字隨機調整 240 組，82% 年化變高、86% 回撤變小。</li>
             <li><b>限制</b>：近十年報酬幾乎一樣，好處主要是回撤變小。等的時候也可能繼續跌，最差的一筆從 -24% 變 -31%。</li>
           </ul>
         </details>
@@ -505,7 +506,7 @@
             <li><b>成績</b>：年化從 {{ longTerm[3].annual }} 變 {{ longTerm[0].annual }}，最大回撤從 {{ longTerm[3].drawdown }} 縮小到 {{ longTerm[0].drawdown }}。</li>
             <li><b>原因</b>：抱著的股票，融資使用率越高，之後表現越差；法人持續買的，比較會續漲。</li>
             <li><b>不是運氣</b>：把別檔股票的籌碼套過來重做 20 次，年化和回撤全部輸給真的。</li>
-            <li><b>不靠特定數字</b>：門檻、停利幅度、買進倍數各自調大調小，31 種裡有 29 種年化和回撤都比不看籌碼好。</li>
+            <li><b>不靠特定數字</b>：把全部規則的數字隨機調整 120 組，有看籌碼的，90% 年化比較高、63% 回撤比較小。最有用的是「偏弱就縮緊」；偏強放寬、多買 1.3 倍只是多一點報酬、也多一點風險。</li>
             <li><b>限制</b>：拿上櫃股票來試，年化也變好，但回撤有時會變大。</li>
           </ul>
         </details>
@@ -531,10 +532,10 @@
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li>{{ d.startDate.slice(0, 4) }} 年以後的年化特別高，不能當成以後的預期。</li>
             @if (d.stats.best; as best) {
-              <li>獲利靠少數大漲的股票：{{ d.startDate.slice(0, 4) }} 年以後最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 20%。</li>
+              <li>獲利靠少數大漲的股票：{{ d.startDate.slice(0, 4) }} 年以後最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化也剩 20%。</li>
             }
-            <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[4].drawdown }} 變成 {{ longTerm[0].drawdown }}，不過年化多 1.5%。</li>
-            <li>不是每段時間都比較好：2017～2021 年年化約 14%，比三條件的 18% 差。</li>
+            <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[4].drawdown }} 變成 {{ longTerm[0].drawdown }}，不過年化多 0.7%。</li>
+            <li>不是每段時間都比較好：2017～2021 年年化約 15%，比三條件的 18% 差。</li>
             <li>{{ rules.slots }} 檔全是電子股，產業一起跌時分散不了。</li>
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
             <li>沒有算股利的所得稅和二代健保補充保費，實際會少一點。</li>

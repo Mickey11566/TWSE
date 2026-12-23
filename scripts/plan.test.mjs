@@ -279,3 +279,25 @@ test('錢都在一般持股上：沒有現金就不買反彈單', () => {
   assert.equal(holdings.length, 8);
   assert.deepEqual(rebound.candidates.map((c) => [c.action, c.buyPercent]), [['WAIT', 0]]);
 });
+
+/** 模擬從倒數第二天開始，所以最後一天是第一次買進；change 可以改第一檔最後一天的股價 */
+const firstBuy = (change) =>
+  withRule('simulateFrom', fullDates.at(-2), () => {
+    const stocks = Array.from({ length: 13 }, (_, i) => stock(101 + i, { volatility: 2 + i, volume: 1_000_000 + i * 1000 }, [...rising]));
+    change(stocks[0].history, DAYS - 1);
+    return buildPlan(stocks, upMarket);
+  });
+
+test('一般買單用收盤價成交，不是開盤價', () => {
+  const plan = firstBuy((h, last) => (h.opens[last] = h.closes[last] * 1.05));
+  const [first] = plan.holdings;
+  assert.deepEqual([first.code, first.entryDate, first.entryPrice], ['101', fullDates.at(-1), Number(rising.at(-1).toFixed(2))]);
+  assert.equal(first.returnPercent, -0.98); // 剛買的，只賠手續費、稅和滑價
+});
+
+test('收盤鎖漲停買不到，改買下一檔；只有盤中碰到漲停、收盤打開的照買', () => {
+  const locked = firstBuy((h, last) => (h.closes[last] = h.highs[last] = h.closes[last - 1] * 1.1));
+  assert.deepEqual([locked.holdings.length, codes(locked.holdings).includes('101'), codes(locked.holdings).includes('113')], [12, false, true]);
+  const opened = firstBuy((h, last) => (h.highs[last] = h.closes[last - 1] * 1.1));
+  assert.ok(codes(opened.holdings).includes('101'));
+});
