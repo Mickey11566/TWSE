@@ -1,0 +1,137 @@
+// 執行：npm run test:scripts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dailyChips, isChips, keepRecentWeeks, missingWeeks, newerChips, parseFlow, parseMargin, updateChips, weekNumber } from './chips.mjs';
+
+/** 從 2024/01/01（週一）開始的平日 */
+const weekdays = (weeks) =>
+  Array.from({ length: weeks * 5 }, (_, i) => {
+    const date = new Date(Date.UTC(2024, 0, 1 + Math.floor(i / 5) * 7 + (i % 5)));
+    return date.toISOString().slice(0, 10).replaceAll('-', '/');
+  });
+const fridays = (weeks) => weekdays(weeks).filter((_, i) => i % 5 === 4);
+
+/** 20 週資料；每天成交 1,000 張，所以 60 天是 60,000 張 */
+const WEEKS = 20;
+const fullDates = weekdays(WEEKS);
+const history = { fullDates, volumes: fullDates.map(() => 1_000_000) };
+const chipsOf = (flow, margin) => ({
+  weeks: fridays(WEEKS),
+  flow: { 1: Array.from({ length: WEEKS }, (_, i) => (typeof flow === 'function' ? flow(i) : flow)) },
+  margin: { 1: Array.from({ length: WEEKS }, (_, i) => (typeof margin === 'function' ? margin(i) : margin)) },
+});
+const lastState = (flow, margin) => dailyChips(chipsOf(flow, margin), '1', history).at(-1);
+
+test('同一週的日期算同一週，跨年也一樣', () => {
+  assert.equal(weekNumber('2024/12/30'), weekNumber('2025/01/03'));
+  assert.equal(weekNumber('2025/01/06') - weekNumber('2025/01/03'), 1);
+});
+
+test('法人 13 週買賣超占 60 天成交量的比例；超過 3% 才算買超或賣超', () => {
+  // 每週 200 張 × 13 週 ＝ 2,600 張，占 60,000 張的 4.3%
+  assert.equal(lastState(200, 100).flowPercent.toFixed(2), '4.33');
+  assert.deepEqual([200, 100, -100, -200].map((flow) => lastState(flow, 100).state), ['STRONG', 'NORMAL', 'NORMAL', 'WEAK']);
+});
+
+test('融資使用率超過 20% 算偏弱、低於 4% 算偏強；只要一項不好就是偏弱', () => {
+  assert.deepEqual([201, 200, 40, 39].map((margin) => lastState(0, margin).state), ['WEAK', 'NORMAL', 'NORMAL', 'STRONG']);
+  assert.equal(lastState(200, 250).state, 'WEAK');
+  assert.equal(lastState(-200, 10).state, 'WEAK');
+});
+
+test('整週都用上一週的資料，這一週的要到下週才算', () => {
+  const states = dailyChips(chipsOf(0, (i) => (i === 15 ? 300 : 100)), '1', history).map((c) => c.state);
+  assert.deepEqual([...new Set(states.slice(75, 80))], ['NORMAL']); // 第 16 週：融資變高的那一週
+  assert.deepEqual([...new Set(states.slice(80, 85))], ['WEAK']); // 第 17 週：整週偏弱
+  assert.deepEqual([...new Set(states.slice(85))], ['NORMAL']);
+});
+
+test('缺資料：少幾週還能判斷，缺太多、或根本沒有這檔就當普通', () => {
+  assert.equal(lastState((i) => (i < 17 ? 300 : null), 100).state, 'STRONG');
+  const old = lastState((i) => (i < 14 ? 300 : null), (i) => (i < 14 ? 300 : null));
+  assert.deepEqual([old.state, old.flowPercent, old.marginPercent], ['NORMAL', null, null]);
+  assert.deepEqual([...new Set(dailyChips(chipsOf(300, 10), '2', history).map((c) => c.state))], ['NORMAL']);
+  assert.equal(dailyChips(null, '1', history).length, fullDates.length);
+});
+
+test('只補抓已經結束、還沒有的那幾週，列出那週有開盤的日子', () => {
+  const chips = { weeks: ['2024/01/05'], flow: {}, margin: {} };
+  const dates = weekdays(4).filter((d) => d !== '2024/01/15' && d !== '2024/01/19'); // 第 3 週的週一、週五放假
+  const ends = (today) => missingWeeks(chips, dates, today).map((days) => [days[0], days.at(-1)]);
+  const expected = [['2024/01/08', '2024/01/12'], ['2024/01/16', '2024/01/18']];
+  assert.deepEqual(ends('2024/01/26'), expected);
+  assert.deepEqual(ends('2024/01/27'), expected); // 週六，本週還不算
+  assert.deepEqual(ends('2024/01/12'), []);
+});
+
+/** 假的證交所回應：至少 500 檔才算正常 */
+const rows = (make) => Array.from({ length: 600 }, (_, i) => make(String(1000 + i)));
+const flowReport = (title, net = '1,500,000') => ({
+  title,
+  fields: ['證券代號', '證券名稱', '外陸資買賣超股數(不含外資自營商)', '投信買賣超股數', '自營商買賣超股數'],
+  data: rows((code) => [code, '測試', net, '-500,000', '9,999,999']),
+});
+const marginReport = (balance = '250') => ({
+  tables: [{ data: [] }, { fields: ['代號', '名稱', '買進', '賣出', '現金償還', '前日餘額', '今日餘額', '次一營業日限額'], data: rows((code) => [code, '測試', '0', '0', '0', '0', balance, code === '1001' ? '0' : '1,000']) }],
+});
+
+test('解析：法人是外資加投信（張），不含自營商；不能融資的股票沒有使用率', () => {
+  assert.equal(parseFlow(flowReport('')).get('1000'), 1000);
+  const margin = parseMargin(marginReport());
+  assert.deepEqual([margin.get('1000'), margin.get('1001')], [250, undefined]);
+  assert.throws(() => parseFlow({ stat: '很抱歉，沒有符合條件的資料!' }), /格式不對/);
+  assert.throws(() => parseMargin({ tables: [] }), /格式不對/);
+});
+
+test('補資料：一週抓兩份、新股票前面補 null；中途失敗就停，已經補好的照用', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const urls = [];
+  const getJson = async (url) => {
+    urls.push(url);
+    if (url.includes('20240115')) throw new Error('HTTP 500');
+    return url.includes('TWT54U') ? flowReport('113年01月08日 至113年01月12日 三大法人買賣超週報') : marginReport();
+  };
+  const result = await updateChips(chips, { codes: ['1000', '1002'], tradingDates: weekdays(4), today: '2024/01/26', getJson, gap: 0 });
+  assert.deepEqual(result.weeks, ['2024/01/05', '2024/01/12']);
+  assert.deepEqual([result.flow, result.margin], [{ 1000: [5, 1000], 1002: [null, 1000] }, { 1000: [100, 250], 1002: [null, 250] }]);
+  // 週報用那週第一天查，融資用最後一天；第三週一開始就失敗，所以停下來
+  assert.deepEqual(urls.map((u) => /(TWT54U|MI_MARGN).*date=(\d+)/.exec(u).slice(1)), [['TWT54U', '20240108'], ['MI_MARGN', '20240112'], ['TWT54U', '20240115']]);
+  assert.deepEqual(chips.weeks, ['2024/01/05']); // 不改到原本的資料
+});
+
+test('證交所回的是別週的資料就不採用', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const getJson = async (url) => (url.includes('TWT54U') ? flowReport('113年01月01日 至113年01月05日') : marginReport());
+  const result = await updateChips(chips, { codes: ['1000'], tradingDates: weekdays(2), today: '2024/01/15', getJson, gap: 0 });
+  assert.deepEqual(result.weeks, ['2024/01/05']);
+});
+
+test('證交所沒有那一週的資料：最新一週等下次再補，更早的記成沒資料、不卡住後面', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const run = (noFlow, tradingDates) =>
+    updateChips(chips, {
+      codes: ['1000'], tradingDates, today: '2024/01/26', gap: 0,
+      getJson: async (url) => {
+        const day = Number(/date=\d{6}(\d\d)/.exec(url)[1]);
+        if (!url.includes('TWT54U')) return marginReport();
+        if (noFlow(day)) return { stat: '很抱歉，沒有符合條件的資料!' };
+        return day < 13 ? flowReport('113年01月08日至113年01月12日') : flowReport('113年01月15日至113年01月19日');
+      },
+    });
+  // 第一天查不到就換下一天
+  assert.deepEqual((await run((day) => day === 8, weekdays(4))).flow, { 1000: [5, 1000, 1000] });
+  // 第 2 週整週都沒有：記成 null，第 3 週照補
+  const skipped = await run((day) => day < 13, weekdays(4));
+  assert.deepEqual([skipped.weeks, skipped.flow, skipped.margin], [['2024/01/05', '2024/01/12', '2024/01/19'], { 1000: [5, null, 1000] }, { 1000: [100, 250, 250] }]);
+  // 最新的第 3 週還沒有：先停在第 2 週
+  assert.deepEqual((await run((day) => day > 13, weekdays(4))).weeks, ['2024/01/05', '2024/01/12']);
+});
+
+test('歷史檔：挑比較新的、格式不對的不用、只留最近幾週', () => {
+  const [a, b] = [{ weeks: ['2024/01/05'], flow: {}, margin: {} }, { weeks: ['2024/01/12'], flow: {}, margin: {} }];
+  assert.equal(newerChips(a, b), b);
+  assert.equal(newerChips(null, a), a);
+  assert.equal(newerChips({ weeks: [] }, '<html>'), null);
+  assert.equal(isChips({ weeks: ['2024/01/05'] }), false);
+  assert.deepEqual(keepRecentWeeks({ weeks: ['a', 'b', 'c'], flow: { 1: [1, 2, 3] }, margin: { 1: [4, 5, 6] } }, 2), { weeks: ['b', 'c'], flow: { 1: [2, 3] }, margin: { 1: [5, 6] } });
+});
