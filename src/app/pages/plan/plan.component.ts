@@ -30,6 +30,19 @@ const LONG_TERM = [
  */
 const EXPECTED = { annual: '+23%', drawdown: '-19%', previous: '+20%、-23%', sets: 240 };
 
+/** 每條規則有多少用：拿掉它，年化少幾 %、最大回撤多幾 %；60 組隨機數字的平均，改規則時要一起重算 */
+const RULE_VALUES = [
+  { name: '挑波動小的（改成隨機挑）', annual: -4.2, drawdown: 6.1 },
+  { name: '看大盤季線（季線下也買）', annual: -2, drawdown: 8.4 },
+  { name: '籌碼偏強放寬停利、多買一點', annual: -1.5, drawdown: -0.6 },
+  { name: '等收紅再賣', annual: -1.2, drawdown: 2.5 },
+  { name: '急跌反彈單', annual: -1.1, drawdown: 0 },
+  { name: '籌碼偏弱縮緊停利', annual: -1.1, drawdown: 0.6 },
+  { name: '四種警訊縮緊停利', annual: -1, drawdown: 1.8 },
+  { name: '停損 10%', annual: -0.2, drawdown: 0.5 },
+  { name: '收盤買（改成開盤買）', annual: -0.2, drawdown: 0.5 },
+];
+
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
@@ -60,6 +73,7 @@ export class PlanComponent {
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
+  readonly ruleValues = RULE_VALUES;
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;

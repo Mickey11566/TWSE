@@ -225,6 +225,13 @@ describe('PlanComponent', () => {
     expect(text).toContain('26.0%占太多');
   });
 
+  it('列出每條規則拿掉會差多少', () => {
+    const text = render(plan);
+    expect(text).toContain('挑波動小的（改成隨機挑）少4.2%多6.1%');
+    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.5%少0.6%');
+    expect(text).toContain('急跌反彈單少1.1%一樣');
+  });
+
   it('規則定案後的成績另外列出；第一天還沒有資料', () => {
     expect(render(plan)).toContain('規則定案後的成績2026/12/23起下個交易日開始累計');
     TestBed.resetTestingModule();

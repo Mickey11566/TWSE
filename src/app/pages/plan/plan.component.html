@@ -474,6 +474,32 @@
           <p class="mt-1 text-muted">含股利、已扣手續費和稅，滑價依成交額抓單邊 0.1%～0.5%，回撤用每日淨值算。這是 2026/12/24 的研究結果，不會每天更新。</p>
         </details>
 
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">每條規則有多少用（2008～2026 年回測）</summary>
+          <p class="mt-2">拿掉其中一條，其他不變，成績會差多少。<b>最不能省的是前兩條</b>；後面的拿掉也會變差，但差得比較少。</p>
+          <table class="mt-2 w-full max-w-xl">
+            <thead>
+              <tr class="border-b border-[#e8dedd] text-muted">
+                <th class="py-1.5 pr-2 text-left font-semibold">拿掉哪一條</th>
+                <th class="whitespace-nowrap px-2 text-right font-semibold">年化報酬</th>
+                <th class="whitespace-nowrap pl-2 text-right font-semibold">最大回撤</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of ruleValues; track row.name) {
+                <tr class="border-b border-[#f2e9e8]">
+                  <td class="py-1.5 pr-2">{{ row.name }}</td>
+                  <td class="whitespace-nowrap px-2 text-right">少 <span class="font-mono">{{ -row.annual | number: "1.1-1" }}%</span></td>
+                  <td class="whitespace-nowrap pl-2 text-right">
+                    @if (row.drawdown) { {{ row.drawdown > 0 ? "多" : "少" }} <span class="font-mono">{{ row.drawdown < 0 ? -row.drawdown : (row.drawdown | number: "1.1-1") }}%</span> } @else { 一樣 }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="mt-2 text-muted">把規則裡的數字隨機調整 60 組，取平均。</p>
+        </details>
+
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">最差會遇到什麼（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
