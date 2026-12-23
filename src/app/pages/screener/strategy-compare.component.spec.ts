@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { StrategyCompareComponent } from './strategy-compare.component';
 import type { StrategyCompareData, StrategyResult } from '../../models/portfolio.model';
@@ -27,7 +27,7 @@ describe('StrategyCompareComponent', () => {
   it('依平均每筆排序，切換作空後改用作空成績；讀不到 SURGE PRO 仍可顯示', () => {
     TestBed.configureTestingModule({
       imports: [StrategyCompareComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(StrategyCompareComponent);
     fixture.componentRef.setInput('data', data);

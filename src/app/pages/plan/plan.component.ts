@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
 import { PLAN_RULES } from '../../@service/plan-rules';
@@ -27,6 +27,7 @@ const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDIN
   selector: 'app-plan',
   standalone: true,
   imports: [DecimalPipe, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
 })
 export class PlanComponent {

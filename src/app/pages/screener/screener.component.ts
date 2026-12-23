@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
@@ -33,6 +33,7 @@ import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model
   standalone: true,
   imports: [CommonModule, FormsModule, PageHeaderComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './screener.component.scss',
 })
 export class ScreenerComponent implements OnInit, OnDestroy {

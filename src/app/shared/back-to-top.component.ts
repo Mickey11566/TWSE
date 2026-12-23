@@ -1,9 +1,10 @@
-import { Component, HostListener, signal } from '@angular/core';
+import { Component, HostListener, signal, ChangeDetectionStrategy } from '@angular/core';
 
 /** 頁面往下捲一段後，右下角出現「回到最上面」 */
 @Component({
   selector: 'app-back-to-top',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (visible()) {
       <button

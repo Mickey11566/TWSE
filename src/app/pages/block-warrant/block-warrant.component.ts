@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, of } from 'rxjs';
@@ -25,6 +25,7 @@ const DIRECTIONS = { buy: '買', sell: '賣', neutral: '中性' };
   selector: 'app-block-warrant',
   standalone: true,
   imports: [DecimalPipe, FormsModule, BackToTopComponent, LegendComponent, PageHeaderComponent, ReportSectionComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './block-warrant.component.html',
 })
 export class BlockWarrantComponent {

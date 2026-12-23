@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { PlanComponent } from './plan.component';
@@ -32,7 +32,7 @@ describe('PlanComponent', () => {
   function render(body: unknown): string {
     TestBed.configureTestingModule({
       imports: [PlanComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting(), provideRouter([])],
     });
     const fixture = TestBed.createComponent(PlanComponent);
     TestBed.inject(HttpTestingController).expectOne('data/plan.json').flush(body as object);

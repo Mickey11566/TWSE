@@ -6,24 +6,22 @@
     "start": "ng serve",
     "build": "ng build",
     "build:trades": "node scripts/build-trades.mjs",
-    "deploy:cf": "npm run build:trades && ng build && npx wrangler@3 pages deploy dist/stock/browser --project-name twse-screener --branch main --commit-dirty=true",
-    "build:wp":"ng build --base-href ./ --output-path dist/wp && node scripts/pack-wp.mjs",
+    "deploy:cf": "npm run build:trades && ng build && npm run upload:cf",
+    "upload:cf": "wrangler pages deploy dist/stock/browser --project-name twse-screener --branch main --commit-dirty=true",
+    "build:wp": "ng build --base-href ./ --output-path dist/wp && node scripts/pack-wp.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "test:scripts": "node --test scripts/ cloudflare/scheduler/"
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"cloudflare/**/*.test.mjs\""
   },
   "private": true,
   "dependencies": {
-    "@angular/animations": "^19.0.0",
-    "@angular/common": "^19.0.0",
-    "@angular/compiler": "^19.0.0",
-    "@angular/core": "^19.0.0",
-    "@angular/forms": "^19.0.0",
-    "@angular/platform-browser": "^19.0.0",
-    "@angular/platform-browser-dynamic": "^19.0.0",
-    "@angular/router": "^19.0.0",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/router": "^22.3.4",
     "@tailwindcss/postcss": "^4.3.3",
-    "@tailwindcss/vite": "^4.3.3",
     "postcss": "^8.5.28",
     "rxjs": "~7.8.0",
     "tailwindcss": "^4.3.3",
@@ -31,16 +29,18 @@
     "zone.js": "~0.15.0"
   },
   "devDependencies": {
-    "@angular-devkit/build-angular": "^19.0.5",
-    "@angular/cli": "^19.0.5",
-    "@angular/compiler-cli": "^19.0.0",
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
     "@types/jasmine": "~5.1.0",
+    "istanbul-lib-instrument": "^6.0.3",
     "jasmine-core": "~5.4.0",
     "karma": "~6.4.0",
     "karma-chrome-launcher": "~3.2.0",
     "karma-coverage": "~2.2.0",
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
-    "typescript": "~5.6.2"
+    "typescript": "~6.0.3",
+    "wrangler": "^4.177.0"
   }
 }

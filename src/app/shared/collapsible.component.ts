@@ -1,10 +1,11 @@
-import { Component, input, OnInit, signal } from '@angular/core';
+import { Component, input, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 
 /** 可收合的卡片，預設展開；收合後會記住，下次打開維持一樣 */
 @Component({
   selector: 'app-collapsible',
   standalone: true,
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <details
       [open]="open()"

@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -37,6 +37,7 @@ const COLUMNS: Record<Category, Column[]> = {
   selector: 'app-institutional-rank',
   standalone: true,
   imports: [DecimalPipe, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @let r = result();
     <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-body">

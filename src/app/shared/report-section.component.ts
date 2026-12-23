@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { stockCodeOf } from '../@service/report-parser';
 import { yahooUrl } from '../@service/stock-info.service';
 import { headingLabel, isShortColumn, legendsOf, lightLabel, STAT_HINTS } from './legend';
@@ -15,6 +15,7 @@ import type { StockInfo } from '../models/stock-info.model';
   standalone: true,
   imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent],
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './report-section.component.html',
 })
 export class ReportSectionComponent {

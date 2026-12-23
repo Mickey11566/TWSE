@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
@@ -34,6 +34,7 @@ const CARD_STATS = ['年化報酬率', '最大回撤', 'Sharpe Ratio'];
   selector: 'app-quant',
   standalone: true,
   imports: [RouterLink, RouterLinkActive, BackToTopComponent, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './quant.component.html',
 })
 export class QuantComponent {

@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { yahooUrl } from '../@service/stock-info.service';
 import type { ReportChart } from '../models/report.model';
 
@@ -14,6 +14,7 @@ const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
   standalone: true,
   imports: [DecimalPipe],
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @let c = chart();
     <div class="relative">

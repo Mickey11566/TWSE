@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BACKTEST_CONFIGS } from '../../@service/backtest';
 import { PORTFOLIO_SLOTS } from '../../@service/portfolio';
@@ -19,6 +19,7 @@ const LONG_TERM = [
   standalone: true,
   imports: [RouterLink, CollapsibleComponent],
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './strategy-guide.component.html',
 })
 export class StrategyGuideComponent {

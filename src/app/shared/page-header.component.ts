@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
 /** 各畫面共用的標題列；右側額外資訊用內容投影放進來 */
@@ -7,6 +7,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   standalone: true,
   imports: [RouterLink, RouterLinkActive],
   host: { class: 'block sm:sticky sm:top-0 sm:z-20' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <header class="border-b border-[#e8dedd] bg-white px-4 sm:px-6 py-4 shadow-xs">
       <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">

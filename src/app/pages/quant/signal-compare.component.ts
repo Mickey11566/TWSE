@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, signal, untracked, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
@@ -44,6 +44,7 @@ const STANCE_CLASS: Record<Stance, string> = {
   selector: 'app-signal-compare',
   standalone: true,
   imports: [LegendComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './signal-compare.component.html',
 })
 export class SignalCompareComponent {

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 import type { TradeRecord } from '../models/backtest.model';
@@ -14,7 +14,7 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     });
     service = TestBed.inject(TechnicalAnalysisService);
     http = TestBed.inject(HttpTestingController);
@@ -57,7 +57,7 @@ describe('TechnicalAnalysisService - 每日排程結果', () => {
     saved = Object.fromEntries(KEYS.map((k) => [k, localStorage.getItem(k)]));
     KEYS.forEach((k) => localStorage.removeItem(k));
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr()), provideHttpClientTesting()],
     });
     service = TestBed.inject(TechnicalAnalysisService);
     http = TestBed.inject(HttpTestingController);

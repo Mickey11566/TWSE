@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { monthlyStats, reportMonthlyReturns, strategyStats } from '../../@service/portfolio';
@@ -27,6 +27,7 @@ const STRATEGIES: Record<StrategyKey, { name: string } & Record<TradeSide, strin
   standalone: true,
   imports: [DecimalPipe, CollapsibleComponent],
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './strategy-compare.component.html',
 })
 export class StrategyCompareComponent {

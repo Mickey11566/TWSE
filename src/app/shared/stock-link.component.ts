@@ -1,10 +1,11 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { yahooUrl } from '../@service/stock-info.service';
 
 /** 股票名稱＋代號，點了在新分頁開 Yahoo 股市個股頁 */
 @Component({
   selector: 'app-stock-link',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <a
       [href]="yahooUrl(code(), market())"

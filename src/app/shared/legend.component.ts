@@ -1,4 +1,4 @@
-import { Component, input, signal } from '@angular/core';
+import { Component, input, signal, ChangeDetectionStrategy } from '@angular/core';
 import type { LegendGroup } from '../models/legend.model';
 
 const OPEN_KEY = 'stockie_legend_open';
@@ -8,6 +8,7 @@ const OPEN_KEY = 'stockie_legend_open';
   selector: 'app-legend',
   standalone: true,
   host: { class: 'block' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <details [open]="open()" (toggle)="remember($event)" class="rounded-lg border border-[#ede4e3] bg-[#fdfbfa] px-3.5 py-2.5 text-xs text-body">
       <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">{{ title() }}</summary>
