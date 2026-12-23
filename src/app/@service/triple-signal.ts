@@ -31,11 +31,15 @@ export const YEAR_FILTER = { days: 240, nearPercent: { LONG: 5, SHORT: 10 } };
 /** 回測期間；改期間只要改 years。多抓 1 年是為了算「近一年高點」，那一年不列入紀錄 */
 export const HISTORY_PERIOD = { years: 5, warmupYears: 1, label: '近 5 年' };
 
-/** Yahoo 日 K 的查詢字串；時間取整天，同一天的網址才會相同、用得到快取 */
-export function yahooHistoryQuery(now = Date.now()): string {
+/**
+ * Yahoo 日 K 的查詢字串；時間取整天，同一天的網址才會相同、用得到快取
+ * @param earliest 至少要抓到這一天（毫秒）；沒給就只抓回測期間
+ */
+export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string {
   const day = 86_400;
   const end = Math.ceil(now / 1000 / day) * day;
-  const start = end - Math.round((HISTORY_PERIOD.years + HISTORY_PERIOD.warmupYears) * 365.25) * day;
+  const rolling = end - Math.round((HISTORY_PERIOD.years + HISTORY_PERIOD.warmupYears) * 365.25) * day;
+  const start = Math.min(rolling, Math.floor(earliest / 1000));
   return `interval=1d&period1=${start}&period2=${end}`;
 }
 

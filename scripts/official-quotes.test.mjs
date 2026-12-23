@@ -1,0 +1,45 @@
+// 執行：npm run test:scripts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fillMissing, loadQuotes, missingDates, parseQuotes } from './official-quotes.mjs';
+
+/** 台灣時間早上 9 點 */
+const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
+const DATES = ['2026/12/21', '2026/12/22', '2026/12/23'];
+/** 12/21、12/23 沒有股價；除權息讓舊的還原係數是 0.9 */
+const chart = () => ({
+  chart: { result: [{
+    timestamp: DATES.map(at),
+    indicators: {
+      quote: [{ open: [null, 91, null], high: [null, 92, null], low: [null, 90, null], close: [null, 90, null], volume: [null, 100, null] }],
+      adjclose: [{ adjclose: [null, 81, null] }],
+    },
+  }] },
+});
+const FIELDS = ['證券代號', '證券名稱', '成交股數', '開盤價', '最高價', '最低價', '收盤價'];
+const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [] }, { fields: FIELDS, data }] });
+
+test('找出有日期、卻沒有收盤價的日子', () => {
+  assert.deepEqual(missingDates(chart()), ['2026/12/21', '2026/12/23']);
+  assert.deepEqual(missingDates(null), []);
+});
+
+test('讀證交所行情：去掉逗號，沒成交的跳過，休市是空的', () => {
+  const quotes = parseQuotes(reply(['2330', '台積電', '26,016,548', '2,125.00', '2,135.00', '2,060.00', '2,065.00'], ['9999', '沒成交', '0', '--', '--', '--', '--']));
+  assert.deepEqual([...quotes], [['2330', { open: 2125, high: 2135, low: 2060, close: 2065, volume: 26016548 }]]);
+  assert.equal(parseQuotes({ stat: '很抱歉，沒有符合條件的資料!' }).size, 0);
+});
+
+test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新一天是 1', async () => {
+  const urls = [];
+  const quotes = await loadQuotes(['2026/12/21', '2026/12/23'], async (url) => (urls.push(url), reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93'])), 0);
+  assert.match(urls[0], /date=20261221&/);
+  const { quote, adjclose } = fillMissing(chart(), '0050', quotes).chart.result[0].indicators;
+  assert.deepEqual([quote[0].close, quote[0].open, quote[0].volume], [[93, 90, 93], [88, 91, 88], [1000, 100, 1000]]);
+  assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(4))), [83.7, 81, 93]);
+});
+
+test('官方也沒有這檔、或本來就有股價的，都不動', () => {
+  const quotes = new Map([['2026/12/22', new Map([['0050', { open: 1, high: 1, low: 1, close: 1, volume: 1 }]])], ['2026/12/21', new Map()]]);
+  assert.deepEqual(fillMissing(chart(), '0050', quotes), chart());
+});

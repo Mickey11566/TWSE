@@ -15,7 +15,7 @@ export interface PlanChip {
   state: ChipState;
   flowPercent: number | null; // 法人近 13 週買賣超占成交量幾 %；正數是買超，沒資料是 null
   marginPercent: number | null; // 融資使用率 %；沒資料或不能融資是 null
-  trailingPercent: number; // 收盤從最高點回落幾 % 就賣
+  trailingPercent: number; // 收盤從最高點回落幾 % 就賣；最近爆量見頂的已經縮緊
 }
 
 /** 模擬持股；價格是實際股價，報酬含股利、已扣成本 */
@@ -31,7 +31,9 @@ export interface PlanHolding {
   stopPrice: number; // 出場價：收盤跌破這個價格，隔天開盤賣
   stopBasis: PlanExitReason | 'KEPT'; // 出場價用哪個算：STOP 買進價、TRAILING 最高收盤價、KEPT 之前提高過（只升不降）
   stopReturnPercent: number; // 在出場價賣掉的報酬；大於 0 是停利，小於 0 是停損
-  exitReason: PlanExitReason | null; // 有值代表已經跌破，下個交易日開盤要賣
+  exitReason: PlanExitReason | null; // 有值代表下個交易日開盤要賣
+  waitedDays?: number | null; // 已經跌破出場價、在等收紅，等了幾個交易日（跌破當天是 0）；沒跌破或要賣了是 null
+  climaxDate?: string | null; // 最近一次爆量見頂的日期，停利縮緊中；沒有是 null
   chip?: PlanChip; // 舊資料沒有
 }
 

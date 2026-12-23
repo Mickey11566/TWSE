@@ -11,11 +11,12 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
 import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanExitReason, PlanHolding } from '../../models/plan.model';
 
-/** 長期驗證成績：2026/12/23 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
+/** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
-  { name: '操作單（這一頁）', annual: '+22.1%', drawdown: '-21%', isMine: true },
-  { name: '操作單，不看籌碼（改版前）', annual: '+19.3%', drawdown: '-23%', isMine: false },
-  { name: '操作單，連電信三雄也買', annual: '+21.2%', drawdown: '-19%', isMine: false },
+  { name: '操作單（這一頁）', annual: '+24.4%', drawdown: '-18%', isMine: true },
+  { name: '操作單，跌破隔天就賣（改版前）', annual: '+22.1%', drawdown: '-21%', isMine: false },
+  { name: '操作單，不看籌碼', annual: '+21.3%', drawdown: '-21%', isMine: false },
+  { name: '操作單，連電信三雄也買', annual: '+22.9%', drawdown: '-17%', isMine: false },
   { name: '台股雷達三條件', annual: '+16.7%', drawdown: '-23%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+13.5%', drawdown: '-24%', isMine: false },
   { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
@@ -25,7 +26,7 @@ const LONG_TERM = [
 const comma = (value: number) => value.toLocaleString('en-US');
 
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
-const WORST = { months: 25, period: '2018/06～2020/07', losingYears: 3, years: 19, worst12Months: '-16%', losingStreak: 9, worstDay: '-7.3%', worstDrawdown: '-25%' };
+const WORST = { months: 19, period: '2011/06～2012/12', losingYears: 3, years: 19, worst12Months: '-13%', losingStreak: 9, worstDay: '-7.6%', worstDrawdown: '-20%', worstTrade: '-31%' };
 
 const EXIT_REASONS: Record<PlanExitReason, string> = { STOP: '停損', TRAILING: '從高點回落' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
@@ -79,6 +80,8 @@ export class PlanComponent {
   /** 下個交易日開盤要賣、要買的 */
   readonly sells = computed(() => this.data()?.holdings.filter((h) => h.exitReason) ?? []);
   readonly buys = computed(() => this.data()?.candidates.filter((c) => c.action === 'BUY') ?? []);
+  /** 已經跌破出場價，還在等收紅 */
+  readonly waits = computed(() => this.data()?.holdings.filter((h) => this.isWaiting(h)) ?? []);
 
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);
@@ -94,6 +97,11 @@ export class PlanComponent {
     const limit = units > max ? `，超過上限，改成 ${max} 份` : units < min ? `，低於下限，改成 ${min} 份` : '';
     const chip = c.chip?.state === 'STRONG' ? `，籌碼偏強再乘 ${this.rules.chip.strongSize}` : '';
     return `${baseVolatility} ÷ ${c.volatility} ＝ ${units.toFixed(2)} 份${limit}${chip}，所以是總資金的 ${c.weightPercent}%`;
+  }
+
+  /** 已經跌破出場價，還在等收紅；舊資料沒有這個欄位 */
+  isWaiting(h: PlanHolding): boolean {
+    return typeof h.waitedDays === 'number';
   }
 
   /** 這檔從最高點回落幾 % 就賣 */

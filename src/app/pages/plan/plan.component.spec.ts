@@ -43,13 +43,28 @@ describe('PlanComponent', () => {
     return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, '');
   }
 
-  it('列出下個交易日要賣、要買的，並提醒近 5 年成績靠哪一檔', () => {
+  it('列出下個交易日要賣、要買的，並提醒成績靠哪一檔', () => {
     const text = render(plan);
     expect(text).toContain('可以買新股');
     expect(text).toContain('開盤賣出要賣的');
     expect(text).toContain('開盤買進要買的2000參考價50，投入總資金的8.3%');
     expect(text).not.toContain('開盤買進排隊的');
     expect(text).toContain('不買大賺的剩+20.0%');
+  });
+
+  it('跌破出場價還在等收紅的：寫先不賣和等了幾天，不算要賣', () => {
+    const waiting: PlanHolding = { ...holding('等收紅的', null), waitedDays: 1 };
+    const text = render({ ...plan, holdings: [waiting], candidates: [] });
+    expect(text).toContain('先不賣等收紅的1000收盤88，跌破出場價90，等收紅再賣（已等1天，最多3天）');
+    expect(text).toContain('收紅＝收盤價高於開盤價');
+    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%現在在這裡，已等1天，最多3天');
+    expect(text).not.toContain('開盤賣出');
+    expect(text).not.toContain('不用動作。');
+  });
+
+  it('最近爆量見頂的持股會標示日期', () => {
+    const text = render({ ...plan, holdings: [{ ...holding('爆量的', null), climaxDate: '2026/01/02' }] });
+    expect(text).toContain('01/02爆量見頂');
   });
 
   it('大盤在季線下：提醒先不買，沒有要賣的就不用動作', () => {
@@ -76,8 +91,8 @@ describe('PlanComponent', () => {
     const small: PlanHolding = { ...holding('剛買的', null), code: '1002', lastPrice: 100 };
     const paid: PlanHolding = { ...small, code: '1003', name: '配過息的', stopPrice: 85 };
     const text = render({ ...plan, holdings: [holding('要賣的', 'STOP'), profit, small, paid] });
-    expect(text).toContain('收盤跌破90隔天開盤賣·停損約-11%現在在這裡，下個交易日就賣');
-    expect(text).toContain('收盤跌破187隔天開盤賣·停利約+85%＝最高收盤價220×0.85187～220續抱，不用動作現在在這裡，離出場價還有15%');
+    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%等到了，下個交易日開盤賣');
+    expect(text).toContain('收盤跌破187等收紅再賣·停利約+85%＝最高收盤價220×0.85187～220續抱，不用動作現在在這裡，離出場價還有15%');
     expect(text).toContain('收盤超過220（創新高）續抱，出場價提高');
     expect(text).toContain('＝買進價100×0.990～104');
     expect(text).toContain('＝買進價100×0.9，已扣掉配息85～104');

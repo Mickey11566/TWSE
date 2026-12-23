@@ -13,7 +13,9 @@ for (let day = Date.UTC(2024, 0, 1); fullDates.length < DAYS; day += 86_400_000)
 }
 const history = (closes, { volume = 1_000_000, volatility = 3 } = {}) => ({
   closes,
-  opens: closes.map((c, i) => (closes[i - 1] ?? c) * 1.001), // 開盤和前一天收盤差一點，才看得出用哪個價格成交
+  opens: closes.map((c, i) => (closes[i - 1] ?? c) * 1.001), // 開盤和前一天收盤差一點，才看得出用哪個價格成交；股價不動時是黑K
+  highs: closes.map((c, i) => Math.max(c, (closes[i - 1] ?? c) * 1.001)),
+  lows: closes.map((c, i) => Math.min(c, (closes[i - 1] ?? c) * 1.001)),
   volumes: closes.map(() => volume),
   adjusts: closes.map(() => 1),
   volatility: closes.map(() => volatility),
@@ -31,6 +33,16 @@ const chipsWith = (margin) => {
   return { weeks, flow: fill(() => 0), margin: fill((value, i) => (typeof value === 'function' ? value(i) : value)) };
 };
 const codes = (list) => list.map((s) => s.code);
+/** 暫時改規則的某個數字，跑完改回來 */
+const withRule = (key, value, run) => {
+  const original = PLAN_RULES[key];
+  try {
+    PLAN_RULES[key] = value;
+    return run();
+  } finally {
+    PLAN_RULES[key] = original;
+  }
+};
 
 test('大盤在季線下：一檔都不買，候選股只給參考', () => {
   const plan = buildPlan([stock(1)], history([...rising].reverse()));
@@ -58,13 +70,55 @@ test('電信三雄起伏太小，不買也不列入排名', () => {
   assert.deepEqual([codes(plan.holdings), codes(plan.candidates)], [['4'], ['4']]);
 });
 
+/** 從第 from 天起跌到前一天的 rate 倍，之後每天漲 step（0 就是黑K，漲 1% 是紅K） */
+const fall = (from, rate, step = 0) => rising.map((c, i) => (i >= from ? rising[from - 1] * rate * (1 + step) ** (i - from) : c));
+
 test('收盤跌破才賣，隔天開盤成交；分得出停損和移動停利', () => {
-  const fall = (from, rate) => rising.map((c, i) => (i >= from ? rising[from - 1] * rate : c));
-  const loss = buildPlan([stock(1, {}, fall(245, 0.88))], upMarket).closed[0];
-  assert.deepEqual([loss.exitReason, loss.entryDate, loss.exitDate], ['STOP', fullDates[241], fullDates[246]]);
-  assert.equal(loss.exitPrice, Number((rising[244] * 0.88 * 1.001).toFixed(2)));
-  const gain = buildPlan([stock(1, {}, fall(320, 0.84))], upMarket).closed[0];
-  assert.deepEqual([gain.exitReason, gain.exitDate], ['TRAILING', fullDates[321]]);
+  // 跌破隔天就收紅，所以再隔天開盤賣
+  const loss = buildPlan([stock(1, {}, fall(245, 0.88, 0.01))], upMarket).closed[0];
+  assert.deepEqual([loss.exitReason, loss.entryDate, loss.exitDate], ['STOP', fullDates[241], fullDates[247]]);
+  assert.equal(loss.exitPrice, Number((rising[244] * 0.88 * 1.01 * 1.001).toFixed(2)));
+  const gain = buildPlan([stock(1, {}, fall(320, 0.84, 0.01))], upMarket).closed[0];
+  assert.deepEqual([gain.exitReason, gain.exitDate], ['TRAILING', fullDates[322]]);
+});
+
+test('跌破後沒有收紅：最多等 3 個交易日，等的時候標示等了幾天', () => {
+  const { exitWaitDays } = PLAN_RULES;
+  const sold = buildPlan([stock(1, {}, fall(300, 0.8))], upMarket).closed[0];
+  assert.equal(sold.exitDate, fullDates[300 + exitWaitDays + 1]);
+  const state = (daysAgo) => {
+    const [h] = buildPlan([stock(1, {}, fall(DAYS - 1 - daysAgo, 0.8))], upMarket).holdings;
+    return [h.waitedDays, h.exitReason];
+  };
+  assert.deepEqual(state(0), [0, null]); // 今天剛跌破，明天先不賣
+  assert.deepEqual(state(2), [2, null]);
+  assert.deepEqual(state(3), [null, 'STOP']); // 等滿 3 天，明天開盤賣
+});
+
+test('跌破後股價又站回出場價，收紅一樣要賣', () => {
+  const closes = rising.map((c, i) => (i === 300 ? c * 0.84 : c));
+  const [first] = buildPlan([stock(1, {}, closes)], upMarket).closed;
+  assert.equal(first.exitDate, fullDates[302]);
+});
+
+test('爆量見頂後 10 個交易日內，停利縮緊 5 個百分點；只有量大不算', () => {
+  const two = (value) => Number(value.toFixed(2));
+  const flat = rising.map((c, i) => (i > 320 ? rising[320] : c));
+  /** 第 day 天成交量放大幾倍，盤中最高、最低是收盤的幾倍；預設衝高 8% 後收在最低附近 */
+  const spike = (day, volume, high = 1.08, low = 1) => {
+    const s = stock(1, {}, flat);
+    s.history.volumes = s.history.volumes.map((v, i) => (i === day ? v * volume : v));
+    s.history.highs = s.history.highs.map((h, i) => (i === day ? h * high : h));
+    s.history.lows = s.history.lows.map((l, i) => (i === day ? l * low : l));
+    const [h] = buildPlan([s], upMarket).holdings;
+    return [h.stopPrice, h.climaxDate, h.chip.trailingPercent, h.stopBasis];
+  };
+  const top = rising[320];
+  assert.deepEqual(spike(325, 5), [two(top * 0.9), fullDates[325], 10, 'TRAILING']);
+  assert.deepEqual(spike(325, 3), [two(top * 0.85), null, 15, 'TRAILING']); // 量不夠大
+  assert.deepEqual(spike(325, 5, 1.02, 0.9), [two(top * 0.85), null, 15, 'TRAILING']); // 收在當天的上半部
+  // 超過 10 天：幅度恢復，但出場價只升不降
+  assert.deepEqual(spike(318, 5), [two(top * 0.9), null, 15, 'KEPT']);
 });
 
 test('錢用完就不再叫人買，就算還有空位；錢不夠時寫實際能投入的比例', () => {
@@ -74,12 +128,11 @@ test('錢用完就不再叫人買，就算還有空位；錢不夠時寫實際�
   assert.equal(full.holdings.length, 8);
   assert.deepEqual(full.candidates.filter((c) => c.action === 'BUY'), []);
   // 還沒開始買的前一天：前 8 檔各 12.5%，後面的先等
-  const firstDay = { ...upMarket, startIndex: DAYS - 1 };
-  const start = buildPlan(calm.map((s) => ({ ...s, history: { ...s.history, startIndex: DAYS - 1 } })), firstDay);
+  const firstDay = (stocks) => withRule('simulateFrom', fullDates.at(-1), () => buildPlan(stocks, upMarket));
+  const start = firstDay(calm);
   assert.deepEqual(start.candidates.map((c) => c.buyPercent), [...new Array(8).fill(12.5), 0, 0]);
   // 一檔 5%、其他 12.5%：最後一檔只剩 7.5% 可以買
-  const mixed = [stock(1, { volatility: 5 }), ...calm.slice(0, 8)].map((s) => ({ ...s, history: { ...s.history, startIndex: DAYS - 1 } }));
-  const partly = buildPlan(mixed, firstDay).candidates;
+  const partly = firstDay([stock(1, { volatility: 5 }), ...calm.slice(0, 8)]).candidates;
   assert.equal(partly.filter((c) => c.action === 'BUY').reduce((sum, c) => sum + c.buyPercent, 0), 100);
   assert.equal(partly.filter((c) => c.action === 'BUY').at(-1).buyPercent, 7.5);
 });
@@ -91,17 +144,21 @@ test('正在被處置的股票標示到哪一天，已經結束的不標', () =>
 });
 
 test('規則定案後的成績：從定案日的收盤開始算', () => {
-  const original = PLAN_RULES.decidedOn;
-  try {
-    PLAN_RULES.decidedOn = fullDates.at(-11);
-    const { live } = buildPlan([stock(1)], upMarket);
-    assert.deepEqual([live.days, live.marketPercent], [10, 1]); // 每天漲 0.1%，10 天約 1%
-    assert.ok(live.percent > 0 && live.percent < live.marketPercent); // 只有一部分資金在股票上
-    PLAN_RULES.decidedOn = '2099/01/01';
-    assert.deepEqual(buildPlan([stock(1)], upMarket).live, { days: 0, percent: 0, marketPercent: 0 });
-  } finally {
-    PLAN_RULES.decidedOn = original;
-  }
+  const liveFrom = (date) => withRule('decidedOn', date, () => buildPlan([stock(1)], upMarket).live);
+  const live = liveFrom(fullDates.at(-11));
+  assert.deepEqual([live.days, live.marketPercent], [10, 1]); // 每天漲 0.1%，10 天約 1%
+  assert.ok(live.percent > 0 && live.percent < live.marketPercent); // 只有一部分資金在股票上
+  assert.deepEqual(liveFrom('2099/01/01'), { days: 0, percent: 0, marketPercent: 0 });
+});
+
+test('模擬起點固定：資料往後移幾天，過去的買賣不會變', () => {
+  // 每天晚一天抓資料，最舊的那天就會不見
+  const shift = (h, days) => ({ ...h, ...Object.fromEntries(Object.entries(h).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.slice(days)])) });
+  const stocks = [stock(1), stock(2, {}, fall(300, 0.8)), stock(3)];
+  const run = (days) => withRule('simulateFrom', fullDates[250], () => buildPlan(stocks.map((s) => ({ ...s, history: shift(s.history, days) })), shift(upMarket, days)));
+  const [before, after] = [run(0), run(5)];
+  assert.equal(before.startDate, fullDates[250]);
+  assert.deepEqual([after.startDate, after.closed, codes(after.holdings)], [before.startDate, before.closed, codes(before.holdings)]);
 });
 
 test('執行計畫：最高價、出場價，以及在出場價賣掉是停利還是停損', () => {
@@ -121,7 +178,7 @@ test('執行計畫：最高價、出場價，以及在出場價賣掉是停利�
 });
 
 test('回落幾 % 就賣看籌碼：偏弱 10%、普通 15%、偏強 18%', () => {
-  const fallTo = (rate) => rising.map((c, i) => (i >= 320 ? rising[319] * rate : c));
+  const fallTo = (rate) => fall(320, rate);
   const chips = chipsWith({ 1: 250, 2: 100, 3: 20 }); // 融資使用率 25%、10%、2%
   const left = (rate) => {
     const plan = buildPlan([1, 2, 3].map((code) => stock(code, {}, fallTo(rate))), upMarket, new Map(), chips);
@@ -151,10 +208,13 @@ test('籌碼偏強的多買 1.3 倍；候選和持股都附上籌碼數字', () 
   assert.equal(buildPlan([stock(1)], upMarket).chipDate, null);
 });
 
-test('今天跌破的標示明天賣，空出來的位子由下一順位補上', () => {
+test('等到收紅的標示明天賣，空出來的位子由下一順位補上；還在等的不空出位子', () => {
   const stocks = Array.from({ length: 13 }, (_, i) => stock(101 + i, { volatility: 2 + i, volume: 1_000_000 + i * 1000 }));
-  stocks[0] = stock(101, { volatility: 2 }, rising.map((c, i) => (i === DAYS - 1 ? c * 0.8 : c)));
-  const plan = buildPlan(stocks, upMarket);
-  assert.deepEqual(codes(plan.holdings.filter((h) => h.exitReason)), ['101']);
-  assert.deepEqual(codes(plan.candidates.filter((c) => c.action === 'BUY')), ['113']);
+  const nextDay = (closes) => {
+    stocks[0] = stock(101, { volatility: 2 }, closes);
+    const plan = buildPlan(stocks, upMarket);
+    return [codes(plan.holdings.filter((h) => h.exitReason)), codes(plan.candidates.filter((c) => c.action === 'BUY'))];
+  };
+  assert.deepEqual(nextDay(fall(DAYS - 1, 0.8)), [[], []]);
+  assert.deepEqual(nextDay(fall(DAYS - 2, 0.8, 0.01)), [['101'], ['113']]);
 });

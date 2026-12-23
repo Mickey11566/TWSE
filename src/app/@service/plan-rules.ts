@@ -2,7 +2,7 @@ import type { ChipState } from '../models/plan.model';
 
 /**
  * 「操作單」的規則，網頁說明和 scripts/plan.mjs 共用，改這裡兩邊會一起變
- * 數字來自 2026/12/23 的研究（上市電子股 2008～2026 年），附近的數字成績差不多，不要再為了回測成績微調
+ * 數字來自 2026/12/23、24 的研究（上市電子股 2008～2026 年），附近的數字成績差不多，不要再為了回測成績微調
  */
 export const PLAN_RULES = {
   slots: 12, // 最多同時持有幾檔
@@ -20,6 +20,16 @@ export const PLAN_RULES = {
   ],
   stopLossPercent: 10, // 收盤比買進價低幾 % 就賣
   trailingPercent: 15, // 收盤從買進後最高收盤價回落幾 % 就賣；籌碼偏強、偏弱時改用 chip 裡的數字
+  /** 跌破出場價那天常常跌過頭：先等一根紅K（收盤高於開盤），隔天開盤再賣；等滿這麼多個交易日還沒收紅也賣 */
+  exitWaitDays: 3,
+  /** 爆量見頂：量突然暴增、盤中創新高，收盤卻掉到當天的下半部，代表有人趁高點大量賣出 */
+  climax: {
+    volumeTimes: 4, // 成交量超過前 20 天平均的幾倍
+    highDays: 60, // 盤中創幾個交易日的新高
+    closePosition: 0.5, // 收盤在當天高低點之間的位置，低於這個比例算收在下半部
+    days: 10, // 發生後幾個交易日內（含當天）停利縮緊
+    tightenPercent: 5, // 停利的回落幅度少幾個百分點
+  },
   /** 籌碼狀態：每週更新一次，整週都用「上一週」的資料。附近的數字成績差不多，不要再微調 */
   chip: {
     flowWeeks: 13, // 法人（外資＋投信）買賣超看幾週
@@ -32,7 +42,9 @@ export const PLAN_RULES = {
     strongSize: 1.3, // 偏強時，買進金額乘幾倍
   },
   maxWeightPercent: 25, // 單一股票占總資金超過幾 % 就提醒減碼；回測年化幾乎不變，但一檔出事時傷害較小
-  checkDrawdownPercent: 30, // 總資金從最高點跌超過幾 % 就先停下來檢查；19 年回測最差 25%
+  checkDrawdownPercent: 30, // 總資金從最高點跌超過幾 % 就先停下來檢查；19 年回測最差約 20%
+  /** 模擬從哪一天空手開始。固定不動：如果每天往後移，一開始買到的股票會不同，今天的持股可能憑空變動 */
+  simulateFrom: '2022/01/01',
   decidedOn: '2026/12/23', // 規則定案日，之後的成績另外累計；改規則時要一起改
   feePercent: 0.1425, // 手續費，買賣各一次
   taxPercent: 0.3, // 證交稅，賣出時收
@@ -55,10 +67,11 @@ export function chipState(flowPercent: number | null, marginPercent: number | nu
   return 'NORMAL';
 }
 
-/** 這個狀態下，收盤從最高點回落幾 % 就賣 */
-export function trailingPercentOf(state: ChipState): number {
+/** 這個狀態下，收盤從最高點回落幾 % 就賣；最近爆量見頂的再縮緊 */
+export function trailingPercentOf(state: ChipState, isClimax = false): number {
   const { weakTrailingPercent, strongTrailingPercent } = PLAN_RULES.chip;
-  return { STRONG: strongTrailingPercent, NORMAL: PLAN_RULES.trailingPercent, WEAK: weakTrailingPercent }[state];
+  const percent = { STRONG: strongTrailingPercent, NORMAL: PLAN_RULES.trailingPercent, WEAK: weakTrailingPercent }[state];
+  return isClimax ? percent - PLAN_RULES.climax.tightenPercent : percent;
 }
 
 /** 建議投入資金的比例 %；籌碼偏強的多買一點 */

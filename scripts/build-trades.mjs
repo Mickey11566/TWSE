@@ -2,14 +2,17 @@
 // 用法：npm run build:trades（需要 Node 22.18 以上，才能直接執行 .ts）
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { backtestSide } from '../src/app/@service/backtest.ts';
+import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import {
   ELECTRONICS_INDUSTRY_CODES,
   findTripleSignalIndexes,
+  HISTORY_PERIOD,
   isCommonStock,
   parseYahooChart,
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepRecentWeeks, newerChips, updateChips } from './chips.mjs';
+import { fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
@@ -59,9 +62,28 @@ async function electronicStocks() {
 const twNow = new Date(Date.now() + 8 * 3600_000).toISOString();
 const unfinishedDay = twNow.slice(11, 13) < '14' ? twNow.slice(0, 10).replaceAll('-', '/') : null;
 
+/** 操作單的模擬起點固定，所以股價至少要抓到起點的前一年（算一年高點用） */
+const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_PERIOD.warmupYears, 0, 1);
+
+const getChart = (code) => getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`);
+
+/** Yahoo 漏掉的日子，先抓好證交所的行情；看 0050 和台積電就知道漏了哪幾天。抓不到就照 Yahoo 的 */
+async function loadMissingQuotes() {
+  try {
+    const charts = await Promise.all(['0050', '2330'].map(getChart));
+    const dates = [...new Set(charts.flatMap(missingDates))].sort();
+    if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
+    return await loadQuotes(dates, getJson);
+  } catch (e) {
+    console.warn(`::warning::證交所行情抓不到，Yahoo 漏掉的日子補不了：${e.message}`);
+    return new Map();
+  }
+}
+let missingQuotes = new Map();
+
 /** 抓一檔的股價；剛上市、資料不足時回傳 null */
 async function loadHistory(code) {
-  const history = parseYahooChart(await getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery()}`));
+  const history = parseYahooChart(fillMissing(await getChart(code), code, missingQuotes));
   if (history?.fullDates.at(-1) === unfinishedDay) {
     for (const v of Object.values(history)) if (Array.isArray(v)) v.pop();
   }
@@ -135,6 +157,7 @@ function compareStrategies(results, market) {
 async function build() {
   const stocks = await electronicStocks();
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
+  missingQuotes = await loadMissingQuotes();
 
   const results = [];
   let failed = 0;
@@ -155,6 +178,9 @@ async function build() {
 
   if (failed > stocks.length * MAX_FAILED_RATE) throw new Error(`${failed}/${stocks.length} 檔抓不到股價`);
   const dataDate = results.map((r) => r.history.fullDates.at(-1)).sort().at(-1) ?? '';
+  // 寧可維持原樣，也不要讓網頁的資料往回退
+  const live = await getJson(LIVE + PLAN_FILE).catch(() => null);
+  if (live?.dataDate > dataDate) throw new Error(`股價只到 ${dataDate}，線上已經是 ${live.dataDate}`);
   const trades = results.flatMap((r) => r.trades);
   trades.sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
   const [market, noShortSelling, restricted] = await Promise.all([
