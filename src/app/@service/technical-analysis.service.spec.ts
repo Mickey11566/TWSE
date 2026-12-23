@@ -50,7 +50,7 @@ describe('TechnicalAnalysisService - 每日排程結果', () => {
   let service: TechnicalAnalysisService;
   let http: HttpTestingController;
   let saved: Record<string, string | null>;
-  const KEYS = ['stockie_triple_trades_v4', 'stockie_triple_trades_time_v4'];
+  const KEYS = ['stockie_triple_trades_v5', 'stockie_triple_trades_time_v5'];
   const trade = (code: string) => ({ code, signalDate: '2026/12/01' }) as TradeRecord;
 
   beforeEach(() => {

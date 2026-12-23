@@ -19,13 +19,15 @@ import type { TwseDailyQuote } from '../models/twse.model';
 // v5：改成隔天收盤買、有警訊縮緊停利，舊紀錄不能混用所以換新的 key
 const TRADE_STORAGE_KEY = 'stockie_triple_trades_v5';
 /** 目前紀錄是什麼時候算的（ISO 時間） */
-const TRADE_TIME_KEY = 'stockie_triple_trades_time_v4';
+const TRADE_TIME_KEY = 'stockie_triple_trades_time_v5';
 /** 舊版留下的紀錄，用不到了，清掉以免佔空間 */
 const OLD_KEYS = [
   'stockie_triple_trades_v2',
   'stockie_triple_trades_time',
   'stockie_triple_trades_v3',
   'stockie_triple_trades_time_v3',
+  'stockie_triple_trades_v4',
+  'stockie_triple_trades_time_v4',
 ];
 
 @Injectable({
