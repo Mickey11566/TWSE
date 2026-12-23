@@ -89,6 +89,12 @@ describe('TechnicalAnalysisService - 每日排程結果', () => {
     expect(codes()).toEqual(['1111']);
   });
 
+  it('整批換掉紀錄時，入選日新的排前面並存起來', () => {
+    const old = { code: '2330', signalDate: '2026/11/01' } as TradeRecord;
+    expect(service.replaceTrades([old, trade('2454'), trade('1101')]).map((t) => t.code)).toEqual(['1101', '2454', '2330']);
+    expect(codes()).toEqual(['1101', '2454', '2330']);
+  });
+
   it('沒有每日結果 → 回傳 null，紀錄不變', async () => {
     service.saveTrades([trade('1111')]);
     const result = service.loadDailyTrades();

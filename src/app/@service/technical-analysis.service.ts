@@ -296,7 +296,7 @@ export class TechnicalAnalysisService {
     try {
       const daily = await firstValueFrom(this.http.get<DailyTrades>('data/triple-trades.json'));
       if (!daily?.generatedAt || !Array.isArray(daily.trades)) return null;
-      if (daily.generatedAt > (localStorage.getItem(TRADE_TIME_KEY) ?? '')) {
+      if (daily.generatedAt > this.getTradesTime()) {
         this.saveTrades(daily.trades);
         this.markTradesTime(daily.generatedAt);
       }
@@ -306,6 +306,11 @@ export class TechnicalAnalysisService {
     }
   }
 
+  /** 目前紀錄的計算時間（ISO），沒有就是空字串 */
+  getTradesTime(): string {
+    return localStorage.getItem(TRADE_TIME_KEY) ?? '';
+  }
+
   /** 記下紀錄的計算時間，避免較舊的每日結果蓋掉手動回測 */
   markTradesTime(time = new Date().toISOString()): void {
     try {
@@ -313,9 +318,11 @@ export class TechnicalAnalysisService {
     } catch {}
   }
 
-  /** 清空全部入選紀錄（全部重新回測前用） */
-  clearTrades(): void {
-    this.saveTrades([]);
+  /** 整批換掉入選紀錄，入選日新的排前面 */
+  replaceTrades(trades: TradeRecord[]): TradeRecord[] {
+    const sorted = sortTrades(trades);
+    this.saveTrades(sorted);
+    return sorted;
   }
 
   /**
@@ -331,11 +338,7 @@ export class TechnicalAnalysisService {
       if (t.code === code && earliest && t.signalDate >= earliest) map.delete(k);
     }
     latest.forEach((t) => map.set(key(t), t));
-    const merged = Array.from(map.values()).sort((a, b) =>
-      b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code),
-    );
-    this.saveTrades(merged);
-    return merged;
+    return this.replaceTrades(Array.from(map.values()));
   }
 
   getStoredWatchlistCodes(): string[] {
@@ -349,4 +352,8 @@ export class TechnicalAnalysisService {
   removeFromWatchlist(code: string): void {
     this.saveTrades(this.getStoredTrades().filter((t) => t.code !== code));
   }
+}
+
+function sortTrades(trades: TradeRecord[]): TradeRecord[] {
+  return [...trades].sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
 }

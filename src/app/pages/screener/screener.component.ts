@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { catchError, forkJoin, of, Subscription } from 'rxjs';
 import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
@@ -12,7 +12,6 @@ import type { TradeRecord } from '../../models/backtest.model';
 import type {
   ActiveTab,
   FilterType,
-  MarketOverview,
   PotentialSignal,
   PriceDirection,
   SelectedStockMetrics,
@@ -20,7 +19,7 @@ import type {
 } from '../../models/screener.model';
 import type { InstitutionalFlow, QuarterlyEps } from '../../models/stock-metrics.model';
 import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
-import type { TwseDailyQuote } from '../../models/twse.model';
+import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model';
 
 @Component({
   selector: 'app-screener',
@@ -46,17 +45,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // =========================
   // 市場大盤概況
   // =========================
-  marketOverview: MarketOverview = {
-    index: 49313.44,
-    change: -492.93,
-    changePercent: -0.99,
-    turnover: 9245,
-    risingCount: 0,
-    fallingCount: 0,
-    foreignNetBuy: 0,
-  };
-  marketStatus: 'OPEN' | 'CLOSED' = 'OPEN';
-  quoteSource = '證交所 OpenAPI + 即時技術運算';
+  /** null = 還沒載入或抓不到 */
+  marketOverview = signal<MarketOverviewData | null>(null);
 
   // =========================
   // 基本面與法人籌碼資料
@@ -87,6 +77,11 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   readonly periodLabel = HISTORY_PERIOD.label;
   /** 每日排程算好的結果，股價到哪一天；null = 沒有每日結果 */
   dailyDataDate = signal<string | null>(null);
+  /** 目前的紀錄是手動用即時股價重算的話，記下重算時間；每日更新後會變回 null */
+  tradesRecalculatedAt = signal<string | null>(null);
+  /** 每組先顯示幾筆；一次畫上千列會讓網頁變慢 */
+  readonly tradePageSize = 100;
+  tradeLimit = signal(this.tradePageSize);
   tradeSummary = computed(() => summarizeTrades(this.filteredTrades()));
   /** 入選紀錄的狀態篩選 */
   tradeStatusFilter = signal<TradeStatusFilter>('ALL');
@@ -141,6 +136,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
   // Toast 訊息提示
   toastMessage = '';
+  /** 有值時，提示旁邊會出現「復原」 */
+  toastUndo: (() => void) | null = null;
   private toastTimer: any = null;
 
   private subs = new Subscription();
@@ -149,7 +146,10 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     private twseService: TwseService,
     private techService: TechnicalAnalysisService,
     private stockMetricsService: StockMetricsService,
-  ) {}
+  ) {
+    // 查詢視窗一出現就能直接打字，Esc 也才能關閉
+    effect(() => this.stockCodeInput()?.nativeElement.focus());
+  }
 
   ngOnInit(): void {
     // 先把上次存的入選紀錄顯示出來，不用等網路
@@ -172,6 +172,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const daily = await this.techService.loadDailyTrades();
     if (!daily) return false;
     this.dailyDataDate.set(daily.dataDate);
+    const time = this.techService.getTradesTime();
+    this.tradesRecalculatedAt.set(time > daily.generatedAt ? this.formatTime(time) : null);
     this.trades.set(this.techService.getStoredTrades());
     return true;
   }
@@ -182,15 +184,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     // 取得最新加權指數與成交金額
     this.twseService.getMarketOverview().subscribe({
       next: (overview) => {
-        if (overview) {
-          this.marketOverview = {
-            ...this.marketOverview,
-            index: overview.index,
-            change: overview.change,
-            changePercent: overview.changePercent,
-            turnover: overview.turnover,
-          };
-        }
+        this.marketOverview.set(overview);
       },
       error: (err) => console.warn('[TWSE] Failed to load market overview:', err),
     });
@@ -504,45 +498,70 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * 對全部電子股重新回測（不受「今天成交量排名」影響，避免選股偏差）
-   * 會先清空舊紀錄
+   * 用即時股價對全部電子股重新回測（不受「今天成交量排名」影響，避免選股偏差）
+   * 全部算完才換掉原本的紀錄；抓不到股價的股票保留原本結果
    */
   async runFullBacktest(): Promise<void> {
     if (this.fullBacktestProgress() || this.allTwseStocks.length === 0) return;
-    const existing = this.trades().length;
-    if (existing > 0 && !confirm(`會清空目前 ${existing} 筆紀錄，重新回測全部電子股（約 20 秒）。確定嗎？`)) {
-      return;
-    }
     const stocks = [...this.allTwseStocks];
-    this.techService.clearTrades();
-    this.trades.set([]);
+    const failedCodes = new Set<string>();
+    const latest: TradeRecord[] = [];
     this.fullBacktestProgress.set({ done: 0, total: stocks.length });
 
     let next = 0;
     let done = 0;
-    let failedCount = 0;
     const worker = async () => {
       while (next < stocks.length) {
         const s = stocks[next++];
-        if ((await this.recordBacktest(s.code, s.name)) === null) failedCount++;
+        const result = await this.techService.backtestStock(s.code, s.name).catch(() => null);
+        if (result) latest.push(...result);
+        else failedCodes.add(s.code);
         done++;
         this.fullBacktestProgress.set({ done, total: stocks.length });
       }
     };
     await Promise.all(Array.from({ length: 5 }, () => worker()));
-
-    this.techService.markTradesTime();
     this.fullBacktestProgress.set(null);
-    this.showToast(`全部電子股回測完成：${stocks.length - failedCount} 檔${this.failedNote(failedCount)}，共 ${this.trades().length} 筆紀錄`);
-    this.refreshWatchlist();
+
+    if (failedCodes.size === stocks.length) {
+      this.showToast('抓不到股價，保留原本的紀錄，請稍後再試');
+      return;
+    }
+    const kept = this.trades().filter((t) => failedCodes.has(t.code));
+    this.trades.set(this.techService.replaceTrades([...latest, ...kept]));
+    this.techService.markTradesTime();
+    this.tradesRecalculatedAt.set(this.formatTime(this.techService.getTradesTime()));
+    this.showToast(`重算完成：${stocks.length - failedCodes.size} 檔${this.failedNote(failedCodes.size)}，共 ${this.trades().length} 筆紀錄`);
+  }
+
+  /** ISO 時間 → 12/23 10:50 */
+  private formatTime(iso: string): string {
+    const d = new Date(iso);
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${two(d.getMonth() + 1)}/${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  }
+
+  showMoreTrades(): void {
+    this.tradeLimit.update((n) => n + this.tradePageSize);
+  }
+
+  clearTradeFilters(): void {
+    this.searchKeyword.set('');
+    this.tradeStatusFilter.set('ALL');
+  }
+
+  clearScanFilters(): void {
+    this.searchKeyword.set('');
+    this.filterType.set('ALL');
+    this.filterByMa5Bias.set(false);
   }
 
   removeStockFromWatchlist(code: string, event?: Event): void {
     event?.stopPropagation();
+    const before = this.trades();
     this.techService.removeFromWatchlist(code);
     this.trades.set(this.techService.getStoredTrades());
-    this.watchlist.update((list) => list.filter((x) => x.code !== code));
-    this.showToast(`已移除股票代號 ${code} 的入選紀錄`);
+    this.showToast(`已移除 ${code} 的入選紀錄`, () => this.trades.set(this.techService.replaceTrades(before)));
   }
 
   isWatched(code: string): boolean {
@@ -626,9 +645,22 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
   selectStock(code: string): void {
     this.selectedStockCode.set(code);
+    this.scrollToDetail();
     // 還沒載入過 → 立刻單獨載入這一檔，不用排隊等背景更新
     const loaded = [...this.watchlist(), ...this.scannedStocks()].some((x) => x.code === code);
     if (!loaded) this.loadStockDetail(code);
+  }
+
+  private readonly detailPanel = viewChild<ElementRef<HTMLElement>>('detailPanel');
+
+  /** 窄螢幕的詳細資料排在清單下面，點了股票要捲過去才看得到 */
+  private scrollToDetail(): void {
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
+    this.detailPanel()?.nativeElement.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  scrollToTop(): void {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   /** 右側面板：選到的股票還在載入中 */
@@ -767,6 +799,8 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // ==========================================
   // 手動查詢新增 Dialog
   // ==========================================
+  private readonly stockCodeInput = viewChild<ElementRef<HTMLInputElement>>('stockCodeInput');
+
   openAddDialog(): void {
     this.newStockCode = '';
     this.manualSearchResult = null;
@@ -788,10 +822,10 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     this.manualSearchResult = null;
     this.manualSearchError = '';
 
-    const quote = this.allTwseStocks.find((q) => q.code === code);
+    const quote = this.allTwseStocks.find((q) => q.code === code || q.name.toUpperCase() === code);
     if (!quote) {
       this.isSearchingManual = false;
-      this.manualSearchError = `找不到股票代號「${code}」，請確認是否為台股上市的電子相關股票`;
+      this.manualSearchError = `找不到「${code}」，目前只支援上市的電子相關股票`;
       return;
     }
 
@@ -809,22 +843,16 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** 看查詢的這檔；有入選紀錄的話一併更新 */
   async confirmAddManualStock(): Promise<void> {
     if (!this.manualSearchResult) return;
     const { code, name } = this.manualSearchResult;
     this.closeAddDialog();
-    const count = await this.recordBacktest(code, name);
-    if (count === null) {
-      this.showToast(`${name} (${code}) 抓不到股價，請稍後再試`);
-      return;
-    }
-    if (count === 0) {
-      this.showToast(`${name} (${code}) ${this.periodLabel}沒有符合三條件的日子`);
-      return;
-    }
     this.selectStock(code);
-    this.activeTab.set('WATCHLIST');
-    this.showToast(`${name} (${code}) 回測完成，共 ${count} 筆入選紀錄`);
+    const count = await this.recordBacktest(code, name);
+    if (count !== null) {
+      this.showToast(`${name} (${code}) ${this.periodLabel}${count ? `有 ${count} 筆入選紀錄` : '沒有符合三條件的日子'}`);
+    }
   }
 
   // ==========================================
@@ -905,11 +933,19 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     return 'price-flat';
   }
 
-  private showToast(msg: string): void {
+  undoToast(): void {
+    this.toastUndo?.();
+    this.toastUndo = null;
+    this.toastMessage = '';
+  }
+
+  private showToast(msg: string, undo: (() => void) | null = null): void {
     this.toastMessage = msg;
+    this.toastUndo = undo;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toastMessage = '';
-    }, 3200);
+      this.toastUndo = null;
+    }, undo ? 8000 : 3200);
   }
 }

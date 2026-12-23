@@ -6,7 +6,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   selector: 'app-page-header',
   standalone: true,
   imports: [RouterLink, RouterLinkActive],
-  host: { class: 'sticky top-0 z-20 block' },
+  host: { class: 'block sm:sticky sm:top-0 sm:z-20' },
   template: `
     <header class="border-b border-[#e8dedd] bg-white px-4 sm:px-6 py-4 shadow-xs">
       <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">

@@ -27,7 +27,8 @@ export class TwseService {
       map((rows) => {
         if (!rows || rows.length === 0) return null;
         const latest = rows[rows.length - 1];
-        const index = this.toNumber(latest.TAIEX) ?? 49313.44;
+        const index = this.toNumber(latest.TAIEX);
+        if (index === null) return null;
         const change = this.toNumber(latest.Change) ?? 0;
         const turnoverVal = this.toNumber(latest.TradeValue) ?? 0;
         const turnover = Math.round(turnoverVal / 100000000); // 轉成「億」

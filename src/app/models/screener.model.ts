@@ -8,16 +8,6 @@ export type PriceDirection = 'UP' | 'DOWN' | 'FLAT';
 
 export type TradeStatusFilter = 'ALL' | 'HOLDING' | 'TAKE_PROFIT' | 'STOP_LOSS';
 
-export interface MarketOverview {
-  index: number;
-  change: number;
-  changePercent: number;
-  turnover: number;
-  risingCount: number;
-  fallingCount: number;
-  foreignNetBuy: number;
-}
-
 export type SignalState = 'POSITIVE' | 'NEGATIVE' | 'UNKNOWN';
 
 export interface PotentialSignal {
