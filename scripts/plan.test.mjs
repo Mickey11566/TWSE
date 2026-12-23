@@ -1,6 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import { buildPlan } from './plan.mjs';
 
 /** 平日的日期 YYYY/MM/DD */
@@ -58,6 +59,43 @@ test('收盤跌破才賣，隔天開盤成交；分得出停損和移動停利',
   assert.equal(loss.exitPrice, Number((rising[244] * 0.88 * 1.001).toFixed(2)));
   const gain = buildPlan([stock(1, {}, fall(320, 0.84))], upMarket).closed[0];
   assert.deepEqual([gain.exitReason, gain.exitDate], ['TRAILING', fullDates[321]]);
+});
+
+test('錢用完就不再叫人買，就算還有空位；錢不夠時寫實際能投入的比例', () => {
+  // 每檔都很穩，各要 12.5%，8 檔就用完；第 9 檔開始沒有錢
+  const calm = Array.from({ length: 10 }, (_, i) => stock(101 + i, { volatility: 1, volume: 1_000_000 + i * 1000 }));
+  const full = buildPlan(calm, upMarket);
+  assert.equal(full.holdings.length, 8);
+  assert.deepEqual(full.candidates.filter((c) => c.action === 'BUY'), []);
+  // 還沒開始買的前一天：前 8 檔各 12.5%，後面的先等
+  const firstDay = { ...upMarket, startIndex: DAYS - 1 };
+  const start = buildPlan(calm.map((s) => ({ ...s, history: { ...s.history, startIndex: DAYS - 1 } })), firstDay);
+  assert.deepEqual(start.candidates.map((c) => c.buyPercent), [...new Array(8).fill(12.5), 0, 0]);
+  // 一檔 5%、其他 12.5%：最後一檔只剩 7.5% 可以買
+  const mixed = [stock(1, { volatility: 5 }), ...calm.slice(0, 8)].map((s) => ({ ...s, history: { ...s.history, startIndex: DAYS - 1 } }));
+  const partly = buildPlan(mixed, firstDay).candidates;
+  assert.equal(partly.filter((c) => c.action === 'BUY').reduce((sum, c) => sum + c.buyPercent, 0), 100);
+  assert.equal(partly.filter((c) => c.action === 'BUY').at(-1).buyPercent, 7.5);
+});
+
+test('正在被處置的股票標示到哪一天，已經結束的不標', () => {
+  const last = fullDates.at(-1);
+  const plan = buildPlan([stock(1), stock(2), stock(3)], upMarket, new Map([['1', '2099/01/05'], ['2', last]]));
+  assert.deepEqual(plan.candidates.map((c) => [c.code, c.restrictedUntil]), [['1', '2099/01/05'], ['2', null], ['3', null]]);
+});
+
+test('規則定案後的成績：從定案日的收盤開始算', () => {
+  const original = PLAN_RULES.decidedOn;
+  try {
+    PLAN_RULES.decidedOn = fullDates.at(-11);
+    const { live } = buildPlan([stock(1)], upMarket);
+    assert.deepEqual([live.days, live.marketPercent], [10, 1]); // 每天漲 0.1%，10 天約 1%
+    assert.ok(live.percent > 0 && live.percent < live.marketPercent); // 只有一部分資金在股票上
+    PLAN_RULES.decidedOn = '2099/01/01';
+    assert.deepEqual(buildPlan([stock(1)], upMarket).live, { days: 0, percent: 0, marketPercent: 0 });
+  } finally {
+    PLAN_RULES.decidedOn = original;
+  }
 });
 
 test('執行計畫：最高價、出場價，以及在出場價賣掉是停利還是停損', () => {

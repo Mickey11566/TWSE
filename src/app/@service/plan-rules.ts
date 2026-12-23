@@ -18,6 +18,9 @@ export const PLAN_RULES = {
   ],
   stopLossPercent: 10, // 收盤比買進價低幾 % 就賣
   trailingPercent: 15, // 收盤從買進後最高收盤價回落幾 % 就賣
+  maxWeightPercent: 25, // 單一股票占總資金超過幾 % 就提醒減碼；回測年化幾乎不變，但一檔出事時傷害較小
+  checkDrawdownPercent: 30, // 總資金從最高點跌超過幾 % 就先停下來檢查；19 年回測最差 28%
+  decidedOn: '2026/12/23', // 規則定案日，之後的成績另外累計；改規則時要一起改
   feePercent: 0.1425, // 手續費，買賣各一次
   taxPercent: 0.3, // 證交稅，賣出時收
   slippagePercent: 0.2, // 滑價，買賣各一次；抓得比其他頁面高，寧可低估成績

@@ -1,3 +1,9 @@
+/** 資料是不是最新的提醒 */
+export interface FreshnessNote {
+  isWarning: boolean; // true：資料可能過期，不要照著做
+  text: string;
+}
+
 /** 出場原因：比買進價低太多、從最高點回落太多 */
 export type PlanExitReason = 'STOP' | 'TRAILING';
 
@@ -25,7 +31,9 @@ export interface PlanCandidate {
   volatility: number; // 平均每天震幅占股價幾 %
   averageAmount: number; // 20 日平均成交額（元）
   weightPercent: number; // 建議投入資金幾 %
-  action: 'BUY' | 'HOLDING' | 'WAIT'; // 明天要買、已經持有、沒有空位先等
+  action: 'BUY' | 'HOLDING' | 'WAIT'; // 明天要買、已經持有、沒有空位或沒有現金先等
+  buyPercent: number; // 明天實際投入總資金幾 %；現金不夠時會比建議的少，不用買是 0
+  restrictedUntil: string | null; // 處置到哪一天（撮合變慢、要先付錢，很難買）；沒被處置是 null
 }
 
 /** 已出場的交易 */
@@ -65,4 +73,5 @@ export interface PlanData {
     best: { code: string; name: string; returnPercent: number; annualWithout: number } | null;
   };
   marketStats: PlanStats; // 同期 0050 買進持有（含息）
+  live: { days: number; percent: number; marketPercent: number }; // 規則定案後的交易日數、累積報酬、同期 0050
 }

@@ -7,6 +7,10 @@
 
   <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     @if (data(); as d) {
+      @if (note(); as n) {
+        <p role="status" class="rounded-xl border px-4.5 py-3 text-sm font-bold" [class]="n.isWarning ? 'border-red-300 bg-red-50 text-red-800' : 'border-[#e2d5d3] bg-white text-body'">{{ n.text }}</p>
+      }
+
       <!-- 第一眼：能不能買、下個交易日要做什麼 -->
       <section
         class="rounded-xl border p-4.5 shadow-xs"
@@ -18,7 +22,7 @@
           @if (!d.market.isUp) { 手上的股票照出場價處理就好。 }
         </p>
 
-        <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日要做的事</h3>
+        <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日要做的事<span class="ml-2 text-xs font-normal text-muted">依 {{ d.dataDate }} 收盤計算</span></h3>
         @if (sells().length + buys().length === 0) {
           <p class="mt-1.5 text-sm text-body">不用動作。</p>
         } @else {
@@ -34,13 +38,15 @@
               <li>
                 <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
                 <app-stock-link [code]="c.code" [name]="c.name" />
-                <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.weightPercent }}%</span>
+                <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.buyPercent ?? c.weightPercent }}%@if (c.buyPercent < c.weightPercent - 0.1) {（現金不夠，原本建議 {{ c.weightPercent }}%）}</span>
+                @if (c.restrictedUntil) { <p class="mt-1 text-xs font-bold text-amber-900">處置中到 {{ c.restrictedUntil }}，很難買到。跳過，改買排名下一檔「先等」的。</p> }
               </li>
             }
           </ul>
           @if (buys().length) {
             <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
               <li>參考價是資料基準日的收盤價。開盤就直接買，不用等到這個價格；過去約八成的成交價差在 2% 以內。</li>
+              <li>開盤沒空，或只買得起零股：當天收盤前買也可以，回測平均還便宜 0.3%。</li>
               <li>比例看股票穩不穩，越穩買越多；算法在下面「今天的排名」。</li>
             </ul>
           }
@@ -80,6 +86,21 @@
         </article>
       </section>
 
+      @if (d.live; as live) {
+        <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 text-sm shadow-xs">
+          <h2 class="font-bold text-[#4a1c1c]">規則定案後的成績<span class="ml-2 text-xs font-normal text-muted">{{ rules.decidedOn }} 起</span></h2>
+          @if (live.days) {
+            <p class="mt-1.5">
+              操作單 <b class="font-mono" [class]="tone(live.percent)">{{ signed(live.percent) }}{{ live.percent | number: "1.1-1" }}%</b>，同期 0050
+              <b class="font-mono" [class]="tone(live.marketPercent)">{{ signed(live.marketPercent) }}{{ live.marketPercent | number: "1.1-1" }}%</b>（{{ live.days }} 個交易日）
+            </p>
+          } @else {
+            <p class="mt-1.5">下個交易日開始累計。</p>
+          }
+          <p class="mt-1 text-xs text-muted">上面的回測，規則是看過那段歷史才選的；這裡才看得出以後準不準，至少累積半年再判斷。</p>
+        </section>
+      }
+
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <div class="border-b border-[#e8dedd] p-4">
           <h2 class="text-sm font-bold text-[#4a1c1c]">今天的排名</h2>
@@ -96,6 +117,7 @@
               @if (d.candidates[0]; as first) {
                 <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
               }
+              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化只少約 0.6%，回撤一樣。但不要集中在少數幾檔：只買 3 檔，回撤會從 -23% 變成 -34%。</li>
             </ul>
           </div>
         </div>
@@ -118,6 +140,7 @@
                     <td class="px-4 py-2.5">
                       <span class="mr-2 inline-block w-5 text-right font-mono text-xs text-muted">{{ i + 1 }}</span>
                       <app-stock-link [code]="c.code" [name]="c.name" />
+                      @if (c.restrictedUntil) { <span class="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-2xs font-bold text-amber-900" [title]="'處置到 ' + c.restrictedUntil + '，很難買到'">處置中</span> }
                     </td>
                     <td class="px-3 text-right font-mono font-bold">{{ c.weightPercent | number: "1.1-1" }}%</td>
                     <td class="px-3 text-right text-xs" [class.font-bold]="c.action === 'BUY'" [class.price-up]="c.action === 'BUY'">{{ actions[c.action] }}</td>
@@ -144,6 +167,7 @@
               <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，隔天開盤賣。</li>
               <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或買進後最高收盤價 × {{ trailingRate }}（從高點回落 {{ rules.trailingPercent }}%）。</li>
               <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 19% 降到 13%～16%。</li>
+              <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 39%）。</li>
             </ul>
           </div>
         </div>
@@ -174,7 +198,10 @@
                     </td>
                     <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
                     <td class="px-3 text-right font-mono">{{ h.entryPrice | number }}</td>
-                    <td class="px-4 text-right font-mono">{{ h.weightPercent | number: "1.1-1" }}%</td>
+                    <td class="px-4 text-right font-mono">
+                      {{ h.weightPercent | number: "1.1-1" }}%
+                      @if (h.weightPercent >= rules.maxWeightPercent) { <span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 font-sans text-2xs font-bold text-amber-900">占太多</span> }
+                    </td>
                   </tr>
                   <!-- 執行計畫：收盤落在哪個區間、要做什麼；highPrice 是新欄位，舊資料沒有就不顯示 -->
                   @if (h.highPrice) {
@@ -290,6 +317,27 @@
         </details>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">最差會遇到什麼（2008～2026 年回測）</summary>
+          <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
+            <li>最久 <b>{{ worst.months }} 個月</b>沒有創新高（{{ worst.period }}）。</li>
+            <li>{{ worst.years }} 年裡有 <b>{{ worst.losingYears }} 年賠錢</b>；最差的連續 12 個月是 {{ worst.worst12Months }}。</li>
+            <li>最多<b>連賠 {{ worst.losingStreak }} 筆</b>，單日最多跌 {{ worst.worstDay }}。</li>
+            <li>總資金從最高點<b>跌超過 {{ rules.checkDrawdownPercent }}%，先停下來</b>檢查規則是不是失效了；回測最差是 {{ worst.worstDrawdown }}。</li>
+          </ul>
+        </details>
+
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用：消息面、籌碼面</summary>
+          <p class="mt-2">標準是年化提高、回撤也縮小，而且換一群股票也成立。都沒有達到，所以沒加。</p>
+          <ul class="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed">
+            <li><b>重大訊息</b>：19 年、157 萬則標題，分成接單、擴產、增資、訴訟等 16 類。優先買有好消息的、不買有壞消息的、出現壞消息就賣，年化最多只多 0.4%，回撤反而變大。</li>
+            <li><b>季報、庫藏股</b>：不買營業利益衰退的，上市電子股回撤少 2%；但用在上櫃電子股，年化從 14.7% 掉到 8.3%。</li>
+            <li><b>三大法人買賣超</b>：2008 年起的每週資料。不買法人賣超的、優先買法人買超的，年化最多只多 0.5%，回撤反而變大。</li>
+            <li><b>消息、籌碼、獲利一起看</b>：試了 9 種組合。最好的是「有壞消息而且法人賣超就不買」，年化多 0.7%、回撤差不多，但和運氣分不出來；換成非電子股，回撤變大 4%。</li>
+          </ul>
+        </details>
+
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">使用前要知道的限制</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li>近 5 年的年化特別高，不能當成以後的預期。</li>
@@ -298,7 +346,9 @@
             }
             <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[1].drawdown }} 變成 {{ longTerm[0].drawdown }}。</li>
             <li>不是每段時間都比較好：2017～2021 年年化約 13%，比三條件的 19% 差。</li>
+            <li>{{ rules.slots }} 檔全是電子股，產業一起跌時分散不了。</li>
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
+            <li>沒有算股利的所得稅和二代健保補充保費，實際會少一點。</li>
             <li>規則是看過歷史資料後選的，而且只算現在還上市的公司，成績偏樂觀。</li>
           </ul>
         </details>

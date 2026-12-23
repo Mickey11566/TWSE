@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of } from 'rxjs';
+import { freshnessNote } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
@@ -22,6 +23,9 @@ const LONG_TERM = [
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
+/** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
+const WORST = { months: 27, period: '2011/06～2013/09', losingYears: 4, years: 19, worst12Months: '-19%', losingStreak: 11, worstDay: '-7.8%', worstDrawdown: '-28%' };
+
 const EXIT_REASONS: Record<PlanExitReason, string> = { STOP: '停損', TRAILING: '從高點回落' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
 
@@ -32,6 +36,7 @@ const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDIN
   imports: [DecimalPipe, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
+  host: { '(document:visibilitychange)': 'refreshNow()' },
 })
 export class PlanComponent {
   readonly rules = PLAN_RULES;
@@ -42,6 +47,7 @@ export class PlanComponent {
   /** 一份占總資金幾 % */
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
+  readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
 
@@ -55,12 +61,23 @@ export class PlanComponent {
       ),
   );
 
+  /** 網頁放到隔天再打開時，要重新判斷資料是不是最新的 */
+  private readonly now = signal(new Date());
+  readonly note = computed(() => {
+    const plan = this.data();
+    return plan ? freshnessNote(plan.dataDate, this.now()) : null;
+  });
+
   /** 下個交易日開盤要賣、要買的 */
   readonly sells = computed(() => this.data()?.holdings.filter((h) => h.exitReason) ?? []);
   readonly buys = computed(() => this.data()?.candidates.filter((c) => c.action === 'BUY') ?? []);
 
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);
+
+  refreshNow(): void {
+    this.now.set(new Date());
+  }
 
   /** 用一檔股票示範建議資金怎麼算 */
   sizingExample(c: PlanCandidate): string {

@@ -50,6 +50,13 @@ const lossPrice = (h) => h.price * (1 - RULES.stopLossPercent / 100);
 const trailingPrice = (h) => h.high * (1 - RULES.trailingPercent / 100);
 const stopPrice = (h) => Math.max(lossPrice(h), trailingPrice(h));
 
+/** 這檔要投入多少錢；剩下的錢太少、買了也沒意義時回傳 0 */
+function affordable(equity, cash, volatility) {
+  const target = (equity * planWeight(volatility)) / 100;
+  const cost = Math.min(target, cash);
+  return cost < target * 0.3 ? 0 : cost;
+}
+
 /**
  * 從空手開始，每天照規則操作
  * @param days 每個交易日的 { date, isUp, candidates }，由舊到新
@@ -76,9 +83,8 @@ function simulate(days, isSkipped = () => false) {
       if (holding.size >= RULES.slots) break;
       const i = stock.index.get(date);
       if (i === undefined || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
-      const target = (equity * planWeight(volatility)) / 100;
-      const cost = Math.min(target, cash);
-      if (cost < target * 0.3) break; // 剩下的錢太少，買了也沒意義
+      const cost = affordable(equity, cash, volatility);
+      if (!cost) break;
       cash -= cost;
       const price = stock.opens[i];
       holding.set(stock.code, { stock, entryIndex: i, price, shares: cost / (price * BUY_COST), high: price, close: price, exitReason: null });
@@ -111,6 +117,27 @@ function curveStats(dates, curve) {
     drawdown = Math.min(drawdown, value / peak - 1);
   }
   return { annualPercent: round((total ** (1 / years) - 1) * 100, 1), totalPercent: round((total - 1) * 100, 1), maxDrawdownPercent: round(drawdown * 100, 1) };
+}
+
+/**
+ * 明天開盤要買哪幾檔：照順序補滿空位，錢用完就停
+ * 賣股票拿回的錢用今天收盤價估算
+ * @returns 代號 → 投入總資金的幾 %
+ */
+function nextBuys({ cash, equity, holding, orders }) {
+  const leaving = [...holding.values()].filter((h) => h.exitReason);
+  let free = RULES.slots - holding.size + leaving.length;
+  let money = cash + leaving.reduce((sum, h) => sum + h.shares * h.close * SELL_COST, 0);
+  const buys = new Map();
+  for (const { stock, volatility } of orders) {
+    if (holding.has(stock.code)) continue;
+    const cost = free > 0 ? affordable(equity, money, volatility) : 0;
+    if (!cost) break;
+    buys.set(stock.code, (cost / equity) * 100);
+    money -= cost;
+    free--;
+  }
+  return buys;
 }
 
 /** 扣掉成本後的報酬 % */
@@ -150,8 +177,9 @@ const toTrade = (h) => ({
 /**
  * @param stocks [{ code, name, history }]，history 是 parseYahooChart 的結果
  * @param market 0050 的 history
+ * @param restricted 正在被處置的股票：代號 → 處置到哪一天
  */
-export function buildPlan(stocks, market) {
+export function buildPlan(stocks, market, restricted = new Map()) {
   const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map(prepare);
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
@@ -173,13 +201,10 @@ export function buildPlan(stocks, market) {
   };
   const at = manyRuns();
 
-  // 明天買得到幾檔：扣掉明天要賣的之後，還有幾個空位
   const holdings = [...main.holding.values()].map((h) => toHolding(h, main.equity));
-  let free = RULES.slots - holdings.filter((h) => !h.exitReason).length;
+  const buys = nextBuys(main);
   const candidates = days.at(-1).candidates.slice(0, CANDIDATE_LIMIT).map(({ stock, volatility, amount }) => {
-    const isHolding = main.holding.has(stock.code);
-    const isBuy = !isHolding && days.at(-1).isUp && free > 0;
-    if (isBuy) free--;
+    const buyPercent = buys.get(stock.code) ?? 0;
     return {
       code: stock.code,
       name: stock.name,
@@ -187,7 +212,9 @@ export function buildPlan(stocks, market) {
       volatility: round(volatility),
       averageAmount: Math.round(amount),
       weightPercent: round(planWeight(volatility), 1),
-      action: isHolding ? 'HOLDING' : isBuy ? 'BUY' : 'WAIT',
+      action: main.holding.has(stock.code) ? 'HOLDING' : buyPercent ? 'BUY' : 'WAIT',
+      buyPercent: round(buyPercent, 1),
+      restrictedUntil: restricted.get(stock.code) > dates.at(-1) ? restricted.get(stock.code) : null,
     };
   });
 
@@ -196,6 +223,10 @@ export function buildPlan(stocks, market) {
   const losses = closed.filter((t) => t.returnPercent <= 0);
   const [best] = [...wins].sort((a, b) => b.returnPercent - a.returnPercent);
   const scale = market.closes.at(-1) / marketCloses.at(-1);
+  // 定案日以前是回測（看過那段歷史才選的規則），以後的成績才看得出準不準
+  const decided = Math.max(0, dates.findLastIndex((d) => d <= RULES.decidedOn));
+  const growth = (list) => round((list.at(-1) / list[decided] - 1) * 100, 1);
+  const marketCurve = marketCloses.slice(-dates.length);
   return {
     startDate: dates[0],
     market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: days.at(-1).isUp },
@@ -213,6 +244,7 @@ export function buildPlan(stocks, market) {
       averageLossPercent: round(average(losses.map((t) => t.returnPercent)), 1),
       best: best ? { code: best.code, name: best.name, returnPercent: best.returnPercent, annualWithout: manyRuns(best.code)('annualPercent', 0.5) } : null,
     },
-    marketStats: curveStats(dates, marketCloses.slice(-dates.length)),
+    marketStats: curveStats(dates, marketCurve),
+    live: { days: dates.length - 1 - decided, percent: growth(main.curve), marketPercent: growth(marketCurve) },
   };
 }

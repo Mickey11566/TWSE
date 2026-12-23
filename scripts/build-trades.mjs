@@ -89,6 +89,21 @@ async function noShortCodes(stocks) {
   }
 }
 
+/** 正在被處置的股票：代號 → 處置到哪一天；抓不到就不標示 */
+async function restrictedStocks() {
+  const result = new Map();
+  try {
+    for (const row of await getJson(`${TWSE}/announcement/punish`)) {
+      const [, year, month, day] = /～(\d+)\/(\d+)\/(\d+)/.exec(row.DispositionPeriod) ?? [];
+      const until = `${Number(year) + 1911}/${month}/${day}`;
+      if (day && until > (result.get(row.Code) ?? '')) result.set(row.Code, until);
+    }
+  } catch (e) {
+    console.warn(`::warning::處置股清單抓不到，網頁先不標示：${e.message}`);
+  }
+  return result;
+}
+
 /** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄；market 是 0050 */
 function compareStrategies(results, market) {
   try {
@@ -125,13 +140,17 @@ async function build() {
   const dataDate = results.map((r) => r.history.fullDates.at(-1)).sort().at(-1) ?? '';
   const trades = results.flatMap((r) => r.trades);
   trades.sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
-  const [market, noShortSelling] = await Promise.all([loadHistory('0050').catch(() => null), noShortCodes(stocks)]);
+  const [market, noShortSelling, restricted] = await Promise.all([
+    loadHistory('0050').catch(() => null),
+    noShortCodes(stocks),
+    restrictedStocks(),
+  ]);
   const info = { generatedAt: new Date().toISOString(), dataDate };
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
   await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
   await saveOrKeepLive(PLAN_FILE, 'holdings', () => {
     if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
-    return { ...info, ...buildPlan(results, market) };
+    return { ...info, ...buildPlan(results, market, restricted) };
   });
 }
 

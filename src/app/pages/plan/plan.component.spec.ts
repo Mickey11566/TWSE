@@ -10,7 +10,7 @@ const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHoldi
   highPrice: 104, stopPrice: 90, stopBasis: 'STOP', stopReturnPercent: -10.9, exitReason,
 });
 const candidate = (code: string, name: string, action: PlanCandidate['action']): PlanCandidate => ({
-  code, name, lastPrice: 50, volatility: 3, averageAmount: 50_000_000, weightPercent: 8.3, action,
+  code, name, lastPrice: 50, volatility: 3, averageAmount: 50_000_000, weightPercent: 8.3, action, buyPercent: action === 'BUY' ? 8.3 : 0, restrictedUntil: null,
 });
 const plan: PlanData = {
   generatedAt: '2026-01-05T10:00:00Z',
@@ -26,6 +26,7 @@ const plan: PlanData = {
     best: { code: '4000', name: '大賺的', returnPercent: 900, annualWithout: 20 },
   },
   marketStats: { annualPercent: 20, totalPercent: 150, maxDrawdownPercent: -34 },
+  live: { days: 0, percent: 0, marketPercent: 0 },
 };
 
 describe('PlanComponent', () => {
@@ -79,6 +80,43 @@ describe('PlanComponent', () => {
     expect(text).toContain('收盤超過220（創新高）續抱，出場價提高');
     expect(text).toContain('＝買進價100×0.990～104');
     expect(text).toContain('＝買進價100×0.9，已扣掉配息85～104');
+  });
+
+  it('資料過期時最上面警告不要照著做，剛更新就不提醒', () => {
+    jasmine.clock().install();
+    try {
+      jasmine.clock().mockDate(new Date('2026-01-06T20:00:00+08:00'));
+      expect(render(plan)).toContain('資料只到2026/01/05，2026/01/06的還沒更新，或那天休市。確認後再照著做。');
+      TestBed.resetTestingModule();
+      jasmine.clock().mockDate(new Date('2026-01-05T20:00:00+08:00'));
+      expect(render(plan)).not.toContain('還沒更新');
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
+  it('現金不夠時，寫出實際能投入的比例', () => {
+    const text = render({ ...plan, candidates: [{ ...candidate('2000', '錢不夠的', 'BUY'), buyPercent: 4.1 }] });
+    expect(text).toContain('參考價50，投入總資金的4.1%（現金不夠，原本建議8.3%）');
+    TestBed.resetTestingModule();
+    expect(render(plan)).not.toContain('現金不夠');
+  });
+
+  it('處置中的股票提醒跳過；單一股票占太多時標示', () => {
+    const text = render({
+      ...plan,
+      holdings: [{ ...holding('太多的', null), weightPercent: 26 }],
+      candidates: [{ ...candidate('2000', '處置的', 'BUY'), restrictedUntil: '2026/01/12' }],
+    });
+    expect(text).toContain('處置中到2026/01/12，很難買到。跳過，改買排名下一檔');
+    expect(text).toContain('26.0%占太多');
+  });
+
+  it('規則定案後的成績另外列出；第一天還沒有資料', () => {
+    expect(render(plan)).toContain('規則定案後的成績2026/12/23起下個交易日開始累計');
+    TestBed.resetTestingModule();
+    const text = render({ ...plan, live: { days: 12, percent: 3.4, marketPercent: -1.2 } });
+    expect(text).toContain('操作單+3.4%，同期0050-1.2%（12個交易日）');
   });
 
   it('資料格式不對時顯示讀不到', () => {
