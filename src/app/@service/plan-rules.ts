@@ -22,13 +22,23 @@ export const PLAN_RULES = {
   trailingPercent: 15, // 收盤從買進後最高收盤價回落幾 % 就賣；籌碼偏強、偏弱時改用 chip 裡的數字
   /** 跌破出場價那天常常跌過頭：先等一根紅K（收盤高於開盤），隔天開盤再賣；等滿這麼多個交易日還沒收紅也賣 */
   exitWaitDays: 3,
-  /** 爆量見頂：量突然暴增、盤中創新高，收盤卻掉到當天的下半部，代表有人趁高點大量賣出 */
-  climax: {
-    volumeTimes: 4, // 成交量超過前 20 天平均的幾倍
-    highDays: 60, // 盤中創幾個交易日的新高
-    closePosition: 0.5, // 收盤在當天高低點之間的位置，低於這個比例算收在下半部
-    days: 10, // 發生後幾個交易日內（含當天）停利縮緊
-    tightenPercent: 5, // 停利的回落幅度少幾個百分點
+  /** 警訊：轉弱或過熱。有任何一項，停利的回落幅度就少幾個百分點；同時有好幾項也只算一次 */
+  warning: {
+    tightenPercent: 5, // 少幾個百分點
+    revenueMonths: 3, // 營收轉弱：近幾個月的營收合計，比去年同期少
+    farPercent: 50, // 漲太多：收盤比季線（marketMaDays 日均線）高幾 % 以上
+    days: 10, // 下面兩種發生後，幾個交易日內（含當天）都算
+    /** 爆量長黑：一天大跌又爆量，代表有人急著賣 */
+    plunge: {
+      dropPercent: 5, // 一天跌超過幾 %
+      volumeTimes: 2, // 成交量超過前 20 天平均的幾倍
+    },
+    /** 爆量見頂：量突然暴增、盤中創新高，收盤卻掉到當天的下半部，代表有人趁高點大量賣出 */
+    climax: {
+      volumeTimes: 4, // 成交量超過前 20 天平均的幾倍
+      highDays: 60, // 盤中創幾個交易日的新高
+      closePosition: 0.5, // 收盤在當天高低點之間的位置，低於這個比例算收在下半部
+    },
   },
   /** 籌碼狀態：每週更新一次，整週都用「上一週」的資料。附近的數字成績差不多，不要再微調 */
   chip: {
@@ -78,11 +88,11 @@ export function chipState(flowPercent: number | null, marginPercent: number | nu
   return 'NORMAL';
 }
 
-/** 這個狀態下，收盤從最高點回落幾 % 就賣；最近爆量見頂的再縮緊 */
-export function trailingPercentOf(state: ChipState, isClimax = false): number {
+/** 這個狀態下，收盤從最高點回落幾 % 就賣；有警訊的再縮緊 */
+export function trailingPercentOf(state: ChipState, hasWarning = false): number {
   const { weakTrailingPercent, strongTrailingPercent } = PLAN_RULES.chip;
   const percent = { STRONG: strongTrailingPercent, NORMAL: PLAN_RULES.trailingPercent, WEAK: weakTrailingPercent }[state];
-  return isClimax ? percent - PLAN_RULES.climax.tightenPercent : percent;
+  return hasWarning ? percent - PLAN_RULES.warning.tightenPercent : percent;
 }
 
 /** 建議投入資金的比例 %；籌碼偏強的多買一點 */

@@ -11,9 +11,10 @@ import {
   parseYahooChart,
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
-import { keepRecentWeeks, newerChips, updateChips } from './chips.mjs';
+import { keepWeeksFor, newerChips, updateChips } from './chips.mjs';
 import { fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
+import { newerRevenue, updateRevenue } from './revenue.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
 const OUT = new URL('../public/data/', import.meta.url);
@@ -22,7 +23,8 @@ const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
 const PLAN_FILE = 'plan.json'; // 操作單
 const CHIPS_FILE = 'chips.json'; // 操作單用的籌碼歷史，每週一筆
 const CHIPS_SEED = new URL('./chips-seed.json', import.meta.url); // 線上沒有籌碼歷史時，從這份開始補
-const CHIP_WEEKS = 300; // 5 年回測，加上往前看的 13 週，再多留一點
+const REVENUE_FILE = 'revenue.json'; // 操作單用的營收歷史，每月一筆
+const REVENUE_SEED = new URL('./revenue-seed.json', import.meta.url); // 線上沒有營收歷史時，從這份開始補
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
@@ -31,18 +33,20 @@ const headers = {
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
 };
 
-/** 抓 JSON，失敗時最多重試 2 次 */
-async function getJson(url, retries = 2) {
+/** 抓資料，失敗時最多重試 2 次；read 決定要讀成 JSON 還是文字 */
+async function get(url, read, retries) {
   try {
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    return await read(res);
   } catch (e) {
     if (retries === 0) throw new Error(`${url} ${e.message}`);
     await new Promise((r) => setTimeout(r, 1500));
-    return getJson(url, retries - 1);
+    return get(url, read, retries - 1);
   }
 }
+const getJson = (url, retries = 2) => get(url, (res) => res.json(), retries);
+const getText = (url, retries = 2) => get(url, (res) => res.text(), retries);
 
 /** 上市電子股，不含 ETF（和網頁的篩選條件相同） */
 async function electronicStocks() {
@@ -140,7 +144,15 @@ async function loadChips(stocks, tradingDates) {
     today: twNow.slice(0, 10).replaceAll('-', '/'),
     getJson: (url) => getJson(url, 1),
   });
-  return keepRecentWeeks(chips, CHIP_WEEKS);
+  return keepWeeksFor(chips, PLAN_RULES.simulateFrom);
+}
+
+/** 營收歷史：從線上那份（或內建的）接著補到最新一個月；抓不到就先用舊的 */
+async function loadRevenue(stocks) {
+  const live = await getJson(LIVE + REVENUE_FILE).catch(() => null);
+  const seed = JSON.parse(await readFile(REVENUE_SEED, 'utf8'));
+  const codes = stocks.map((s) => s.code);
+  return updateRevenue(newerRevenue(live, seed), { codes, today: twNow.slice(0, 10).replaceAll('-', '/'), getText, getJson });
 }
 
 /** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄；market 是 0050 */
@@ -193,10 +205,11 @@ async function build() {
   await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
     if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
-    const chips = await loadChips(stocks, market.fullDates);
+    const [chips, revenue] = await Promise.all([loadChips(stocks, market.fullDates), loadRevenue(stocks)]);
     await save(CHIPS_FILE, chips);
-    console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週`);
-    return { ...info, ...buildPlan(results, market, restricted, chips) };
+    await save(REVENUE_FILE, revenue);
+    console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週；營收到 ${revenue.months.at(-1)}`);
+    return { ...info, ...buildPlan(results, market, restricted, chips, revenue) };
   });
 }
 

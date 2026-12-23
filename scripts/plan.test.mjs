@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import { buildPlan } from './plan.mjs';
+import { shiftMonth } from './revenue.mjs';
 
 /** 平日的日期 YYYY/MM/DD */
 const DAYS = 330;
@@ -111,14 +112,38 @@ test('爆量見頂後 10 個交易日內，停利縮緊 5 個百分點；只有�
     s.history.highs = s.history.highs.map((h, i) => (i === day ? h * high : h));
     s.history.lows = s.history.lows.map((l, i) => (i === day ? l * low : l));
     const [h] = buildPlan([s], upMarket).holdings;
-    return [h.stopPrice, h.climaxDate, h.chip.trailingPercent, h.stopBasis];
+    return [h.stopPrice, h.warnings.map((w) => `${w.type} ${w.date}`).join(), h.chip.trailingPercent, h.stopBasis];
   };
   const top = rising[320];
-  assert.deepEqual(spike(325, 5), [two(top * 0.9), fullDates[325], 10, 'TRAILING']);
-  assert.deepEqual(spike(325, 3), [two(top * 0.85), null, 15, 'TRAILING']); // 量不夠大
-  assert.deepEqual(spike(325, 5, 1.02, 0.9), [two(top * 0.85), null, 15, 'TRAILING']); // 收在當天的上半部
+  assert.deepEqual(spike(325, 5), [two(top * 0.9), `CLIMAX ${fullDates[325]}`, 10, 'TRAILING']);
+  assert.deepEqual(spike(325, 3), [two(top * 0.85), '', 15, 'TRAILING']); // 量不夠大
+  assert.deepEqual(spike(325, 5, 1.02, 0.9), [two(top * 0.85), '', 15, 'TRAILING']); // 收在當天的上半部
   // 超過 10 天：幅度恢復，但出場價只升不降
-  assert.deepEqual(spike(318, 5), [two(top * 0.9), null, 15, 'KEPT']);
+  assert.deepEqual(spike(318, 5), [two(top * 0.9), '', 15, 'KEPT']);
+});
+
+test('四種警訊各自都會縮緊 5 個百分點；同時有好幾種也只縮一次', () => {
+  const months = Array.from({ length: 26 }, (_, i) => shiftMonth('2025/02', i - 25));
+  /** 最近 3 個月的營收是去年同期的幾倍 */
+  const revenueOf = (rate) => ({ months, revenue: { 1: months.map((_, i) => (i > 22 ? 1000 * rate : 1000)) } });
+  const flat = rising.map((c, i) => (i > 320 ? rising[320] : c));
+  /** 第 325 天跌到幾倍、量放大幾倍 */
+  const plunge = (rate, volume) => {
+    const s = stock(1, {}, flat.map((c, i) => (i >= 325 ? c * rate : c)));
+    s.history.volumes = s.history.volumes.map((v, i) => (i === 325 ? v * volume : v));
+    return s;
+  };
+  const view = (s, revenue) => {
+    const [h] = buildPlan([s], upMarket, new Map(), null, revenue).holdings;
+    return [h.chip.trailingPercent, h.warnings.map((w) => [w.type, w.percent ?? w.date].join(' '))];
+  };
+  assert.deepEqual(view(stock(1, {}, flat), revenueOf(1)), [15, []]);
+  assert.deepEqual(view(stock(1, {}, flat), revenueOf(0.8)), [10, ['REVENUE -20']]);
+  assert.deepEqual(view(plunge(0.94, 3)), [10, [`PLUNGE ${fullDates[325]}`]]);
+  assert.deepEqual([view(plunge(0.94, 1.5)), view(plunge(0.96, 3))], [[15, []], [15, []]]); // 量不夠大、跌不夠多
+  const far = stock(1, {}, rising.map((c, i) => (i >= 325 ? c * 1.9 : c))); // 才漲幾天，季線還沒跟上
+  assert.equal(view(far)[1][0].split(' ')[0], 'FAR');
+  assert.deepEqual(view(plunge(0.94, 3), revenueOf(0.8)), [10, ['REVENUE -20', `PLUNGE ${fullDates[325]}`]]);
 });
 
 test('錢用完就不再叫人買，就算還有空位；錢不夠時寫實際能投入的比例', () => {
@@ -170,8 +195,8 @@ test('執行計畫：最高價、出場價，以及在出場價賣掉是停利�
   const small = plan(rising.map((c, i) => (i > 260 ? rising[260] : c)));
   assert.deepEqual([small.highPrice, small.stopPrice, small.stopReturnPercent], [two(rising[260]), two(entry * 0.9), net(entry * 0.9)]);
   // 大漲之後：改用最高價回落 15%，賣掉是賺的
-  const high = rising.at(-1) * 1.5;
-  const big = plan(rising.map((c, i) => (i > 300 ? c * 1.5 : c)));
+  const high = rising.at(-1) * 1.3;
+  const big = plan(rising.map((c, i) => (i > 300 ? c * 1.3 : c)));
   assert.deepEqual([big.highPrice, big.stopPrice, big.stopReturnPercent], [two(high), two(high * 0.85), net(high * 0.85)]);
   assert.deepEqual([small.stopBasis, big.stopBasis], ['STOP', 'TRAILING']);
   assert.ok(small.stopReturnPercent < 0 && big.stopReturnPercent > 0);

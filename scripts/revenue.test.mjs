@@ -1,0 +1,67 @@
+// 執行：npm run test:scripts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dailyRevenueGrowth, latestMonth, newerRevenue, parseCsv, shiftMonth, updateRevenue } from './revenue.mjs';
+
+const HEADER = '\uFEFF出表日期,資料年月,公司代號,公司名稱,產業別,營業收入-當月營收,營業收入-上月營收,備註';
+/** 觀測站的 CSV：1000 這家的營收可以指定，其他湊滿家數 */
+const csv = (month, value, count = 600) =>
+  [HEADER, ...Array.from({ length: count }, (_, i) => `"115/12/11","${month}","${1000 + i}","公司${i}","半導體業","${i ? 5 : value}","4","新產品,客戶需求增加"`)].join('\r\n');
+const range = (from, count) => Array.from({ length: count }, (_, i) => shiftMonth(from, i));
+
+test('月份加減會跨年；11 日起才知道上個月的營收', () => {
+  assert.deepEqual([shiftMonth('2026/01', -1), shiftMonth('2026/11', 3), shiftMonth('2026/03', -12)], ['2025/12', '2027/02', '2025/03']);
+  assert.deepEqual(['2026/12/10', '2026/12/11', '2026/01/10', '2026/01/31'].map(latestMonth), ['2026/10', '2026/11', '2025/11', '2025/12']);
+});
+
+test('讀觀測站的 CSV：備註有逗號也不影響；月份不對、家數太少就不採用', () => {
+  const values = parseCsv(csv('115/11', 1234), '2026/11');
+  assert.deepEqual([values.get('1000'), values.get('1001'), values.size], [1234, 5, 600]);
+  assert.throws(() => parseCsv(csv('115/10', 1234), '2026/11'), /不是 2026\/11/);
+  assert.throws(() => parseCsv(csv('115/11', 1234, 20), '2026/11'), /不完整/);
+});
+
+test('補上缺的月份，並更新最新一個月；新上市的股票前面補 null', async () => {
+  const urls = [];
+  const getText = async (url) => {
+    urls.push(/_(\d+_\d+)\.csv/.exec(url)[1]);
+    return csv(`115/${/_(\d+)\.csv/.exec(url)[1].padStart(2, '0')}`, 1000 + Number(/_(\d+)\.csv/.exec(url)[1]));
+  };
+  const store = { months: ['2026/08', '2026/09'], revenue: { 1000: [1, 2] } };
+  const run = (today) => updateRevenue(store, { codes: ['1000', '9999', '1001'], today, getText, getJson: null });
+  const result = await run('2026/12/11');
+  assert.deepEqual([result.months, urls], [['2026/08', '2026/09', '2026/10', '2026/11'], ['115_10', '115_11']]);
+  assert.deepEqual([result.revenue[1000], result.revenue[1001], result.revenue[9999]], [[1, 2, 1010, 1011], [null, null, 5, 5], [null, null, null, null]]);
+  assert.deepEqual(store.months.length, 2); // 不改到原本的資料
+  // 已經是最新的：還是重抓那個月，公司可能更正
+  assert.deepEqual((await run('2026/11/10')).revenue[1000], [1, 1009]);
+});
+
+test('觀測站抓不到就改用開放資料；都抓不到就先用舊的', async () => {
+  const store = { months: ['2026/10'], revenue: { 1000: [7] } };
+  const rows = Array.from({ length: 600 }, (_, i) => ({ 資料年月: '11511', 公司代號: String(1000 + i), '營業收入-當月營收': '9' }));
+  const fail = async () => {
+    throw new Error('連不上');
+  };
+  const run = (getJson) => updateRevenue(store, { codes: [], today: '2026/12/20', getText: fail, getJson });
+  assert.deepEqual(await run(async () => rows), { months: ['2026/10', '2026/11'], revenue: { 1000: [7, 9] } });
+  assert.deepEqual(await run(fail), store);
+  assert.deepEqual(await run(async () => rows.map((r) => ({ ...r, 資料年月: '11510' }))), store); // 開放資料還沒更新
+});
+
+test('近 3 個月營收和去年同期比；11 日才換成新的月份，資料不夠是 null', () => {
+  const months = range('2025/07', 17); // 到 2026/11
+  // 去年 9～11 月合計 300，今年 9～11 月合計 270；8～10 月合計 330 對 300
+  const now = { '2026/08': 130, '2026/09': 100, '2026/10': 100, '2026/11': 70 };
+  const store = { months, revenue: { 1000: months.map((m) => now[m] ?? 100), 2000: months.map((_, i) => (i > 10 ? 100 : null)) } };
+  const growth = (code, ...dates) => dailyRevenueGrowth(store, code, dates).map((v) => v && Number(v.toFixed(1)));
+  assert.deepEqual(growth('1000', '2026/12/10', '2026/12/11'), [10, -10]);
+  assert.deepEqual(growth('1000', '2027/01/20'), [-10]); // 新的月份還沒抓到，先用手上最新的
+  assert.deepEqual([growth('2000', '2026/12/11'), growth('9999', '2026/12/11')], [[null], [null]]);
+  assert.deepEqual(dailyRevenueGrowth(null, '1000', ['2026/12/11']), [null]);
+});
+
+test('歷史檔挑比較新的，格式不對的不用', () => {
+  const [a, b] = [{ months: ['2026/10'], revenue: {} }, { months: ['2026/11'], revenue: {} }];
+  assert.deepEqual([newerRevenue(a, b), newerRevenue(null, a), newerRevenue('<html>', { months: [] })], [b, a, null]);
+});

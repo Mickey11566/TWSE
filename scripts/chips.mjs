@@ -112,10 +112,12 @@ export async function updateChips(chips, { codes, tradingDates, today, getJson, 
   return result;
 }
 
-/** 只留最近幾週，檔案才不會越來越大 */
-export function keepRecentWeeks(chips, count) {
-  const cut = (all) => Object.fromEntries(Object.entries(all).map(([code, list]) => [code, list.slice(-count)]));
-  return { weeks: chips.weeks.slice(-count), flow: cut(chips.flow), margin: cut(chips.margin) };
+/** 模擬從某一天開始，只留下算得到那天的週數；再往前的刪掉，檔案才不會越來越大 */
+export function keepWeeksFor(chips, startDate) {
+  const first = weekNumber(startDate) - RULES.flowWeeks - MAX_MISSING_WEEKS;
+  const from = Math.max(0, chips.weeks.findIndex((week) => weekNumber(week) >= first));
+  const cut = (all) => Object.fromEntries(Object.entries(all).map(([code, list]) => [code, list.slice(from)]));
+  return { weeks: chips.weeks.slice(from), flow: cut(chips.flow), margin: cut(chips.margin) };
 }
 
 const UNKNOWN = { state: chipState(null, null), flowPercent: null, marginPercent: null };

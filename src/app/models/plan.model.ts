@@ -18,7 +18,14 @@ export interface PlanChip {
   state: ChipState;
   flowPercent: number | null; // 法人近 13 週買賣超占成交量幾 %；正數是買超，沒資料是 null
   marginPercent: number | null; // 融資使用率 %；沒資料或不能融資是 null
-  trailingPercent: number; // 收盤從最高點回落幾 % 就賣；最近爆量見頂的已經縮緊
+  trailingPercent: number; // 收盤從最高點回落幾 % 就賣；有警訊的已經縮緊
+}
+
+/** 警訊：REVENUE 營收轉弱、FAR 比季線高太多、CLIMAX 爆量見頂、PLUNGE 爆量長黑 */
+export interface PlanWarning {
+  type: 'REVENUE' | 'FAR' | 'CLIMAX' | 'PLUNGE';
+  percent?: number; // REVENUE：近 3 個月營收比去年同期多幾 %（負數）；FAR：比季線高幾 %
+  date?: string; // CLIMAX、PLUNGE 發生的日期
 }
 
 /** 模擬持股；價格是實際股價，報酬含股利、已扣成本 */
@@ -36,7 +43,7 @@ export interface PlanHolding {
   stopReturnPercent: number; // 在出場價賣掉的報酬；大於 0 是停利，小於 0 是停損
   exitReason: PlanExitReason | null; // 有值代表下個交易日開盤要賣
   waitedDays?: number | null; // 已經跌破出場價、在等收紅，等了幾個交易日（跌破當天是 0）；沒跌破或要賣了是 null
-  climaxDate?: string | null; // 最近一次爆量見頂的日期，停利縮緊中；沒有是 null
+  warnings?: PlanWarning[]; // 今天有哪些警訊，停利縮緊中；舊資料沒有
   chip?: PlanChip; // 舊資料沒有
 }
 
@@ -52,6 +59,7 @@ export interface PlanCandidate {
   buyPercent: number; // 明天實際投入總資金幾 %；現金不夠時會比建議的少，不用買是 0
   restrictedUntil: string | null; // 處置到哪一天（撮合變慢、要先付錢，很難買）；沒被處置是 null
   chip?: PlanChip; // 舊資料沒有
+  warnings?: PlanWarning[]; // 舊資料沒有
 }
 
 /** 已出場的交易 */
@@ -111,6 +119,7 @@ export interface PlanData {
   dataDate: string; // 股價到哪一天
   startDate: string; // 回測從哪一天開始
   chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
+  revenueMonth?: string | null; // 營收用到哪個月 YYYY/MM
   market: { close: number; average: number; isUp: boolean }; // 0050 收盤、季線（實際股價）
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];

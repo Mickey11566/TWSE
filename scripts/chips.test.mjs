@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyChips, isChips, keepRecentWeeks, missingWeeks, newerChips, parseFlow, parseMargin, updateChips, weekNumber } from './chips.mjs';
+import { dailyChips, isChips, keepWeeksFor, missingWeeks, newerChips, parseFlow, parseMargin, updateChips, weekNumber } from './chips.mjs';
 
 /** 從 2024/01/01（週一）開始的平日 */
 const weekdays = (weeks) =>
@@ -127,11 +127,20 @@ test('證交所沒有那一週的資料：最新一週等下次再補，更早�
   assert.deepEqual((await run((day) => day > 13, weekdays(4))).weeks, ['2024/01/05', '2024/01/12']);
 });
 
-test('歷史檔：挑比較新的、格式不對的不用、只留最近幾週', () => {
+test('歷史檔：挑比較新的、格式不對的不用', () => {
   const [a, b] = [{ weeks: ['2024/01/05'], flow: {}, margin: {} }, { weeks: ['2024/01/12'], flow: {}, margin: {} }];
   assert.equal(newerChips(a, b), b);
   assert.equal(newerChips(null, a), a);
   assert.equal(newerChips({ weeks: [] }, '<html>'), null);
   assert.equal(isChips({ weeks: ['2024/01/05'] }), false);
-  assert.deepEqual(keepRecentWeeks({ weeks: ['a', 'b', 'c'], flow: { 1: [1, 2, 3] }, margin: { 1: [4, 5, 6] } }, 2), { weeks: ['b', 'c'], flow: { 1: [2, 3] }, margin: { 1: [5, 6] } });
+});
+
+test('歷史檔再長，也要留著模擬第一天用得到的週數', () => {
+  const chips = chipsOf((i) => i, (i) => 100 + i);
+  // 第 18 週開始模擬：往前看 13 週，再多留 3 週，所以從第 2 週開始留
+  const kept = keepWeeksFor(chips, fullDates[17 * 5]);
+  assert.deepEqual([kept.weeks[0], kept.weeks.length, kept.flow[1][0], kept.margin[1][0]], [fridays(WEEKS)[1], 19, 1, 101]);
+  const state = (data) => dailyChips(data, '1', history).slice(17 * 5);
+  assert.deepEqual(state(kept), state(chips));
+  assert.equal(keepWeeksFor(chips, fullDates[0]).weeks.length, WEEKS);
 });

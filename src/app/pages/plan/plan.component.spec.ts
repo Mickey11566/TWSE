@@ -62,9 +62,17 @@ describe('PlanComponent', () => {
     expect(text).not.toContain('不用動作。');
   });
 
-  it('最近爆量見頂的持股會標示日期', () => {
-    const text = render({ ...plan, holdings: [{ ...holding('爆量的', null), climaxDate: '2026/01/02' }] });
-    expect(text).toContain('01/02爆量見頂');
+  it('有警訊的持股和候選股都標出是哪一種，並說明四種警訊', () => {
+    const text = render({
+      ...plan,
+      revenueMonth: '2025/11',
+      holdings: [{ ...holding('爆量的', null), warnings: [{ type: 'REVENUE', percent: -12.3 }, { type: 'CLIMAX', date: '2026/01/02' }] }],
+      candidates: [{ ...candidate('2000', '漲太多的', 'WAIT'), warnings: [{ type: 'FAR', percent: 61.7 }, { type: 'PLUNGE', date: '2026/01/05' }] }],
+    });
+    expect(text).toContain('營收年減12.3%01/02爆量見頂');
+    expect(text).toContain('比季線高62%01/05爆量長黑');
+    expect(text).toContain('四種警訊：有任何一種，上面的回落幅度都再少5%');
+    expect(text).toContain('目前用到2025/11，每月11日換新的一個月');
   });
 
   it('大盤在季線下：提醒先不買，沒有要賣的就不用動作', () => {
