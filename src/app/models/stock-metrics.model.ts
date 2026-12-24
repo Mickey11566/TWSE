@@ -13,6 +13,7 @@ export interface InstitutionalFlow {
 
 export interface DailyInstitutionalData {
   date: string;
+  isPreliminary: boolean; // 初版還沒含鉅額交易，證交所約 19:30 更新
   byCode: Map<string, InstitutionalFlow>;
 }
 
@@ -27,4 +28,5 @@ export interface TwseInstitutionalResponse {
   stat?: string;
   fields?: string[];
   data?: string[][];
+  notes?: string[]; // 報表下方的說明，會寫含不含鉅額交易
 }

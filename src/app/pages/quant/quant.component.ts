@@ -2,7 +2,9 @@ import { Component, computed, inject, linkedSignal, ChangeDetectionStrategy } fr
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { updateChips } from '../../@service/chip-label';
 import { clarifyReport, reportDate } from '../../@service/clarify-report';
+import { InstitutionalService } from '../../@service/institutional.service';
 import { removeBaseline } from '../../@service/remove-baseline';
 import { ReportService } from '../../@service/report.service';
 import { StockInfoService } from '../../@service/stock-info.service';
@@ -40,6 +42,7 @@ const CARD_STATS = ['年化報酬率', '最大回撤', 'Sharpe Ratio'];
 })
 export class QuantComponent {
   private readonly reports = inject(ReportService);
+  private readonly institutional = inject(InstitutionalService);
 
   readonly tabs = TABS;
   readonly base = BASE;
@@ -90,6 +93,13 @@ export class QuantComponent {
             // 總覽頁自己沒有日期，用卡片報表的
             date: reportDate(report) || cards.find((c) => c.date)?.date,
           })),
+        ),
+      ),
+      // 先顯示報表，抓到最新的籌碼再換上去
+      switchMap((state) =>
+        this.institutional.chips$.pipe(
+          map((chips) => ({ ...state, report: state.report && updateChips(state.report, chips) })),
+          startWith(state),
         ),
       ),
       startWith<ViewState>({ status: 'loading', key: tab.key, cards: [] }),

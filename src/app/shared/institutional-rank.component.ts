@@ -4,6 +4,8 @@ import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@a
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { PRELIMINARY_NOTE } from '../@service/chip-label';
+import { InstitutionalService } from '../@service/institutional.service';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
 import type {
   Category,
@@ -59,8 +61,12 @@ const COLUMNS: Record<Category, Column[]> = {
         <input type="checkbox" class="accent-[#4a1c1c]" [ngModel]="excludeEtf()" (ngModelChange)="excludeEtf.set($event)" />
         排除 ETF
       </label>
-      @if (r.date) { <span class="ml-auto text-muted">資料截至 {{ r.date }}</span> }
+      @if (r.date) { <span class="ml-auto text-muted">資料截至 {{ r.date }}{{ isPreliminary() ? '（初版）' : '' }}</span> }
     </div>
+
+    @if (isPreliminary()) {
+      <p class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ preliminaryNote }}</p>
+    }
 
     @if (warning(); as w) {
       <p class="mb-3 rounded-md border border-[#f3cec7] bg-[#fbeae7] px-3 py-2 text-xs font-semibold text-[#8f2d1e]">{{ w }}</p>
@@ -108,7 +114,10 @@ const COLUMNS: Record<Category, Column[]> = {
 export class InstitutionalRankComponent {
   private readonly http = inject(HttpClient);
 
+  private readonly meta = toSignal(inject(InstitutionalService).meta$, { initialValue: null });
+
   readonly yahooUrl = yahooUrl;
+  readonly preliminaryNote = PRELIMINARY_NOTE;
   readonly selectClass =
     'rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-2.5 py-1.5 font-semibold outline-none hover:border-[#4a1c1c] focus:border-[#4a1c1c]';
   readonly category = signal<Category>('foreign');
@@ -141,6 +150,12 @@ export class InstitutionalRankComponent {
       .rows.filter((r) => !this.excludeEtf() || isStock(r.code))
       .slice(0, TOP_N),
   );
+
+  /** 傍晚的初版要標出來；主力（券商分點）沒有分版本 */
+  readonly isPreliminary = computed(() => {
+    const meta = this.meta();
+    return this.category() !== 'main_force' && meta?.final === false && meta.date === this.result().date;
+  });
 
   readonly warning = computed(() => {
     const { date, missing } = this.result();

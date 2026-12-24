@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import type { BlockSignals, Verdict } from '../models/block-warrant.model';
 
-/** 自己 fork 的 tw-block-warrant，每交易日 19:00 更新 */
+/** 自己 fork 的 tw-block-warrant，每交易日 19:00 更新，20:10 換成法人最終版 */
 export const BLOCK_WARRANT_BASE = 'https://mickey11566.github.io/tw-block-warrant/';
 
 /** 順序＝表格排序 */

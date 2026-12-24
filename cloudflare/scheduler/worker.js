@@ -4,6 +4,7 @@
 
 const OWNER = 'Mickey11566';
 const MAX_ATTEMPTS = 3; // 每天每個更新最多跑幾次
+const EVENING = '17:00'; // 只看這之後的執行紀錄，白天手動跑的不算
 const PUBLISH_WAIT = 3 * 60_000; // 前一個更新完成後，等 GitHub Pages 發布
 
 // 時間都是台灣時間
@@ -24,6 +25,24 @@ export const JOBS = [
     file: 'update.yml',
     at: '19:00',
     inputs: { scheduled: 'true' },
+  },
+  // 上面抓到的法人資料是初版：買賣超約 19:30 才補上鉅額交易，外資持股 20:00 才公布，所以再抓一次。
+  // 抓到的還是初版時，執行會失敗，下一輪就會再試。時間表：https://www.twse.com.tw/zh/report-index.html
+  {
+    name: '法人最終版',
+    repo: 'tw-institutional-stocker',
+    file: 'update.yml',
+    at: '20:10',
+    since: '20:05', // 18:00 那次不算
+    inputs: { final: 'true' },
+  },
+  {
+    name: '鉅額權證最終版',
+    repo: 'tw-block-warrant',
+    file: 'update.yml',
+    at: '20:10',
+    since: '20:05',
+    inputs: { scheduled: 'true', final: 'true' },
   },
 ];
 
@@ -67,9 +86,9 @@ async function github(token, path, body) {
   return res.status === 204 ? null : res.json().catch(() => null);
 }
 
-/** 今天 17:00 之後的執行紀錄；白天手動跑的不算 */
+/** 今天傍晚之後的執行紀錄；晚上補抓的只看補抓時間之後的 */
 async function todayRuns(token, job, now) {
-  const since = new Date(twTime(now, '17:00')).toISOString().slice(0, 19) + 'Z';
+  const since = new Date(twTime(now, job.since ?? EVENING)).toISOString().slice(0, 19) + 'Z';
   const query = `created=${encodeURIComponent('>=' + since)}&per_page=20`;
   const data = await github(token, `${job.repo}/actions/workflows/${job.file}/runs?${query}`);
   return data.workflow_runs;

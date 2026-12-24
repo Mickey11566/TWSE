@@ -26,6 +26,7 @@ export interface BlockRecord {
 
 export interface BlockSignals {
   date: string;
+  inst_final?: boolean; // 法人買賣超是不是最終版；false＝還沒含鉅額交易。舊資料沒有這一欄
   primary_window: string;
   params: { streak_min: number; vol_mult: number; prem_th: number; inst_ratio: number; windows: string[] };
   windows: Record<string, { block_directions: BlockRecord[] }>;

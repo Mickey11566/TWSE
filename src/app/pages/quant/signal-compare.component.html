@@ -27,7 +27,7 @@
           @if (isLoadingRadar()) {
             台股雷達計算中 {{ loadedCount() }} / {{ codes().length }}
           } @else {
-            鉅額權證 {{ block()!.date }} · 股價 {{ radarDate() || "—" }}
+            鉅額權證 {{ block()!.date }}{{ block()!.inst_final === false ? "（初版，晚上 8:30 後更新）" : "" }} · 股價 {{ radarDate() || "—" }}
           }
         </p>
       </div>

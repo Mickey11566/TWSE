@@ -77,7 +77,7 @@ export class StockMetricsService {
     const codeIndex = this.findFieldIndex(fields, ['證券代號', '股票代號'], 0);
     const foreignIndex = this.findFieldIndex(fields, ['外陸資買賣超股數(不含外資自營商)', '外資及陸資買賣超股數'], 4);
     const trustIndex = this.findFieldIndex(fields, ['投信買賣超股數'], 10);
-    const dealerIndex = this.findFieldIndex(fields, ['自營商買賣超股數'], 11, ['自行買賣', '避險']);
+    const dealerIndex = this.findFieldIndex(fields, ['自營商買賣超股數'], 11, ['外資', '自行買賣', '避險']); // 「外資自營商」也含這幾個字
     const totalIndex = this.findFieldIndex(fields, ['三大法人買賣超股數'], 18);
     const byCode = new Map<string, InstitutionalFlow>();
 
@@ -93,7 +93,13 @@ export class StockMetricsService {
       byCode.set(code, { foreignNetShares, trustNetShares, dealerNetShares, totalNetShares });
     }
 
-    return byCode.size ? { date: this.formatDisplayDate(date), byCode } : null;
+    return byCode.size ? { date: this.formatDisplayDate(date), isPreliminary: !this.includesBlockTrades(response.notes), byCode } : null;
+  }
+
+  /** 說明會寫「含一般、零股、盤後定價、鉅額，不含…」或「…不含鉅額…」 */
+  private includesBlockTrades(notes: string[] = []): boolean {
+    const note = notes.find((n) => n.includes('本統計資訊含')) ?? '';
+    return note.split('不含')[0].includes('鉅額');
   }
 
   private findFieldIndex(fields: string[], candidates: string[], fallback: number, excludes: string[] = []): number {

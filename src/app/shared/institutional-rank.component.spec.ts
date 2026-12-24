@@ -1,4 +1,10 @@
-import { isStock, mergeSplitRows } from './institutional-rank.component';
+import { provideHttpClient, withXhr } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { PRELIMINARY_NOTE } from '../@service/chip-label';
+import { INST_DATA_BASE } from '../@service/stock-info.service';
+import { InstitutionalRankComponent, isStock, mergeSplitRows } from './institutional-rank.component';
+import type { Category, InstMeta } from '../models/institutional-rank.model';
 
 describe('法人籌碼排行', () => {
   it('同一檔被拆成兩筆時合併並重新排序', () => {
@@ -18,5 +24,36 @@ describe('法人籌碼排行', () => {
 
   it('排除 ETF 時，0050 這類 4 碼 ETF 也要排除', () => {
     expect(['2330', '0050', '00632R'].map(isStock)).toEqual([true, false, false]);
+  });
+
+  /** 畫面上的文字；meta 給 null 代表抓不到 */
+  function render(meta: InstMeta | null, category: Category = 'foreign'): string {
+    TestBed.configureTestingModule({ imports: [InstitutionalRankComponent], providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(InstitutionalRankComponent);
+    fixture.componentInstance.category.set(category);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    const row = { code: '2891', name: '中信金', market: 'TWSE', net_lots: 4650, ratio: 37.54, date: '2026-12-24' };
+    http.expectOne(`${INST_DATA_BASE}/meta.json`).flush(meta, meta ? {} : { status: 404, statusText: 'Not Found' });
+    if (category === 'main_force') http.expectOne(`${INST_DATA_BASE}/main_force_rankings.json`).flush({ date: row.date, windows: { 5: [row] } });
+    else http.expectOne(`${INST_DATA_BASE}/top_${category}_change_5_up.json`).flush([row]);
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    expect(text).toContain('中信金');
+    TestBed.resetTestingModule();
+    return text;
+  }
+
+  it('傍晚的初版要標出來；最終版、日期不同、抓不到版本、主力分點都不標', () => {
+    const early = render({ date: '2026-12-24', final: false });
+    expect(early).toContain('資料截至 2026-12-24（初版）');
+    expect(early).toContain(PRELIMINARY_NOTE);
+    const others = [
+      render({ date: '2026-12-24', final: true }),
+      render({ date: '2026-12-23', final: false }),
+      render(null),
+      render({ date: '2026-12-24', final: false }, 'main_force'),
+    ];
+    expect(others.filter((t) => t.includes('初版'))).toEqual([]);
   });
 });

@@ -8,9 +8,11 @@ const [INST, AI, WARRANT] = JOBS.map((j) => j.repo);
 const realFetch = globalThis.fetch;
 afterEach(() => (globalThis.fetch = realFetch));
 
+/** end：幾點跑完；沒寫就當作剛剛才跑 */
 const run = (conclusion, end) => ({
   status: conclusion ? 'completed' : 'in_progress',
   conclusion,
+  created_at: end && new Date(tw(end) - 5 * 60_000).toISOString(),
   updated_at: end && new Date(tw(end)).toISOString(),
 });
 
@@ -26,7 +28,8 @@ async function start(hhmm, runs = {}, broken = []) {
       return new Response(null, { status: 204 });
     }
     if (broken.includes(repo)) return new Response('{}', { status: 500 });
-    return Response.json({ workflow_runs: runs[repo] ?? [] });
+    const since = Date.parse(decodeURIComponent(url).match(/created=>=([^&]+)/)[1]);
+    return Response.json({ workflow_runs: (runs[repo] ?? []).filter((r) => !r.created_at || Date.parse(r.created_at) >= since) });
   };
   let error;
   await tick('test', tw(hhmm)).catch((e) => (error = e.message));
@@ -68,12 +71,35 @@ test('19:30 法人還沒好，AI 報表不再等', async () => {
   assert.deepEqual((await start('19:30', runs)).repos, [AI]);
 });
 
-test('19:00 啟動鉅額權證；全部完成後不再動作', async () => {
+test('19:00 啟動鉅額權證；完成後到補抓前不再動作', async () => {
   const runs = { [INST]: [run('success', '18:15')], [AI]: [run('success', '18:35')] };
   assert.deepEqual((await start('18:50', runs)).repos, []);
   assert.deepEqual((await start('19:00', runs)).repos, [WARRANT]);
-  runs[WARRANT] = [run('success', '19:03')];
-  assert.deepEqual((await start('20:50', runs)).repos, []);
+  runs[WARRANT] = [run('success', '19:05')];
+  assert.deepEqual((await start('20:00', runs)).repos, []);
+});
+
+test('20:10 法人和鉅額權證各補抓一次最終版；傍晚成功的不算', async () => {
+  const runs = { [INST]: [run('success', '18:15')], [AI]: [run('success', '18:35')], [WARRANT]: [run('success', '19:05')] };
+  const r = await start('20:10', runs);
+  assert.deepEqual(r.started, [
+    { repo: INST, body: { ref: 'main', inputs: { final: 'true' } } },
+    { repo: WARRANT, body: { ref: 'main', inputs: { scheduled: 'true', final: 'true' } } },
+  ]);
+  runs[INST].unshift(run('success', '20:16'));
+  runs[WARRANT].unshift(run('success', '20:13'));
+  assert.deepEqual(await start('20:20', runs).then((x) => [x.repos, x.error]), [[], undefined]);
+});
+
+test('補抓到的還是初版（失敗）就再試，滿 3 次停止並回報', async () => {
+  const early = [run('success', '18:15')];
+  const runs = { [INST]: early, [AI]: [run('success', '18:35')], [WARRANT]: [run('success', '20:13'), run('success', '19:05')] };
+  runs[INST] = [run('failure', '20:15'), ...early];
+  assert.deepEqual((await start('20:20', runs)).repos, [INST]);
+  runs[INST] = [run('failure', '20:35'), run('failure', '20:25'), run('failure', '20:15'), ...early];
+  const r = await start('20:40', runs);
+  assert.deepEqual(r.repos, []);
+  assert.match(r.error, /^法人最終版 今天已失敗 3 次$/);
 });
 
 test('查不到狀態就不啟動，其他專案照常，並回報錯誤', async () => {

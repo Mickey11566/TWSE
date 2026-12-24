@@ -1,0 +1,55 @@
+import { reportDate } from './clarify-report';
+import { cellText } from './report-parser';
+import type { ChipData } from '../models/institutional-rank.model';
+import type { Report, ReportBlock, ReportCell, ReportTable } from '../models/report.model';
+
+/** 傍晚抓到的是初版：證交所約 19:30 才補上鉅額交易，20:00 才公布外資持股，所以 20:10 會再抓一次 */
+export const PRELIMINARY_NOTE = '法人資料還是初版，沒含鉅額交易，外資持股是估的。晚上 8:30 後重新整理，就會換成最終版。';
+
+/** 門檻和 wocker 的 institutional.py 相同，那邊改了這裡要跟著改 */
+function chipLabel(change: number | undefined): string {
+  if (change === undefined) return '⚪ 無資料';
+  if (change > 2) return '🟢 大買';
+  if (change > 0.5) return '🟡 小買';
+  if (change < -2) return '🔴 大賣';
+  if (change < -0.5) return '🟠 小賣';
+  return '⚪ 中性';
+}
+
+/**
+ * 報表是傍晚做的，裡面的籌碼標籤用的是初版；換成同一天最新的。
+ * 日期不同就不動，報表和籌碼才不會對不上
+ */
+export function updateChips(report: Report, chips: ChipData | null): Report {
+  if (!chips || chips.date !== reportDate(report)) return report;
+  const note: ReportBlock[] = chips.isPreliminary
+    ? [{ kind: 'text', runs: [{ text: PRELIMINARY_NOTE, tone: '', bold: true }] }]
+    : [];
+  const updateBlock = (block: ReportBlock): ReportBlock[] =>
+    block.kind === 'table' && block.table.head.includes('籌碼')
+      ? [...note, { ...block, table: updateTable(block.table, chips.changes) }]
+      : [block];
+  return { ...report, sections: report.sections.map((s) => ({ ...s, blocks: s.blocks.flatMap(updateBlock) })) };
+}
+
+function updateTable(table: ReportTable, changes: Map<string, number>): ReportTable {
+  const column = table.head.indexOf('籌碼');
+  const rows = table.rows.map((row) => {
+    const cells = [...row.cells];
+    cells[column] = chipCell(changes.get(cellText(row.cells[0])));
+    return { ...row, cells };
+  });
+  return { ...table, rows };
+}
+
+/** 第一行標籤，第二行增減幅度 */
+function chipCell(change: number | undefined): ReportCell {
+  const value = change ?? 0;
+  return {
+    tone: '',
+    runs: [
+      { text: chipLabel(change), tone: '', bold: false },
+      { text: `${value < 0 ? '' : '+'}${value.toFixed(1)}%`, tone: value > 2 ? 'up' : value < -2 ? 'down' : '', bold: true, br: true },
+    ],
+  };
+}

@@ -1,0 +1,29 @@
+import { provideHttpClient, withXhr } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
+import { StockMetricsService } from './stock-metrics.service';
+
+/** 證交所實際的 19 個欄位 */
+const FIELDS = ['證券代號', '證券名稱', '外陸資買進股數(不含外資自營商)', '外陸資賣出股數(不含外資自營商)', '外陸資買賣超股數(不含外資自營商)', '外資自營商買進股數', '外資自營商賣出股數', '外資自營商買賣超股數', '投信買進股數', '投信賣出股數', '投信買賣超股數', '自營商買賣超股數', '自營商買進股數(自行買賣)', '自營商賣出股數(自行買賣)', '自營商買賣超股數(自行買賣)', '自營商買進股數(避險)', '自營商賣出股數(避險)', '自營商買賣超股數(避險)', '三大法人買賣超股數'];
+const ROW = ['2330', '台積電', '0', '0', '-3,041,000', '0', '0', '0', '0', '0', '-61,726', '63,000', '0', '0', '40,000', '0', '0', '23,000', '-3,039,726'];
+
+describe('StockMetricsService - 法人日報', () => {
+  async function load(note: string) {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const result = firstValueFrom(TestBed.inject(StockMetricsService).getLatestInstitutionalData());
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/fund/T86')).flush({ stat: 'OK', fields: FIELDS, data: [ROW], notes: ['投信表示本國投資信託基金。', note] });
+    return (await result)!;
+  }
+
+  it('自營商讀的是自營商合計，不是外資自營商', async () => {
+    const { byCode } = await load('本統計資訊含一般、零股、盤後定價、鉅額，不含拍賣、標購。');
+    expect(byCode.get('2330')).toEqual({ foreignNetShares: -3041000, trustNetShares: -61726, dealerNetShares: 63000, totalNetShares: -3039726 });
+  });
+
+  it('從說明分辨初版和最終版', async () => {
+    expect((await load('本統計資訊含一般、零股、盤後定價、鉅額，不含拍賣、標購。')).isPreliminary).toBe(false);
+    expect((await load('本統計資訊含一般、零股、盤後定價，不含鉅額、拍賣、標購。')).isPreliminary).toBe(true);
+  });
+});

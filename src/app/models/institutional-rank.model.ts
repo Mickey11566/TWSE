@@ -29,6 +29,19 @@ export interface RankResult {
   state: 'loading' | 'ok' | 'error';
 }
 
+/** 法人資料是哪一版，每次更新都會重寫；傍晚的初版還沒含鉅額交易，外資持股也還沒公布 */
+export interface InstMeta {
+  date: string; // YYYY-MM-DD
+  final: boolean;
+}
+
+/** 某一天每檔的籌碼變化 */
+export interface ChipData {
+  date: string;
+  isPreliminary: boolean;
+  changes: Map<string, number>; // 代號 → 近 20 日法人持股比率的增減（百分點）
+}
+
 export interface Column {
   label: string;
   key: keyof RankRow;

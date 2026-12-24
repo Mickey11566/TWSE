@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable, of, shareReplay } from 'rxjs';
-import type { StockInfo } from '../models/stock-info.model';
+import type { InstLatest, StockInfo } from '../models/stock-info.model';
 
 /** 自己 fork 的 tw-institutional-stocker 每日資料 */
 export const INST_DATA_BASE = 'https://mickey11566.github.io/tw-institutional-stocker/data';
@@ -15,12 +15,15 @@ export function yahooUrl(code: string, market?: string): string {
 /** 股票代號 → 名稱、市場 */
 @Injectable({ providedIn: 'root' })
 export class StockInfoService {
-  /** 只抓一次；抓不到就給空表，畫面仍會顯示代號 */
-  readonly stocks$: Observable<Map<string, StockInfo>> = inject(HttpClient)
-    .get<StockInfo[]>(`${INST_DATA_BASE}/stock_three_inst_latest.json`)
-    .pipe(
-      map((list) => new Map(list.map((s) => [s.code, s]))),
-      catchError(() => of(new Map<string, StockInfo>())),
-      shareReplay(1),
-    );
+  /** 每檔最新一天的法人資料，股票清單也是從這裡來；只抓一次 */
+  readonly latest$: Observable<InstLatest[]> = inject(HttpClient)
+    .get<InstLatest[]>(`${INST_DATA_BASE}/stock_three_inst_latest.json`)
+    .pipe(shareReplay(1));
+
+  /** 抓不到就給空表，畫面仍會顯示代號 */
+  readonly stocks$: Observable<Map<string, StockInfo>> = this.latest$.pipe(
+    map((list) => new Map(list.map((s) => [s.code, s]))),
+    catchError(() => of(new Map<string, StockInfo>())),
+    shareReplay(1),
+  );
 }

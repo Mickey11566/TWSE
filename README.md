@@ -67,10 +67,14 @@ For more information on using the Angular CLI, including detailed command refere
 | 持股健檢 | `/#/checkup` | Yahoo 股價（打開時才抓）＋部署時算好的大盤、籌碼、營收 |
 | AI 量化策略 | `/#/quant` | `public/quant/*.html`，由 wocker 專案每日同步覆蓋，**不要手改** |
 | 訊號對照 | `/#/quant/compare` | 比對 AI 執行單、鉅額權證主窗、台股雷達（Yahoo 股價） |
-| 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 更新） |
-| 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00、22:00 更新） |
+| 鉅額權證 | `/#/block-warrant` | 直接讀 Mickey11566/tw-block-warrant（fork）的 GitHub Pages（每交易日 19:00 初版、20:10 最終版） |
+| 法人籌碼排行（量化報表內） | — | 直接讀 Mickey11566/tw-institutional-stocker（fork）的 GitHub Pages（平日 18:00 初版、20:10 最終版） |
 
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
+- **法人資料一天有兩版**（[證交所時間表](https://www.twse.com.tw/zh/report-index.html)）：買賣超 16:00 前先公布初版，不含鉅額交易和投信綜合帳戶，約 19:30 才更新；外資持股 20:00 才公布。所以傍晚抓一次、20:10 再抓一次。
+  - 是哪一版寫在 `meta.json` 的 `final`（法人）和 `signals.json` 的 `inst_final`（鉅額權證），初版時畫面會標出來。
+  - AI 報表是傍晚做的，裡面的籌碼標籤是初版；網頁會用 `chip-label.ts` 換成同一天最新的，不用重跑報表。
+  - 兩個專案每次都重抓最近 3 個交易日，某天晚上沒跑到，隔天會自己補正。
 - 入選紀錄：`npm run build:trades` 會回測全部上市電子股（近 5 年）。已包在 `deploy:cf` 裡，每天 wocker 同步後跟著部署更新，平日 21:23 另有備援部署；抓取失敗會沿用線上的舊結果。
 - 台股雷達規則（作多）：三條件（MACD 翻正、布林開口、站上上揚月線、量 500 張以上）＋收盤離一年高點 5% 以內 → 隔天收盤買（鎖漲停就不買）；收盤比買進價低 10%，或從最高收盤價回落 15%（有股價警訊 10%）→ 等到收紅（收盤高於開盤）那天，隔天開盤賣，最多等 5 個交易日。最多 12 檔，波動小的先買、買多一點。
   - 2026/12/24 改了三個地方：等收紅再賣、隔天收盤買、有股價警訊（漲太多、爆量見頂、爆量長黑）就縮緊停利。上市電子 19 年從 16.7%、-23% 變 18.3%、-19%；只算日均 3 千萬以上是 13.6%、-24% 變 16.7%、-21%。把規則的數字隨機調整 48 組，回撤平均少 3.5%、96% 的組合變小，年化多 0.5%；等收紅從最多 3 天改成 5 天，年化再多 0.2%、回撤再少 0.3%。作空沒有改。
@@ -183,6 +187,7 @@ GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 �
 | 法人籌碼 | 18:00 |
 | AI 報表（wocker） | 法人完成後，最晚等到 19:30 |
 | 鉅額權證 | 19:00 |
+| 法人、鉅額權證的最終版 | 20:10；抓到的還是初版就再試，最晚 20:50 |
 
 1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
    - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`

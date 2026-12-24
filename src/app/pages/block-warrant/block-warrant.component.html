@@ -7,9 +7,14 @@
 
   <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     @if (data(); as d) {
-      <!-- 驗證結果是 2026/12/24 算的固定文字，不會每天更新 -->
+      @if (d.inst_final === false) {
+        <p class="rounded-xl border border-amber-200 bg-amber-50 px-4.5 py-3 text-xs leading-relaxed text-amber-900">
+          <b>鉅額方向可能不準。</b>法人買賣超還是初版，沒含鉅額交易。晚上 8:30 後重新整理，就會換成最終版。
+        </p>
+      }
+      <!-- 驗證結果是 2026/12/24 用法人最終版算的固定文字，不會每天更新 -->
       <p class="rounded-xl border border-[#e2d5d3] bg-white px-4.5 py-3 text-xs leading-relaxed text-body">
-        <b class="text-[#4a1c1c]">只當參考，不要單獨拿來買賣。</b>用 2026/07～12 的判定驗證：「同向買入」20 天後，平均只比表上其他股票多漲 1%（57 筆，看不出差別）；「出貨避開」也沒有跌比較多。要照著做，請看「操作單」。
+        <b class="text-[#4a1c1c]">只當參考，不要單獨拿來買賣。</b>用 2026/07～12 的判定驗證：「同向買入」20 天後，平均只比表上其他股票多漲 0.4%（56 筆，看不出差別）；「出貨避開」也沒有跌比較多。要照著做，請看「操作單」。
       </p>
       <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         @for (v of summary; track v.key) {
@@ -175,7 +180,7 @@
       }
 
       <p class="text-xs leading-relaxed text-muted">
-        資料來源：TWSE 鉅額交易、每日收盤行情與三大法人買賣超（僅上市），由 tw-block-warrant 每交易日 19:00 更新。僅供研究，不構成投資建議。
+        資料來源：TWSE 鉅額交易、每日收盤行情與三大法人買賣超（僅上市），由 tw-block-warrant 每交易日 19:00 更新，20:10 換成法人最終版。僅供研究，不構成投資建議。
       </p>
     } @else if (data() === null) {
       <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">鉅額權證資料載入失敗，請重新整理再試一次。</p>
