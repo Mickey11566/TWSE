@@ -12,7 +12,7 @@ import {
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, newerChips, updateChips } from './chips.mjs';
-import { fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
+import { closedDates, fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
 import { buildCompare } from './strategy-compare.mjs';
@@ -21,6 +21,7 @@ const OUT = new URL('../public/data/', import.meta.url);
 const LIVE = 'https://twse-screener.pages.dev/data/';
 const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
 const PLAN_FILE = 'plan.json'; // 操作單
+const CLOSED_FILE = 'closed-days.json'; // Yahoo 多列的休市日，網頁自己抓股價時也要拿掉
 /** 籌碼歷史（每週一筆）和營收歷史（每月一筆）的檔名；線上沒有時，從 scripts/ 裡同名的 -seed.json 開始補 */
 const CHIPS_FILE = 'chips.json'; // 上市電子股，操作單和持股健檢用
 const CHIPS_OTHERS_FILE = 'chips-others.json'; // 上市其他產業，只有持股健檢用
@@ -94,23 +95,26 @@ const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_
 
 const getChart = (code) => getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`);
 
-/** Yahoo 漏掉的日子，先抓好證交所的行情；看 0050 和台積電就知道漏了哪幾天。抓不到就照 Yahoo 的 */
-async function loadMissingQuotes() {
+let missingQuotes = new Map(); // Yahoo 漏掉的日子：日期 → 代號 → 證交所行情
+let closedDays = []; // Yahoo 多列的休市日
+
+/** 看 0050 和台積電，就知道 Yahoo 漏掉或多出哪幾天；抓不到就照 Yahoo 的 */
+async function checkYahooDates() {
   try {
     const charts = await Promise.all(['0050', '2330'].map(getChart));
+    closedDays = closedDates(charts);
+    if (closedDays.length) console.log(`Yahoo 多列了休市日 ${closedDays.join('、')}，不算交易日`);
     const dates = [...new Set(charts.flatMap(missingDates))].sort();
     if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
-    return await loadQuotes(dates, getJson);
+    missingQuotes = await loadQuotes(dates, getJson);
   } catch (e) {
     console.warn(`::warning::證交所行情抓不到，Yahoo 漏掉的日子補不了：${e.message}`);
-    return new Map();
   }
 }
-let missingQuotes = new Map();
 
 /** 抓一檔的股價；剛上市、資料不足時回傳 null */
 async function loadHistory(code) {
-  const history = parseYahooChart(fillMissing(await getChart(code), code, missingQuotes));
+  const history = parseYahooChart(fillMissing(await getChart(code), code, missingQuotes), closedDays);
   if (history?.fullDates.at(-1) === unfinishedDay) {
     for (const v of Object.values(history)) if (Array.isArray(v)) v.pop();
   }
@@ -200,7 +204,7 @@ function compareStrategies(results, market) {
 async function build() {
   const { electronics: stocks, others } = await listedStocks();
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
-  missingQuotes = await loadMissingQuotes();
+  await checkYahooDates();
 
   const results = [];
   let failed = 0;
@@ -233,6 +237,7 @@ async function build() {
   ]);
   const info = { generatedAt: new Date().toISOString(), dataDate };
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
+  await save(CLOSED_FILE, { days: closedDays });
   await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
   const { chips, revenue } = await saveRecords(stocks, others, market?.fullDates ?? []);
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
@@ -276,6 +281,7 @@ try {
   await build();
 } catch (e) {
   const fail = () => Promise.reject(e);
+  await saveOrKeepLive(CLOSED_FILE, 'days', fail);
   await saveOrKeepLive(TRADES_FILE, 'trades', fail);
   await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
   for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE, CHIPS_OTC_FILE]) await saveOrKeepLive(file, 'weeks', fail);

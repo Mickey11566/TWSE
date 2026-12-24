@@ -42,14 +42,12 @@ function updateTable(table: ReportTable, changes: Map<string, number>): ReportTa
   return { ...table, rows };
 }
 
-/** 第一行標籤，第二行增減幅度 */
+/** 第一行標籤，第二行增減幅度；沒資料就不寫幅度，免得看成沒有變化 */
 function chipCell(change: number | undefined): ReportCell {
-  const value = change ?? 0;
+  const label = { text: chipLabel(change), tone: '' as const, bold: false };
+  if (change === undefined) return { tone: '', runs: [label] };
   return {
     tone: '',
-    runs: [
-      { text: chipLabel(change), tone: '', bold: false },
-      { text: `${value < 0 ? '' : '+'}${value.toFixed(1)}%`, tone: value > 2 ? 'up' : value < -2 ? 'down' : '', bold: true, br: true },
-    ],
+    runs: [label, { text: `${change < 0 ? '' : '+'}${change.toFixed(1)}%`, tone: change > 2 ? 'up' : change < -2 ? 'down' : '', bold: true, br: true }],
   };
 }

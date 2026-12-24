@@ -43,8 +43,11 @@ export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string
   return `interval=1d&period1=${start}&period2=${end}`;
 }
 
-/** 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null */
-export function parseYahooChart(res: any): StockHistory | null {
+/**
+ * 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null
+ * @param closedDays Yahoo 多列的休市日（YYYY/MM/DD），不算交易日；找法在 scripts/official-quotes.mjs
+ */
+export function parseYahooChart(res: any, closedDays: string[] = []): StockHistory | null {
   const result = res?.chart?.result?.[0];
   const q = result?.indicators?.quote?.[0];
   const adjusted = result?.indicators?.adjclose?.[0]?.adjclose; // 還原股價（含息）
@@ -64,7 +67,7 @@ export function parseYahooChart(res: any): StockHistory | null {
         adjust: close && adjusted?.[i] ? (adjusted[i] as number) / close : 1,
       };
     })
-    .filter((b) => Number.isFinite(b.close));
+    .filter((b) => Number.isFinite(b.close) && !closedDays.includes(formatFullDate(b.date)));
   if (bars.length < 30) return null;
 
   const last = bars[bars.length - 1];

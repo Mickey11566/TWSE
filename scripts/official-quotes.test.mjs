@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fillMissing, loadQuotes, missingDates, parseQuotes } from './official-quotes.mjs';
+import { closedDates, fillMissing, loadQuotes, missingDates, parseQuotes } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -22,6 +22,18 @@ const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [
 test('找出有日期、卻沒有收盤價的日子', () => {
   assert.deepEqual(missingDates(chart()), ['2026/12/21', '2026/12/23']);
   assert.deepEqual(missingDates(null), []);
+});
+
+test('找出 Yahoo 多列的休市日：每一檔都沒成交、價格照抄前一天', () => {
+  const daily = (...bars) => ({
+    chart: { result: [{ timestamp: DATES.map(at), indicators: { quote: [{ close: bars.map(([c]) => c), volume: bars.map(([, v]) => v) }] } }] },
+  });
+  const [normal, copied] = [daily([100, 5], [101, 5], [102, 5]), daily([100, 5], [100, 0], [102, 5])];
+  assert.deepEqual(closedDates([copied, copied]), ['2026/12/22']);
+  assert.deepEqual(closedDates([copied, daily([100, 5], [null, null], [102, 5])]), ['2026/12/22']); // 另一檔是空的也算
+  assert.deepEqual(closedDates([copied, normal]), []); // 只有一檔沒成交是停牌，例如 0050 分割
+  assert.deepEqual(closedDates([daily([100, 5], [101, 0], [102, 5]), copied]), []); // 價格有變，只是漏了成交量
+  assert.deepEqual(closedDates([null, null]), []);
 });
 
 test('讀證交所行情：去掉逗號，沒成交的跳過，休市是空的', () => {

@@ -1,4 +1,5 @@
-// Yahoo 有時會漏掉某一天的股價（最新一天常在半夜暫時不見），用證交所的每日收盤行情補上
+// Yahoo 的日期會有兩種錯：漏掉某一天（最新一天常在半夜暫時不見），用證交所的每日收盤行情補上；
+// 多出休市日（颱風假常見），找出來不算
 const MI_INDEX = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX';
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
 
@@ -12,6 +13,25 @@ export function missingDates(json) {
   const chart = chartOf(json);
   const closes = chart?.indicators?.quote?.[0]?.close ?? [];
   return (chart?.timestamp ?? []).flatMap((time, i) => (closes[i] > 0 ? [] : [twDate(time)]));
+}
+
+/**
+ * Yahoo 多列的休市日：成交量 0、收盤價照抄前一天
+ * @param charts 天天都有成交的幾檔（0050、台積電）；只有其中一檔這樣是停牌，不是休市
+ */
+export function closedDates(charts) {
+  const copied = new Set();
+  const traded = new Set();
+  for (const chart of charts.map(chartOf)) {
+    const { close = [], volume = [] } = chart?.indicators?.quote?.[0] ?? {};
+    let previous = null;
+    (chart?.timestamp ?? []).forEach((time, i) => {
+      if (!(close[i] > 0)) return;
+      (volume[i] > 0 || close[i] !== previous ? traded : copied).add(twDate(time));
+      previous = close[i];
+    });
+  }
+  return [...copied].filter((date) => !traded.has(date)).sort();
 }
 
 /** 每日收盤行情 → 代號對應的開高低收量；休市或格式不對時回傳空的 */

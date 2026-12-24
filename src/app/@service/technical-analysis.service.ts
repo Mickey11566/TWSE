@@ -36,6 +36,8 @@ const OLD_KEYS = [
 export class TechnicalAnalysisService {
   private historyCache = new Map<string, StockHistory & { timestamp: number }>();
   private readonly CACHE_TTL_MS = 10 * 60 * 1000; // 10 分鐘快取
+  /** Yahoo 多列的休市日，部署時由 scripts/build-trades.mjs 找出來；讀不到就照 Yahoo 的 */
+  private closedDays?: Promise<string[]>;
 
   constructor(
     private http: HttpClient,
@@ -97,8 +99,8 @@ export class TechnicalAnalysisService {
 
     try {
       const url = `/yahoo-api/v8/finance/chart/${symbol}?${yahooHistoryQuery()}`;
-      const res = await firstValueFrom(this.http.get<any>(url));
-      const history = parseYahooChart(res);
+      const [res, closedDays] = await Promise.all([firstValueFrom(this.http.get<any>(url)), this.loadClosedDays()]);
+      const history = parseYahooChart(res, closedDays);
       if (history) {
         const latest = { ...history, isUnfinished: isTradingNow(history.latestDate) };
         this.historyCache.set(symbol, { ...latest, timestamp: Date.now() });
@@ -108,6 +110,13 @@ export class TechnicalAnalysisService {
       console.warn(`[TechnicalAnalysis] 抓不到 ${symbol} 的股價:`, err);
     }
     return null;
+  }
+
+  private loadClosedDays(): Promise<string[]> {
+    return (this.closedDays ??= firstValueFrom(this.http.get<{ days: string[] }>('data/closed-days.json')).then(
+      ({ days }) => days,
+      () => [],
+    ));
   }
 
   /**

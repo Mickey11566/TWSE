@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 import type { TradeRecord } from '../models/backtest.model';
 
@@ -21,8 +21,10 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
   });
   afterEach(() => http.verify());
 
-  const fail = () =>
+  const fail = () => {
+    http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] }));
     http.expectOne((r) => r.url.includes('/2330.TW?')).flush('', { status: 502, statusText: 'Bad Gateway' });
+  };
 
   it('不產生任何指標或訊號', async () => {
     const result = service.analyzeStock(quote);
@@ -43,6 +45,37 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
     const second = service.getStockHistory('2330');
     fail();
     expect(await second).toBeNull();
+  });
+});
+
+describe('TechnicalAnalysisService - Yahoo 多列的休市日', () => {
+  /** 40 天的股價，從 2026/10/01 開始 */
+  const chart = () => {
+    const days = Array.from({ length: 40 }, (_, i) => i);
+    return {
+      chart: { result: [{
+        timestamp: days.map((i) => Date.UTC(2026, 9, 1 + i, 1) / 1000),
+        indicators: { quote: [{ close: days.map((i) => 100 + i), volume: days.map(() => 1000) }] },
+      }] },
+    };
+  };
+  const dates = async (reply: (r: TestRequest) => void) => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const result = TestBed.inject(TechnicalAnalysisService).getStockHistory('2330');
+    http.expectOne((r) => r.url.includes('/2330.TW?')).flush(chart());
+    reply(http.expectOne('data/closed-days.json'));
+    return (await result)!.fullDates;
+  };
+
+  it('部署時找到的休市日不算交易日', async () => {
+    const list = await dates((r) => r.flush({ days: ['2026/10/23'] }));
+    expect(list.length).toBe(39);
+    expect(list).not.toContain('2026/10/23');
+  });
+
+  it('清單讀不到時照 Yahoo 的', async () => {
+    expect((await dates((r) => r.flush('', { status: 404, statusText: 'Not Found' }))).length).toBe(40);
   });
 });
 
