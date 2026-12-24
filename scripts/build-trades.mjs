@@ -24,10 +24,11 @@ const PLAN_FILE = 'plan.json'; // 操作單
 /** 籌碼歷史（每週一筆）和營收歷史（每月一筆）的檔名；線上沒有時，從 scripts/ 裡同名的 -seed.json 開始補 */
 const CHIPS_FILE = 'chips.json'; // 上市電子股，操作單和持股健檢用
 const CHIPS_OTHERS_FILE = 'chips-others.json'; // 上市其他產業，只有持股健檢用
+const CHIPS_OTC_FILE = 'chips-otc.json'; // 上櫃，只有持股健檢用
 const REVENUE_FILE = 'revenue.json';
 const REVENUE_OTHERS_FILE = 'revenue-others.json';
-const REVENUE_OTC_FILE = 'revenue-otc.json'; // 上櫃，只有持股健檢用
-const OTHERS_KEEP_MONTHS = 15; // 上市其他產業的籌碼留多久；持股健檢只看買進以後的
+const REVENUE_OTC_FILE = 'revenue-otc.json';
+const CHECKUP_KEEP_MONTHS = 15; // 只有持股健檢用的籌碼留多久；持股健檢只看買進以後的
 const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data/stock_three_inst_latest.json'; // 上市、上櫃的股票清單
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
@@ -155,10 +156,9 @@ async function restrictedStocks() {
 const readSeed = async (file) => JSON.parse(await readFile(new URL(`./${file.replace('.json', '-seed.json')}`, import.meta.url), 'utf8'));
 
 /** 籌碼歷史：從線上那份（或內建的）接著補到上一週；證交所抓不到就先用舊的。startDate 是要算得到狀態的第一天 */
-async function loadChips(file, stocks, tradingDates, startDate) {
+async function loadChips(file, codes, tradingDates, startDate, market) {
   const live = await getJson(LIVE + file).catch(() => null);
-  const codes = stocks.map((s) => s.code);
-  const chips = await updateChips(newerChips(live, await readSeed(file)), { codes, tradingDates, today, getJson: getReport });
+  const chips = await updateChips(newerChips(live, await readSeed(file)), { codes, tradingDates, today, getJson: getReport, market });
   return keepWeeksFor(chips, startDate);
 }
 
@@ -170,13 +170,15 @@ async function loadRevenue(file, codes, market) {
 
 /** 操作單和持股健檢用的籌碼、營收；某一份算不出來就沿用線上的，不影響其他的 */
 async function saveRecords(electronics, others, tradingDates) {
-  const keepFrom = `${shiftMonth(today.slice(0, 7), -OTHERS_KEEP_MONTHS)}/01`;
+  const keepFrom = `${shiftMonth(today.slice(0, 7), -CHECKUP_KEEP_MONTHS)}/01`;
   const codes = (stocks) => stocks.map((s) => s.code);
-  const chips = await saveOrKeepLive(CHIPS_FILE, 'weeks', () => loadChips(CHIPS_FILE, electronics, tradingDates, PLAN_RULES.simulateFrom));
+  const otc = await otcCodes();
+  const chips = await saveOrKeepLive(CHIPS_FILE, 'weeks', () => loadChips(CHIPS_FILE, codes(electronics), tradingDates, PLAN_RULES.simulateFrom, 'TWSE'));
   const revenue = await saveOrKeepLive(REVENUE_FILE, 'months', () => loadRevenue(REVENUE_FILE, codes(electronics), 'TWSE'));
-  await saveOrKeepLive(CHIPS_OTHERS_FILE, 'weeks', () => loadChips(CHIPS_OTHERS_FILE, others, tradingDates, keepFrom));
+  await saveOrKeepLive(CHIPS_OTHERS_FILE, 'weeks', () => loadChips(CHIPS_OTHERS_FILE, codes(others), tradingDates, keepFrom, 'TWSE'));
   await saveOrKeepLive(REVENUE_OTHERS_FILE, 'months', () => loadRevenue(REVENUE_OTHERS_FILE, codes(others), 'TWSE'));
-  await saveOrKeepLive(REVENUE_OTC_FILE, 'months', async () => loadRevenue(REVENUE_OTC_FILE, await otcCodes(), 'TPEX'));
+  await saveOrKeepLive(CHIPS_OTC_FILE, 'weeks', () => loadChips(CHIPS_OTC_FILE, otc, tradingDates, keepFrom, 'TPEX'));
+  await saveOrKeepLive(REVENUE_OTC_FILE, 'months', () => loadRevenue(REVENUE_OTC_FILE, otc, 'TPEX'));
   return { chips, revenue };
 }
 
@@ -272,6 +274,6 @@ try {
   const fail = () => Promise.reject(e);
   await saveOrKeepLive(TRADES_FILE, 'trades', fail);
   await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
-  for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE]) await saveOrKeepLive(file, 'weeks', fail);
+  for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE, CHIPS_OTC_FILE]) await saveOrKeepLive(file, 'weeks', fail);
   for (const file of [REVENUE_FILE, REVENUE_OTHERS_FILE, REVENUE_OTC_FILE]) await saveOrKeepLive(file, 'months', fail);
 }

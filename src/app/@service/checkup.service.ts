@@ -10,6 +10,10 @@ import type { StockHistory } from '../models/triple-signal.model';
 /** 大盤、籌碼、營收多久重抓一次；網頁一直開著，也會換成當天晚上更新的資料 */
 const CACHE_MS = 10 * 60 * 1000;
 
+/** 籌碼、營收分成三份檔案，檔名的後半段：上櫃、上市其他產業、上市電子股；小的先找 */
+const OTC = '-otc';
+const LISTED = ['-others', ''];
+
 const isPlan = (d: PlanData) => !!d?.market && !!d.dataDate;
 const isChips = (d: ChipHistory) => Array.isArray(d?.weeks) && !!d.flow && !!d.margin;
 const isRevenue = (d: RevenueHistory) => Array.isArray(d?.months) && !!d.revenue;
@@ -34,13 +38,15 @@ export class CheckupService {
     return listed ?? (market ? null : this.analysis.getStockHistory(code, '.TWO'));
   }
 
-  /** 這檔的籌碼和營收。電子股和其他產業分開存，先找比較小的那份；上櫃只有營收 */
+  /** 這檔的籌碼和營收；都找不到時，給最後找的那一份 */
   private async loadRecords({ code, market }: CheckupInput): Promise<Pick<CheckupData, 'chips' | 'revenue'>> {
-    if (market === 'TPEX') return { chips: null, revenue: await this.load('revenue-otc.json', isRevenue) };
-    const others = await this.load<ChipHistory>('chips-others.json', isChips);
-    const suffix = others?.flow[code] ? '-others' : '';
-    const [chips, revenue] = await Promise.all([this.load<ChipHistory>(`chips${suffix}.json`, isChips), this.load<RevenueHistory>(`revenue${suffix}.json`, isRevenue)]);
-    return { chips, revenue };
+    const suffixes = market === 'TPEX' ? [OTC] : market ? LISTED : [...LISTED, OTC]; // 不知道市場就全部找
+    for (const suffix of suffixes) {
+      const chips = await this.load<ChipHistory>(`chips${suffix}.json`, isChips);
+      const isLast = suffix === suffixes.at(-1);
+      if (chips?.flow[code] || isLast) return { chips, revenue: await this.load<RevenueHistory>(`revenue${suffix}.json`, isRevenue) };
+    }
+    return { chips: null, revenue: null };
   }
 
   /** 讀每日排程算好的檔案；讀不到或格式不對是 null */

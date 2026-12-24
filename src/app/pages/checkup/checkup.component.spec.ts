@@ -162,9 +162,9 @@ describe('CheckupComponent', () => {
     expect(card).toContain('這檔漲回均價以上，或0050站回季線：重新算續抱');
   });
 
-  it('上櫃沒有籌碼、讀不到大盤：標「沒資料」，不當成沒事', async () => {
-    const card = await renderResult({ hasChipData: false, belowDays: null, stopIfWeak: 117, notes: ['上櫃股票沒有籌碼資料，籌碼那一項當作普通。'] }, { market: 'TPEX' });
-    expect(card).toContain('沒資料籌碼：上櫃股票沒有籌碼資料，當作普通');
+  it('讀不到籌碼、大盤：標「沒資料」，不當成沒事', async () => {
+    const card = await renderResult({ hasChipData: false, belowDays: null, stopIfWeak: 117 });
+    expect(card).toContain('沒資料籌碼：讀不到籌碼資料，當作普通');
     expect(card).toContain('沒資料大盤：讀不到大盤資料');
     expect(card).not.toContain('籌碼轉成偏弱');
   });

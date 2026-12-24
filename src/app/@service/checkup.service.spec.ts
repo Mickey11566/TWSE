@@ -1,0 +1,79 @@
+import { provideHttpClient, withXhr } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { CheckupService } from './checkup.service';
+import { TechnicalAnalysisService } from './technical-analysis.service';
+import type { CheckupInput, CheckupResult } from '../models/checkup.model';
+import type { StockHistory } from '../models/triple-signal.model';
+
+const DAYS = 300;
+const fullDates = Array.from({ length: DAYS }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10).replaceAll('-', '/'));
+const flat = <T>(value: T) => new Array<T>(DAYS).fill(value);
+const history: StockHistory = {
+  closes: flat(100), opens: flat(100), highs: flat(100), lows: flat(100), volumes: flat(1_000_000), adjusts: flat(1), volatility: flat(3), dates: [], fullDates, startIndex: 0,
+};
+const months = ['2025/08'];
+/** 每份檔案裡有哪些股票 */
+const FILES: Record<string, string[]> = { '-otc': ['5274'], '-others': ['2603'], '': ['2330'] };
+
+describe('CheckupService', () => {
+  let http: HttpTestingController;
+  let symbols: string[];
+
+  beforeEach(() => {
+    symbols = [];
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withXhr()),
+        provideHttpClientTesting(),
+        // 5274 是上櫃，其他是上市
+        { provide: TechnicalAnalysisService, useValue: { getStockHistory: async (code: string, suffix: string) => (symbols.push(code + suffix), (suffix === '.TWO') === (code === '5274') ? history : null) } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  /** 檢查一檔，回傳結果和讀了哪些籌碼、營收檔 */
+  async function check(code: string, market: string, isBroken = false): Promise<{ result: CheckupResult | string; files: string[] }> {
+    const input: CheckupInput = { code, name: '', market, price: 100, shares: 1000, date: fullDates[250] };
+    const files: string[] = [];
+    let result: CheckupResult | string | undefined;
+    TestBed.inject(CheckupService).check(input).then((r) => (result = r));
+    while (result === undefined) {
+      await new Promise((r) => setTimeout(r));
+      for (const request of http.match(() => true)) {
+        const [, kind, suffix] = /data\/([a-z]+)(-[a-z]+)?\.json/.exec(request.request.url)!;
+        if (kind !== 'plan') files.push(kind + (suffix ?? ''));
+        const records = Object.fromEntries(FILES[suffix ?? ''].map((c) => [c, [1]]));
+        const body = { plan: { dataDate: fullDates.at(-1), market: { belowDays: 0 } }, chips: { weeks: [fullDates.at(-1)], flow: records, margin: records }, revenue: { months, revenue: records } }[kind]!;
+        if (isBroken) request.flush('<html>', { status: 404, statusText: 'Not Found' });
+        else request.flush(body);
+      }
+    }
+    return { result, files };
+  }
+  const hasData = (r: CheckupResult | string) => [(r as CheckupResult).hasChipData, (r as CheckupResult).hasRevenueData];
+
+  it('上櫃讀上櫃的籌碼和營收，股價用 .TWO', async () => {
+    const { result, files } = await check('5274', 'TPEX');
+    expect([files, symbols, hasData(result)]).toEqual([['chips-otc', 'revenue-otc'], ['5274.TWO'], [true, true]]);
+  });
+
+  it('上市的先找其他產業，沒有再找電子股', async () => {
+    const others = await check('2603', 'TWSE');
+    expect([others.files, hasData(others.result)]).toEqual([['chips-others', 'revenue-others'], [true, true]]);
+    const electronic = await check('2330', 'TWSE'); // 剛讀過的 chips-others 不用再讀
+    expect([electronic.files, hasData(electronic.result)]).toEqual([['chips', 'revenue'], [true, true]]);
+  });
+
+  it('不知道是上市還是上櫃時，兩邊都找', async () => {
+    const { result, files } = await check('5274', '');
+    expect([symbols, files, hasData(result)]).toEqual([['5274.TW', '5274.TWO'], ['chips-others', 'chips', 'chips-otc', 'revenue-otc'], [true, true]]);
+  });
+
+  it('資料檔都讀不到，還是能用股價檢查；抓不到股價就說明原因', async () => {
+    const { result } = await check('2330', 'TWSE', true);
+    expect([(result as CheckupResult).verdict, (result as CheckupResult).belowDays, hasData(result)]).toEqual(['HOLD', null, [false, false]]);
+    expect((await check('5274', 'TWSE')).result).toContain('抓不到這檔的股價');
+  });
+});

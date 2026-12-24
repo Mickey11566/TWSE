@@ -5,6 +5,7 @@
  * 出場規則和操作單共用 holding-rule.ts，所以同一檔、同一天買的，兩邊的出場價會一樣
  */
 import { dailyChips } from './chip-history';
+import { isChipStale } from './data-freshness';
 import { closeDay, holdingWarnings, startHolding, stopBasis } from './holding-rule';
 import { PLAN_RULES as RULES, trailingPercentOf } from './plan-rules';
 import { dailyRevenueGrowth } from './revenue-history';
@@ -99,6 +100,7 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
   const isTooOld = !!input.date && input.date < fullDates[0];
   const isOutOfRange = entryPrice < lows[entry] * 0.9 || entryPrice > highs[entry] * 1.1;
   const isJumped = Math.abs(jumpRatio(history, entry) - 1) > 0.11; // Yahoo 偶爾有一天價格錯得離譜，一上一下會抵銷，不算
+  const chipDate = chips?.flow[input.code] ? chips.weeks.at(-1)! : null;
   const range = `${comma(round(lows[entry]))}～${comma(round(highs[entry]))}`;
   const notes: [boolean, string][] = [
     [!input.date, `沒填買進日期，先從最近一次出現過 ${comma(input.price)} 元的 ${fullDates[entry]} 開始算。日期會影響最高價和出場價，知道的話請填上。`],
@@ -108,7 +110,8 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
     [!!plan && plan.dataDate > dataDate, `這檔的股價只到 ${dataDate}，但 ${plan?.dataDate} 已經收盤，晚一點再檢查一次。`],
     [!!plan && plan.dataDate < dataDate, `大盤、籌碼、營收只到 ${plan?.dataDate}，晚上 7 點左右會更新，到時再檢查一次。`],
     [!plan, '讀不到大盤資料，大盤那一項先不判斷。'],
-    [!chips?.flow[input.code], input.market === 'TPEX' ? '上櫃股票沒有籌碼資料，籌碼那一項當作普通。' : '讀不到這檔的籌碼資料，籌碼那一項當作普通。'],
+    [!chipDate, '讀不到這檔的籌碼資料，籌碼那一項當作普通。'],
+    [!!chipDate && isChipStale(chipDate, dataDate), `籌碼資料只到 ${chipDate}，超過兩週沒更新，籌碼那一項可能不準。`],
     [!revenue?.revenue[input.code], '讀不到這檔的營收資料，警訊只看股價。'],
     [closes.length < MIN_HISTORY, '上市不到一年，這套規則沒有測過這麼新的股票。'],
     [amount < THIN_AMOUNT, `平均一天只成交約 ${comma(Math.round(amount / 10_000))} 萬元，不好賣，規則也沒有測過這麼冷門的股票。`],

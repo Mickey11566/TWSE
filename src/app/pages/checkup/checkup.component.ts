@@ -247,7 +247,7 @@ export class CheckupComponent {
       {
         title: '籌碼',
         status: !r.hasChipData ? 'NONE' : r.chip.state === 'WEAK' ? 'NOTE' : 'OK',
-        detail: r.hasChipData ? `${CHIP_NAMES[r.chip.state]}（${chipDetail(r.chip)}）` : `${input.market === 'TPEX' ? '上櫃股票沒有籌碼資料' : '讀不到籌碼資料'}，當作普通`,
+        detail: r.hasChipData ? `${CHIP_NAMES[r.chip.state]}（${chipDetail(r.chip)}）` : '讀不到籌碼資料，當作普通',
       },
       {
         title: '警訊',

@@ -146,6 +146,11 @@ describe('持股健檢：市場變了，結論跟著變', () => {
     expect(stopOf(data(-500, 110))).toBe(135); // 籌碼偏弱：150 × 0.9
     expect(stopOf(data(500, 110))).toBe(123); // 籌碼偏強：150 × 0.82
 
+    expect(check(bars, {}, data(0, 110)).notes.join()).not.toContain('籌碼');
+    const old = data(0, 110);
+    old.chips!.weeks = weeks.map((_, i) => weeks[Math.max(0, i - 4)]); // 慢了 4 週
+    expect(check(bars, {}, old).notes.join()).toContain('超過兩週沒更新');
+
     const normal = check(bars, {}, data(0, 110));
     expect([normal.hasChipData, normal.stopIfWarned, normal.stopIfWeak]).toEqual([true, 135, 135]);
     expect(check(bars, {}, data(0, 90)).warnings[0].type).toBe('REVENUE');
@@ -232,7 +237,6 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     const r = check(history([101]), {}, { plan: null, chips: null, revenue: null });
     expect([r.verdict, r.belowDays, r.hasChipData, r.hasRevenueData, r.chip.state]).toEqual(['HOLD', null, false, false, 'NORMAL']);
     for (const text of ['讀不到大盤資料', '讀不到這檔的籌碼資料', '警訊只看股價']) expect(r.notes.join()).toContain(text);
-    expect(check(history([101]), { market: 'TPEX' }).notes.join()).toContain('上櫃股票沒有籌碼資料');
   });
 
   it('損益扣掉買賣手續費和證交稅', () => {

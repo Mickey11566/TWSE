@@ -13,7 +13,7 @@ export interface CheckupInput {
 /** 檢查一檔要用的資料；讀不到或沒有這檔的是 null，那一項就先不判斷 */
 export interface CheckupData {
   plan: PlanData | null; // 用裡面的大盤資料
-  chips: ChipHistory | null; // 上櫃沒有
+  chips: ChipHistory | null;
   revenue: RevenueHistory | null;
 }
 
@@ -54,7 +54,7 @@ export interface CheckupResult {
   hasDividend: boolean; // 買進後有配息
   stopProfit: CheckupProfit; // 在出場價賣
   chip: PlanChip;
-  hasChipData: boolean; // 有沒有籌碼資料；上櫃沒有
+  hasChipData: boolean; // 有沒有籌碼資料；剛上市的可能沒有
   hasRevenueData: boolean;
   warnings: PlanWarning[];
   belowDays: number | null; // 大盤連續在季線下幾天；讀不到大盤資料是 null

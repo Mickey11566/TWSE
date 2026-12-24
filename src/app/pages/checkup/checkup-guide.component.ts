@@ -24,7 +24,7 @@ const CRITERIA: CheckupCriterion[] = [
   },
   {
     title: '籌碼',
-    rule: `法人（外資加投信）近 ${chip.flowWeeks} 週買超超過成交量 ${chip.flowPercent}%，或融資使用率低於 ${chip.marginLowPercent}%：偏強，回落 ${chip.strongTrailingPercent}% 才賣。賣超超過 ${chip.flowPercent}%，或融資超過 ${chip.marginHighPercent}%：偏弱，回落 ${chip.weakTrailingPercent}% 就賣。上櫃股票沒有這項資料，一律當普通。`,
+    rule: `法人（外資加投信）近 ${chip.flowWeeks} 週買超超過成交量 ${chip.flowPercent}%，或融資使用率低於 ${chip.marginLowPercent}%：偏強，回落 ${chip.strongTrailingPercent}% 才賣。賣超超過 ${chip.flowPercent}%，或融資超過 ${chip.marginHighPercent}%：偏弱，回落 ${chip.weakTrailingPercent}% 就賣。`,
     why: `融資高，代表很多人借錢買，一跌就被迫賣，跌得更快；法人持續買的，比較會續漲。不看「偏弱」這條，${loss(RULE_VALUES.chipWeak)}。`,
   },
   {
