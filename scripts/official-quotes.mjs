@@ -66,15 +66,25 @@ export function checkReportDate(report, date) {
   if (dates.length && !dates.includes(date)) throw new Error(`要 ${date} 的報表，拿到的是 ${dates[0]} 的`);
 }
 
-/** 每日收盤行情 → 代號對應的開高低收量；休市或格式不對時回傳空的 */
+/** 每日收盤行情 → 代號對應的開高低收量和前一天收盤價；休市或格式不對時回傳空的 */
 export function parseQuotes(json) {
   const table = json?.tables?.find((t) => t.fields?.includes('證券代號') && t.fields.includes('收盤價'));
   if (json?.stat !== 'OK' || !table) return new Map();
-  const [code, open, high, low, close, volume] = ['證券代號', '開盤價', '最高價', '最低價', '收盤價', '成交股數'].map((f) => table.fields.indexOf(f));
+  const [code, open, high, low, close, volume, sign, change] = ['證券代號', '開盤價', '最高價', '最低價', '收盤價', '成交股數', '漲跌(+/-)', '漲跌價差'].map((f) =>
+    table.fields.indexOf(f),
+  );
+  /** 收盤價減掉漲跌就是前一天收盤價；除權息那天寫 X，不能這樣算，給 null */
+  const previousClose = (row) => {
+    const mark = String(row[sign]).replace(/<[^>]*>/g, '').trim();
+    return mark === 'X' ? null : number(row[close]) - number(`${mark}${row[change]}`);
+  };
   return new Map(
     table.data
       .filter((row) => number(row[close]) > 0) // 沒成交的寫「--」
-      .map((row) => [row[code], { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]), volume: number(row[volume]) }]),
+      .map((row) => [
+        row[code],
+        { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]), volume: number(row[volume]), previousClose: previousClose(row) },
+      ]),
   );
 }
 
@@ -108,7 +118,10 @@ function insertDates(times, lists, dates) {
   }
 }
 
-/** 把漏掉的日子補進 Yahoo 的資料（直接修改傳進來的物件） */
+/**
+ * 把漏掉的日子補進 Yahoo 的資料（直接修改傳進來的物件）
+ * Yahoo 的舊股價會因為後來的配股、減資一起縮放，所以證交所的股價要先換算成同樣的比例，不然會多出假的漲跌
+ */
 export function fillMissing(json, code, quotes) {
   const chart = chartOf(json);
   const bars = chart?.indicators?.quote?.[0];
@@ -117,11 +130,17 @@ export function fillMissing(json, code, quotes) {
   insertDates(chart.timestamp, [...Object.values(bars), adjusted], quotes.keys());
   /** 某一天的還原係數（還原價 ÷ 原始價）；沒有這一天就回傳 undefined */
   const rate = (i) => (bars.close[i] > 0 && adjusted?.[i] > 0 ? adjusted[i] / bars.close[i] : undefined);
+  const last = chart.timestamp.length - 1;
   chart.timestamp.forEach((time, i) => {
     const quote = bars.close[i] > 0 ? undefined : quotes.get(twDate(time))?.get(code);
     if (!quote) return;
-    for (const key of ['open', 'high', 'low', 'close', 'volume']) if (bars[key]) bars[key][i] = quote[key];
-    if (adjusted) adjusted[i] = quote.close * (rate(i + 1) ?? (i === chart.timestamp.length - 1 ? 1 : (rate(i - 1) ?? 1)));
+    // 比例和還原係數都跟前一天一樣；那天除權息的話，還原係數跟後一天一樣。最新一天沒有縮放，都是 1
+    const isSameAsBefore = i < last && quote.previousClose > 0 && bars.close[i - 1] > 0;
+    const scale = isSameAsBefore ? bars.close[i - 1] / quote.previousClose : 1;
+    const factor = i === last ? 1 : ((isSameAsBefore ? rate(i - 1) : undefined) ?? rate(i + 1) ?? rate(i - 1) ?? 1);
+    for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;
+    if (bars.volume) bars.volume[i] = quote.volume;
+    if (adjusted) adjusted[i] = bars.close[i] * factor;
   });
   return json;
 }

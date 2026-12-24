@@ -16,7 +16,8 @@ const chart = () => ({
     },
   }] },
 });
-const FIELDS = ['證券代號', '證券名稱', '成交股數', '開盤價', '最高價', '最低價', '收盤價'];
+const FIELDS = ['證券代號', '證券名稱', '成交股數', '開盤價', '最高價', '最低價', '收盤價', '漲跌(+/-)', '漲跌價差'];
+const [UP, DOWN, EX] = ['<p style= color:red>+</p>', '<p style= color:green>-</p>', '<p>X</p>'];
 const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [] }, { fields: FIELDS, data }] });
 
 test('找出有日期、卻沒有收盤價的日子', () => {
@@ -49,8 +50,8 @@ test('找出 Yahoo 多列的休市日：每一檔都沒成交、價格照抄前�
 });
 
 test('讀證交所行情：去掉逗號，沒成交的跳過，休市是空的', () => {
-  const quotes = parseQuotes(reply(['2330', '台積電', '26,016,548', '2,125.00', '2,135.00', '2,060.00', '2,065.00'], ['9999', '沒成交', '0', '--', '--', '--', '--']));
-  assert.deepEqual([...quotes], [['2330', { open: 2125, high: 2135, low: 2060, close: 2065, volume: 26016548 }]]);
+  const quotes = parseQuotes(reply(['2330', '台積電', '26,016,548', '2,125.00', '2,135.00', '2,060.00', '2,065.00', DOWN, '1,060.00'], ['9999', '沒成交', '0', '--', '--', '--', '--', '', '0.00']));
+  assert.deepEqual([...quotes], [['2330', { open: 2125, high: 2135, low: 2060, close: 2065, volume: 26016548, previousClose: 3125 }]]);
   assert.equal(parseQuotes({ stat: '很抱歉，沒有符合條件的資料!' }).size, 0);
 });
 
@@ -89,6 +90,26 @@ test('連日期都沒列的：插在正確的位置，最新一天接在後面�
   assert.deepEqual(indicators.quote[0].close, [null, 90, 95, 96]);
   assert.deepEqual(indicators.quote[0].volume, [null, 100, 5, 5]);
   assert.equal(indicators.adjclose[0].adjclose.length, 4);
+});
+
+test('前一天收盤價：收盤減漲跌；平盤一樣，除權息那天不能算', () => {
+  const row = (code, mark, change) => [code, '', '1', '100', '100', '100', '100', mark, change];
+  const quotes = parseQuotes(reply(row('1', UP, '2.50'), row('2', DOWN, '2.50'), row('3', '<p> </p>', '0.00'), row('4', EX, '0.00')));
+  assert.deepEqual([...quotes.values()].map((q) => q.previousClose), [97.5, 102.5, 100, null]);
+});
+
+test('Yahoo 因為後來的配股、減資縮放過舊股價：補進去的要用同樣的比例', () => {
+  // 官方 100 → 110 → 105，之後 1 股拆 4 股，Yahoo 把前後兩天寫成 25、26.25；還原係數 0.9
+  const split = () => ({
+    chart: { result: [{ timestamp: DATES.map(at), indicators: { quote: [{ open: [25, null, 26], high: [25, null, 27], low: [25, null, 26], close: [25, null, 26.25], volume: [8, null, 8] }], adjclose: [{ adjclose: [22.5, null, 24.9375] }] } }] },
+  });
+  const fill = (previousClose) => {
+    const quote = { open: 104, high: 112, low: 100, close: 110, volume: 7, previousClose };
+    const { quote: [bars], adjclose } = fillMissing(split(), '1', new Map([['2026/12/22', new Map([['1', quote]])]])).chart.result[0].indicators;
+    return [bars.open[1], bars.high[1], bars.low[1], bars.close[1], bars.volume[1], adjclose[0].adjclose[1] / bars.close[1]].map((v) => Number(v.toFixed(4)));
+  };
+  assert.deepEqual(fill(100), [26, 28, 25, 27.5, 7, 0.9]); // 沒有除息：係數跟前一天一樣
+  assert.deepEqual(fill(null).at(-1), 0.95); // 那天除息：係數跟後一天一樣
 });
 
 test('官方也沒有這檔、或本來就有股價的，都不動', () => {
