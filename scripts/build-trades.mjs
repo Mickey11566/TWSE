@@ -12,7 +12,7 @@ import {
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, newerChips, updateChips } from './chips.mjs';
-import { closedDates, fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
+import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
 import { buildCompare } from './strategy-compare.mjs';
@@ -104,7 +104,9 @@ async function checkYahooDates() {
     const charts = await Promise.all(['0050', '2330'].map(getChart));
     closedDays = closedDates(charts);
     if (closedDays.length) console.log(`Yahoo 多列了休市日 ${closedDays.join('、')}，不算交易日`);
-    const dates = [...new Set(charts.flatMap(missingDates))].sort();
+    const month = today.slice(0, 7);
+    const tradingDays = await loadTradingDays([shiftMonth(month, -1), month], getJson).catch(() => []);
+    const dates = [...new Set(charts.flatMap((chart) => missingDates(chart, tradingDays)))].sort();
     if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
     missingQuotes = await loadQuotes(dates, getJson);
   } catch (e) {

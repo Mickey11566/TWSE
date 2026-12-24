@@ -1,18 +1,37 @@
 // Yahoo 的日期會有兩種錯：漏掉某一天（最新一天常在半夜暫時不見），用證交所的每日收盤行情補上；
 // 多出休市日（颱風假常見），找出來不算
 const MI_INDEX = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX';
+const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK';
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
+/** 以前的交易日裡，Yahoo 每一檔都沒列的；2026/12/24 用證交所 2021 年以後的清單核對過，只有這天 */
+const KNOWN_MISSING = ['2021/04/06'];
 
 const number = (text) => Number(String(text).replaceAll(',', ''));
 const chartOf = (json) => json?.chart?.result?.[0];
 /** 時間戳 → 台灣日期 YYYY/MM/DD */
 const twDate = (seconds) => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 10).replaceAll('-', '/');
 
-/** Yahoo 的資料裡，有這一天、卻沒有收盤價的日期 */
-export function missingDates(json) {
+/** 證交所某幾個月（YYYY/MM）的交易日；還沒有資料的月份是空的 */
+export async function loadTradingDays(months, getJson, waitMs = WAIT_MS) {
+  const days = [];
+  for (const month of months) {
+    const { data = [] } = await getJson(`${FMTQIK}?date=${month.replace('/', '')}01&response=json`);
+    for (const [date] of data) {
+      const [year, ...rest] = date.split('/');
+      days.push([Number(year) + 1911, ...rest].join('/'));
+    }
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return days;
+}
+
+/** Yahoo 漏掉的日子：有列日期卻沒有收盤價的，加上 tradingDays 裡連日期都沒列的 */
+export function missingDates(json, tradingDays = []) {
   const chart = chartOf(json);
   const closes = chart?.indicators?.quote?.[0]?.close ?? [];
-  return (chart?.timestamp ?? []).flatMap((time, i) => (closes[i] > 0 ? [] : [twDate(time)]));
+  const dates = (chart?.timestamp ?? []).map(twDate);
+  const absent = [...KNOWN_MISSING, ...tradingDays].filter((date) => date > dates[0] && !dates.includes(date));
+  return [...dates.filter((_, i) => !(closes[i] > 0)), ...absent];
 }
 
 /**
@@ -56,12 +75,25 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
   return quotes;
 }
 
+/** Yahoo 連日期都沒列的日子，先插一筆空的；比這檔最早的資料還早的不用（那時還沒上市） */
+function insertDates(times, lists, dates) {
+  for (const date of dates) {
+    const listed = times.map(twDate);
+    if (listed.includes(date) || !(date > listed[0])) continue;
+    const next = listed.findIndex((d) => d > date);
+    const at = next < 0 ? times.length : next;
+    times.splice(at, 0, Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000); // 台灣早上 9 點
+    for (const list of lists) list?.splice(at, 0, null);
+  }
+}
+
 /** 把漏掉的日子補進 Yahoo 的資料（直接修改傳進來的物件） */
 export function fillMissing(json, code, quotes) {
   const chart = chartOf(json);
   const bars = chart?.indicators?.quote?.[0];
   if (!bars?.close) return json;
   const adjusted = chart.indicators.adjclose?.[0]?.adjclose;
+  insertDates(chart.timestamp, [...Object.values(bars), adjusted], quotes.keys());
   /** 某一天的還原係數（還原價 ÷ 原始價）；沒有這一天就回傳 undefined */
   const rate = (i) => (bars.close[i] > 0 && adjusted?.[i] > 0 ? adjusted[i] / bars.close[i] : undefined);
   chart.timestamp.forEach((time, i) => {

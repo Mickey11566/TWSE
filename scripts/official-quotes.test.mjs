@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { closedDates, fillMissing, loadQuotes, missingDates, parseQuotes } from './official-quotes.mjs';
+import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, parseQuotes } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -22,6 +22,18 @@ const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [
 test('找出有日期、卻沒有收盤價的日子', () => {
   assert.deepEqual(missingDates(chart()), ['2026/12/21', '2026/12/23']);
   assert.deepEqual(missingDates(null), []);
+});
+
+test('證交所有開盤、Yahoo 連日期都沒列的也算漏掉；比最早的資料還早的不算', () => {
+  assert.deepEqual(missingDates(chart(), ['2026/12/18', '2026/12/22', '2026/12/24']), ['2026/12/21', '2026/12/23', '2026/12/24']);
+  assert.deepEqual(missingDates(null, ['2026/12/24']), []);
+});
+
+test('證交所的交易日清單：民國年換成西元年，還沒有資料的月份是空的', async () => {
+  const urls = [];
+  const replies = [{ stat: 'OK', data: [['115/11/30', '1'], ['115/12/01', '2']] }, { stat: '很抱歉，沒有符合條件的資料!' }];
+  assert.deepEqual(await loadTradingDays(['2026/12', '2027/01'], async (url) => (urls.push(url), replies.shift()), 0), ['2026/11/30', '2026/12/01']);
+  assert.match(urls[1], /date=20270101&/);
 });
 
 test('找出 Yahoo 多列的休市日：每一檔都沒成交、價格照抄前一天', () => {
@@ -49,6 +61,19 @@ test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新�
   const { quote, adjclose } = fillMissing(chart(), '0050', quotes).chart.result[0].indicators;
   assert.deepEqual([quote[0].close, quote[0].open, quote[0].volume], [[93, 90, 93], [88, 91, 88], [1000, 100, 1000]]);
   assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(4))), [83.7, 81, 93]);
+});
+
+test('連日期都沒列的：插在正確的位置，最新一天接在後面；還沒上市的不插', () => {
+  const day = (close) => new Map([['0050', { open: close, high: close, low: close, close, volume: 5 }]]);
+  const json = chart();
+  const [{ timestamp, indicators }] = json.chart.result;
+  timestamp.splice(2, 1); // 拿掉 12/23
+  for (const list of [...Object.values(indicators.quote[0]), indicators.adjclose[0].adjclose]) list.splice(2, 1);
+  fillMissing(json, '0050', new Map([['2026/12/23', day(95)], ['2026/12/24', day(96)], ['2026/12/18', day(1)]]));
+  assert.deepEqual(timestamp, [...DATES, '2026/12/24'].map(at));
+  assert.deepEqual(indicators.quote[0].close, [null, 90, 95, 96]);
+  assert.deepEqual(indicators.quote[0].volume, [null, 100, 5, 5]);
+  assert.equal(indicators.adjclose[0].adjclose.length, 4);
 });
 
 test('官方也沒有這檔、或本來就有股價的，都不動', () => {
