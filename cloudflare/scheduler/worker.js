@@ -45,6 +45,15 @@ export const JOBS = [
     since: '20:05',
     inputs: { scheduled: 'true', final: 'true' },
   },
+  // 上櫃的外資持股 17:40 先公布一版，22:00 再更新一次（2026/12/24 有 235 檔的數字變了、多 3 檔）
+  {
+    name: '上櫃外資最終版',
+    repo: 'tw-institutional-stocker',
+    file: 'update.yml',
+    at: '22:10',
+    since: '22:05', // 20:10 那次不算
+    inputs: { final: 'true' },
+  },
 ];
 
 /** 今天台灣時間 hh:mm 對應的毫秒數 */

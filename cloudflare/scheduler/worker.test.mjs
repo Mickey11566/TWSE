@@ -91,6 +91,14 @@ test('20:10 法人和鉅額權證各補抓一次最終版；傍晚成功的不�
   assert.deepEqual(await start('20:20', runs).then((x) => [x.repos, x.error]), [[], undefined]);
 });
 
+test('22:10 等上櫃外資持股更新後，法人再抓一次；20:10 成功的不算', async () => {
+  const runs = { [INST]: [run('success', '21:06')], [AI]: [run('success', '18:35')], [WARRANT]: [run('success', '20:13')] };
+  assert.deepEqual((await start('22:00', runs)).repos, []);
+  assert.deepEqual((await start('22:10', runs)).started, [{ repo: INST, body: { ref: 'main', inputs: { final: 'true' } } }]);
+  runs[INST].unshift(run('success', '22:16'));
+  assert.deepEqual(await start('22:20', runs).then((x) => [x.repos, x.error]), [[], undefined]);
+});
+
 test('補抓到的還是初版（失敗）就再試，滿 3 次停止並回報', async () => {
   const early = [run('success', '18:15')];
   const runs = { [INST]: early, [AI]: [run('success', '18:35')], [WARRANT]: [run('success', '20:13'), run('success', '19:05')] };
