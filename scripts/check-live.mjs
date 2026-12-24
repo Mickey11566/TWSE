@@ -1,0 +1,99 @@
+// 每天早上檢查線上的資料有沒有更新、合不合理；有問題就讓執行失敗，GitHub 會寄信
+// 執行：node scripts/check-live.mjs
+import { pathToFileURL } from 'node:url';
+import { latestMonth } from '../src/app/@service/revenue-history.ts';
+
+const SITE = 'https://twse-screener.pages.dev/';
+const INST = 'https://mickey11566.github.io/tw-institutional-stocker/data/';
+const BLOCK = 'https://mickey11566.github.io/tw-block-warrant/';
+
+const CHIP_MAX_DAYS = 16; // 籌碼每週更新，連假那週最多差 15 天
+/** 近 20 日增減超過 2 個百分點的股票比例：2026 年正常最多 16%，外資持股抓不到被當成 0 時至少 65% */
+const MAX_BIG_CHANGES = 0.35;
+const MAX_NO_FOREIGN = 0.1; // 外資持股是 0 的個股比例，正常不到 1%
+const MIN_MAIN_FORCE = 20; // 主力 5 日榜至少要有幾檔天數完整
+
+const slash = (date) => String(date ?? '').replaceAll('-', '/');
+const share = (rows, test) => (rows.length ? rows.filter(test).length / rows.length : 1);
+const percent = (value) => `${Math.round(value * 100)}%`;
+
+/**
+ * 找出有問題的地方；沒問題就是空陣列
+ * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
+ */
+export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue }) {
+  const dates = {
+    操作單: plan.dataDate,
+    台股雷達: trades.dataDate,
+    'AI 報表': slash(/報表日期[^0-9]*(\d{4}-\d{2}-\d{2})/.exec(report)?.[1]),
+    法人: slash(meta.date),
+    主力分點: slash(mainForce.date),
+    鉅額權證: slash(signals.date),
+  };
+  const day = [market, ...Object.values(dates)].sort().at(-1);
+  const problems = Object.entries(dates)
+    .filter(([, date]) => date < day)
+    .map(([name, date]) => `${name}只到 ${date || '（讀不到日期）'}，最近的交易日是 ${day}`);
+  const check = (isBad, text) => isBad && problems.push(text);
+
+  check(!meta.final, `法人資料還是初版（外資持股到 ${meta.foreign_date}）`);
+  check(!signals.inst_final, '鉅額權證用的法人買賣超還是初版，不含鉅額交易');
+
+  // 有沒有「抓不到卻當成 0」
+  const latest = stocks.filter((s) => slash(s.date) === slash(meta.date) && /^(?!00)\d{4}$/.test(s.code));
+  for (const [key, name] of [['TWSE', '上市'], ['TPEX', '上櫃']]) {
+    const rows = latest.filter((s) => s.market === key);
+    check(rows.length < 500, `${name}法人資料只有 ${rows.length} 檔，不完整`);
+    const none = share(rows, (s) => !(s.foreign_ratio > 0));
+    check(none > MAX_NO_FOREIGN, `${name}有 ${percent(none)} 的股票外資持股是 0，可能是抓不到`);
+    const big = share(rows, (s) => Math.abs(s.change_20) > 2);
+    check(big > MAX_BIG_CHANGES, `${name}有 ${percent(big)} 的股票標成大買或大賣，正常不到 16%`);
+  }
+  const complete = new Map();
+  for (const r of mainForce.windows?.['5'] ?? []) complete.set(r.code, (complete.get(r.code) ?? 0) + r.days);
+  const full = [...complete.values()].filter((days) => days >= 5).length;
+  check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整`);
+
+  const chipDate = chips.weeks.at(-1);
+  check((Date.parse(day) - Date.parse(chipDate)) / 86_400_000 > CHIP_MAX_DAYS, `操作單的籌碼只到 ${chipDate}`);
+  check(revenue.months.at(-1) < latestMonth(day), `操作單的營收只到 ${revenue.months.at(-1)}，應該有 ${latestMonth(day)}`);
+  return problems;
+}
+
+/** 逾時或格式不對時再試；檔案裡可能有 NaN，先換成 null */
+async function load(url, attempts = 3) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const text = await res.text();
+      return url.endsWith('.html') ? text : JSON.parse(text.replace(/([:[,]\s*)(?:NaN|-?Infinity)(?=\s*[,}\]])/g, '$1null'));
+    } catch (e) {
+      if (i === attempts) throw new Error(`${url} 讀不到：${e.message}`);
+      await new Promise((r) => setTimeout(r, 5000 * i));
+    }
+  }
+}
+
+/** 證交所大盤的最後一天；讀不到就只比各來源之間的日期 */
+async function marketDay() {
+  const rows = await load('https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK').catch(() => []);
+  const [, year, month, day] = /^(\d+)(\d{2})(\d{2})$/.exec(rows.at(-1)?.Date ?? '') ?? [];
+  return day ? `${Number(year) + 1911}/${month}/${day}` : '';
+}
+
+async function main() {
+  const [market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue] = await Promise.all([
+    marketDay(),
+    ...['data/plan.json', 'data/triple-trades.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
+    ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
+    load(`${BLOCK}signals.json`),
+    ...['data/chips.json', 'data/revenue.json'].map((f) => load(SITE + f)),
+  ]);
+  const problems = findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue });
+  for (const text of problems) console.log(`::error::${text}`);
+  if (problems.length) process.exitCode = 1;
+  else console.log(`資料都正常，最近的交易日是 ${plan.dataDate}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

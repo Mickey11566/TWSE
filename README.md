@@ -197,6 +197,8 @@ GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 �
 | 鉅額權證 | 19:00 |
 | 法人、鉅額權證的最終版 | 20:10；抓到的還是初版就再試，最晚 20:50 |
 
+**每天早上的自動檢查**（`.github/workflows/check-data.yml` → `scripts/check-live.mjs`）：週二到週六早上 6 點多看前一晚的資料，有問題會失敗，GitHub 會寄信。檢查的是：每個來源的日期有沒有落後、法人是不是最終版、外資持股有沒有整批變成 0、標籤有沒有整批大賣、主力有沒有缺天數、籌碼和營收有沒有太舊。想馬上檢查就執行 `node scripts/check-live.mjs`。
+
 1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
    - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`
    - Permissions：只加 **Actions → Read and write**
