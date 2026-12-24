@@ -1,5 +1,5 @@
 <div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
-  <app-page-header title="鉅額權證" badge="鉅額方向 × 權證同向" subtitle="大戶現貨與權證資金同向才跟進；賣現貨、買權證的避險換倉則剔除">
+  <app-page-header title="鉅額權證" badge="鉅額方向 × 權證同向" subtitle="看大戶現貨與權證資金是不是同方向；賣現貨、買權證的避險換倉會剔除">
     @if (data(); as d) {
       <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body">資料基準日 {{ d.date }}</span>
     }
@@ -7,6 +7,10 @@
 
   <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     @if (data(); as d) {
+      <!-- 驗證結果是 2026/12/24 算的固定文字，不會每天更新 -->
+      <p class="rounded-xl border border-[#e2d5d3] bg-white px-4.5 py-3 text-xs leading-relaxed text-body">
+        <b class="text-[#4a1c1c]">只當參考，不要單獨拿來買賣。</b>用 2026/07～12 的判定驗證：「同向買入」20 天後，平均只比表上其他股票多漲 1%（57 筆，看不出差別）；「出貨避開」也沒有跌比較多。要照著做，請看「操作單」。
+      </p>
       <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         @for (v of summary; track v.key) {
           <button
