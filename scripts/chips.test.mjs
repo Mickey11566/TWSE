@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dailyChips, isChips, keepWeeksFor, missingWeeks, newerChips, parseFlow, parseMargin, parseOtcFlow, parseOtcMargin, updateChips, weekNumber } from './chips.mjs';
+import { dailyChips, isChips, keepWeeksFor, mergeChips, missingWeeks, parseFlow, parseMargin, parseOtcFlow, parseOtcMargin, updateChips, weekNumber } from './chips.mjs';
 
 /** 從 2024/01/01（週一）開始的平日 */
 const weekdays = (weeks) =>
@@ -68,11 +68,12 @@ test('只補抓已經結束、還沒有的那幾週，列出那週有開盤的�
 const rows = (make) => Array.from({ length: 600 }, (_, i) => make(String(1000 + i)));
 const flowReport = (title, net = '1,500,000') => ({
   title,
-  fields: ['證券代號', '證券名稱', '外陸資買賣超股數(不含外資自營商)', '投信買賣超股數', '自營商買賣超股數'],
-  data: rows((code) => [code, '測試', net, '-500,000', '9,999,999']),
+  fields: ['證券代號', '證券名稱', '外陸資買賣超股數(不含外資自營商)', '外資自營商買賣超股數', '投信買賣超股數', '自營商買賣超股數', '自營商買賣超股數(自行買賣)', '三大法人買賣超股數'],
+  data: rows((code) => [code, '測試', net, '100', '-500,000', '9,999,900', '1', '11,000,000']),
 });
+/** 前一天 240 張、買 30、賣 15、現償 5，所以今天 250 張 */
 const marginReport = (balance = '250') => ({
-  tables: [{ data: [] }, { fields: ['代號', '名稱', '買進', '賣出', '現金償還', '前日餘額', '今日餘額', '次一營業日限額'], data: rows((code) => [code, '測試', '0', '0', '0', '0', balance, code === '1001' ? '0' : '1,000']) }],
+  tables: [{ data: [] }, { fields: ['代號', '名稱', '買進', '賣出', '現金償還', '前日餘額', '今日餘額', '次一營業日限額'], data: rows((code) => [code, '測試', '30', '15', '5', '240', balance, code === '1001' ? '0' : '1,000']) }],
 });
 
 test('解析：法人是外資加投信（張），不含自營商；不能融資的股票沒有使用率', () => {
@@ -81,6 +82,13 @@ test('解析：法人是外資加投信（張），不含自營商；不能融�
   assert.deepEqual([margin.get('1000'), margin.get('1001')], [250, undefined]);
   assert.throws(() => parseFlow({ stat: '很抱歉，沒有符合條件的資料!' }), /格式不對/);
   assert.throws(() => parseMargin({ tables: [] }), /格式不對/);
+});
+
+test('只要有一列的數字對不起來（跑到隔壁欄），整份就不用', () => {
+  const flow = flowReport('');
+  flow.data[3] = ['1003', '測試', '100', '-500,000', '9,999,900', '1', '11,000,000', '0'];
+  assert.throws(() => parseFlow(flow), /1 列的數字對不起來，例如 1003/);
+  assert.throws(() => parseMargin(marginReport('240')), /600 列的數字對不起來/);
 });
 
 test('補資料：一週抓兩份、新股票前面補 null；中途失敗就停，已經補好的照用', async () => {
@@ -94,8 +102,8 @@ test('補資料：一週抓兩份、新股票前面補 null；中途失敗就停
   const result = await updateChips(chips, { codes: ['1000', '1002'], tradingDates: weekdays(4), today: '2024/01/26', getJson, gap: 0 });
   assert.deepEqual(result.weeks, ['2024/01/05', '2024/01/12']);
   assert.deepEqual([result.flow, result.margin], [{ 1000: [5, 1000], 1002: [null, 1000] }, { 1000: [100, 250], 1002: [null, 250] }]);
-  // 週報用那週第一天查，融資用最後一天；第三週一開始就失敗，所以停下來
-  assert.deepEqual(urls.map((u) => /(TWT54U|MI_MARGN).*date=(\d+)/.exec(u).slice(1)), [['TWT54U', '20240108'], ['MI_MARGN', '20240112'], ['TWT54U', '20240115']]);
+  // 週報用那週第一天查，融資用最後一天；第三週一開始就失敗，再抓一次還是失敗，所以停下來
+  assert.deepEqual(urls.map((u) => /(TWT54U|MI_MARGN).*date=(\d+)/.exec(u).slice(1)), [['TWT54U', '20240108'], ['MI_MARGN', '20240112'], ['TWT54U', '20240115'], ['TWT54U', '20240115']]);
   assert.deepEqual(chips.weeks, ['2024/01/05']); // 不改到原本的資料
 });
 
@@ -132,15 +140,15 @@ const otcFlowReport = (range, total = '1,107,000') => {
   const net = { 4: '1,500,000', 7: '100,000', 10: '1,600,000', 13: '-500,000', 22: '7,000', 23: total };
   return { tables: [{ subtitle: `${range} 三大法人週交易資訊`, data: rows((code) => [code, '測試', ...Array.from({ length: 22 }, (_, i) => net[i + 2] ?? '0')]) }] };
 };
-const otcMarginReport = (list = rows((code) => [code, '測試', '999', '250', '1,000'])) => ({ tables: [{ fields: ['代號', '名稱', '前資餘額(張)', '資餘額', '資限額'], data: list }] });
+const otcMarginReport = (list = rows((code) => [code, '測試', '240', '30', '15', '5', '250', '1,000'])) => ({
+  tables: [{ fields: ['代號', '名稱', '前資餘額(張)', '資買', '資賣', '現償', '資餘額', '資限額'], data: list }],
+});
 
 test('上櫃的解析：法人不含自營商；欄位位置變了、加總對不起來就不採用', () => {
   assert.equal(parseOtcFlow(otcFlowReport('')).get('1000'), 1000);
   assert.equal(parseOtcMargin(otcMarginReport()).get('1000'), 250);
-  assert.throws(() => parseOtcFlow(otcFlowReport('', '1,107,001')), /格式不對/);
-  const oneBad = otcFlowReport('');
-  oneBad.tables[0].data[0][23] = '1';
-  assert.deepEqual([parseOtcFlow(oneBad).has('1000'), parseOtcFlow(oneBad).get('1001')], [false, 1000]); // 只有一列錯：跳過那一列
+  assert.throws(() => parseOtcFlow(otcFlowReport('', '1,107,001')), /600 列的數字對不起來/);
+  assert.throws(() => parseOtcMargin(otcMarginReport([...rows((code) => [code, '測試', '0', '0', '0', '0', '0', '0']), ['9999', '錯位', '30', '15', '5', '250', '1,000', '0']])), /1 列的數字對不起來，例如 9999/);
   assert.throws(() => parseOtcFlow({ tables: [] }), /格式不對/);
   assert.throws(() => parseOtcMargin({ tables: [{ fields: ['代號'], data: rows(() => []) }] }), /格式不對/);
 });
@@ -162,25 +170,45 @@ test('上櫃的更新：用那週最後一天查；給的是前一週就當作�
 test('那週最後一天其實是假日（Yahoo 多列了）：融資往前一天找，上市、上櫃都一樣', async () => {
   const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
   const run = async (market, reports) => {
-    const days = [];
+    const days = new Set();
     const getJson = async (url) => {
       if (!/MI_MARGN|margin\/balance/.test(url)) return reports.flow;
-      days.push(/date=([\d/]+)/.exec(url)[1].replaceAll('/', ''));
-      return days.length === 1 ? reports.empty : reports.margin;
+      const day = /date=([\d/]+)/.exec(url)[1].replaceAll('/', '');
+      days.add(day);
+      return day === '20240112' ? reports.empty : reports.margin;
     };
     const { margin } = await updateChips(chips, { codes: ['1000'], tradingDates: weekdays(2), today: '2024/01/15', getJson, market, gap: 0 });
-    return [days, margin];
+    return [[...days], margin];
   };
   const expected = [['20240112', '20240111'], { 1000: [100, 250] }];
   assert.deepEqual(await run('TWSE', { flow: flowReport('113年01月08日至113年01月12日'), empty: { stat: '很抱歉，沒有符合條件的資料' }, margin: marginReport() }), expected);
   assert.deepEqual(await run('TPEX', { flow: otcFlowReport('113年01月08日 ~ 113年01月12日'), empty: otcMarginReport([]), margin: otcMarginReport() }), expected);
 });
 
-test('歷史檔：挑比較新的、格式不對的不用', () => {
-  const [a, b] = [{ weeks: ['2024/01/05'], flow: {}, margin: {} }, { weeks: ['2024/01/12'], flow: {}, margin: {} }];
-  assert.equal(newerChips(a, b), b);
-  assert.equal(newerChips(null, a), a);
-  assert.equal(newerChips({ weeks: [] }, '<html>'), null);
+test('證交所查太快會回假的「沒有資料」：同一天再問一次，不會拿前一天的來用', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const urls = [];
+  const getJson = async (url) => {
+    urls.push(/(TWT54U|MI_MARGN).*date=(\d+)/.exec(url).slice(1).join(' '));
+    if (urls.length % 2) return { stat: '很抱歉，沒有符合條件的資料!' };
+    return url.includes('TWT54U') ? flowReport('113年01月08日至113年01月12日') : marginReport();
+  };
+  const { flow, margin } = await updateChips(chips, { codes: ['1000'], tradingDates: weekdays(2), today: '2024/01/15', getJson, gap: 0 });
+  assert.deepEqual(urls, ['TWT54U 20240108', 'TWT54U 20240108', 'MI_MARGN 20240112', 'MI_MARGN 20240112']);
+  assert.deepEqual([flow, margin], [{ 1000: [5, 1000] }, { 1000: [100, 250] }]);
+});
+
+test('歷史檔：重疊的週用內建的（核對過），線上的只用更新的週和新股票', () => {
+  const seed = { weeks: ['2024/01/05', '2024/01/11'], flow: { 1000: [1, 2] }, margin: { 1000: [10, null] } };
+  // 線上把休市的 1/12 當成那週最後一天，融資抓不到；1001 是後來才上市的
+  const live = { weeks: ['2024/01/05', '2024/01/12', '2024/01/19'], flow: { 1000: [9, 9, 3], 1001: [null, 5, 6] }, margin: { 1000: [90, 90, 30], 1001: [null, 50, 60] } };
+  assert.deepEqual(mergeChips(live, seed), {
+    weeks: ['2024/01/05', '2024/01/11', '2024/01/19'],
+    flow: { 1000: [1, 2, 3], 1001: [null, 5, 6] },
+    margin: { 1000: [10, null, 30], 1001: [null, 50, 60] },
+  });
+  assert.deepEqual(mergeChips(seed, seed), seed);
+  assert.equal(mergeChips('<html>', seed), seed); // 線上那份抓不到或格式不對
   assert.equal(isChips({ weeks: ['2024/01/05'] }), false);
 });
 

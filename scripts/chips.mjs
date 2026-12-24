@@ -2,7 +2,7 @@
 // 規則的數字在 src/app/@service/plan-rules.ts
 import { MAX_MISSING_WEEKS, weekNumber } from '../src/app/@service/chip-history.ts';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
-import { checkReportDate } from './official-quotes.mjs';
+import { checkReportDate, checkRows } from './official-quotes.mjs';
 
 export { dailyChips, weekNumber } from '../src/app/@service/chip-history.ts';
 
@@ -13,11 +13,21 @@ const MIN_ROWS = 500; // 少於這個數字代表報表不完整
 export const isChips = (data) =>
   Array.isArray(data?.weeks) && data.weeks.length > 0 && typeof data.flow === 'object' && typeof data.margin === 'object';
 
-/** 兩份歷史檔挑比較新的；格式不對的不用 */
-export const newerChips = (a, b) => {
-  if (!isChips(a) || !isChips(b)) return isChips(a) ? a : isChips(b) ? b : null;
-  return a.weeks.at(-1) >= b.weeks.at(-1) ? a : b;
-};
+/**
+ * 內建的歷史（seed）和線上那份（live）接起來：重疊的週用內建的，因為它逐週和官方核對過；線上的只用更新的週和新股票
+ * 用「第幾週」對，不用日期對：線上曾把休市的 2026/10/23 當成那週最後一天
+ */
+export function mergeChips(live, seed) {
+  if (!isChips(live)) return seed;
+  const numbers = live.weeks.map(weekNumber);
+  const newer = live.weeks.filter((_, i) => numbers[i] > weekNumber(seed.weeks.at(-1)));
+  const merge = (key) => {
+    const pick = (code, weeks) => weeks.map((week) => live[key][code]?.[numbers.indexOf(weekNumber(week))] ?? null);
+    const codes = Object.keys({ ...seed[key], ...live[key] });
+    return Object.fromEntries(codes.map((code) => [code, [...(seed[key][code] ?? pick(code, seed.weeks)), ...pick(code, newer)]]));
+  };
+  return { weeks: [...seed.weeks, ...newer], flow: merge('flow'), margin: merge('margin') };
+}
 
 /** 已經結束、但歷史檔還沒有的每一週；一週是一個陣列，列出那週的交易日 */
 export function missingWeeks(chips, tradingDates, today) {
@@ -39,9 +49,10 @@ const hasNoData = (report) => /沒有符合條件/.test(report?.stat ?? '');
 
 /** 三大法人週報 → 代號 → 外資＋投信買賣超張數 */
 export function parseFlow(report) {
-  const at = (pattern) => (report.fields ?? []).findIndex((f) => pattern.test(f));
-  const [foreign, trust] = [at(/^外.*買賣超股數/), at(/^投信買賣超股數/)];
-  if (foreign < 0 || trust < 0 || !(report.data?.length > MIN_ROWS)) throw new Error('法人週報格式不對');
+  const parts = [/^外陸資買賣超股數/, /^外資自營商買賣超股數/, /^投信買賣超股數/, /^自營商買賣超股數$/, /^三大法人買賣超股數/];
+  const [foreign, foreignDealer, trust, dealer, total] = parts.map((pattern) => (report.fields ?? []).findIndex((f) => pattern.test(f)));
+  if ([foreign, foreignDealer, trust, dealer, total].includes(-1) || !(report.data?.length > MIN_ROWS)) throw new Error('法人週報格式不對');
+  checkRows(report.data, (r) => [foreign, foreignDealer, trust, dealer].reduce((sum, i) => sum + toNumber(r[i]), 0) === toNumber(r[total]));
   return new Map(report.data.map((r) => [r[0].trim(), Math.round((toNumber(r[foreign]) + toNumber(r[trust])) / 1000)]));
 }
 
@@ -50,6 +61,7 @@ export function parseMargin(report) {
   const table = report.tables?.find((t) => t.data?.length > MIN_ROWS);
   // 欄位：代號、名稱、融資（買進、賣出、現償、前日餘額、今日餘額、限額）、融券…
   if (!/今日餘額/.test(table?.fields?.[6]) || !/限額/.test(table?.fields?.[7])) throw new Error('融資彙總格式不對');
+  checkRows(table.data, (r) => toNumber(r[5]) + toNumber(r[2]) - toNumber(r[3]) - toNumber(r[4]) === toNumber(r[6]));
   return usage(table.data, 6, 7);
 }
 
@@ -83,28 +95,25 @@ async function fetchMargin(days, fetchReport) {
 
 // ---- 上櫃：櫃買中心 ----
 
-/**
- * 法人週報 → 代號 → 外資＋投信買賣超張數
- * 欄位名稱都一樣（買進、賣出、買賣超），所以用加總關係確認位置沒有變；少數幾列對不起來就跳過，太多就整份不採用
- */
+/** 法人週報 → 代號 → 外資＋投信買賣超張數；欄位名稱都一樣（買進、賣出、買賣超），所以用加總關係確認位置沒有變 */
 export function parseOtcFlow(report) {
-  const all = report.tables?.[0]?.data ?? [];
+  const rows = report.tables?.[0]?.data ?? [];
   const [FOREIGN, FOREIGN_DEALER, FOREIGN_ALL, TRUST, DEALER, TOTAL] = [4, 7, 10, 13, 22, 23]; // 都是買賣超股數
-  const isExpected = (r) => {
+  if (rows.length <= MIN_ROWS) throw new Error('上櫃法人週報格式不對');
+  checkRows(rows, (r) => {
     const at = (i) => toNumber(r[i]);
     return at(FOREIGN) + at(FOREIGN_DEALER) === at(FOREIGN_ALL) && at(FOREIGN_ALL) + at(TRUST) + at(DEALER) === at(TOTAL);
-  };
-  const rows = all.filter(isExpected);
-  if (rows.length <= MIN_ROWS || rows.length < all.length * 0.95) throw new Error('上櫃法人週報格式不對');
+  });
   return new Map(rows.map((r) => [r[0].trim(), Math.round((toNumber(r[FOREIGN]) + toNumber(r[TRUST])) / 1000)]));
 }
 
 /** 融資餘額 → 代號 → 融資使用率（千分比） */
 export function parseOtcMargin(report) {
   const { fields = [], data = [] } = report.tables?.[0] ?? {};
-  const at = (pattern) => fields.findIndex((f) => pattern.test(f)); // 只比開頭；有的欄名後面會寫單位「(張)」
-  const [balance, limit] = [at(/^資餘額/), at(/^資限額/)];
-  if (balance < 0 || limit < 0 || data.length <= MIN_ROWS) throw new Error('上櫃融資餘額格式不對');
+  const names = [/^前資餘額/, /^資買/, /^資賣/, /^現償/, /^資餘額/, /^資限額/]; // 只比開頭；有的欄名後面會寫單位「(張)」
+  const [before, bought, sold, repaid, balance, limit] = names.map((pattern) => fields.findIndex((f) => pattern.test(f)));
+  if ([before, bought, sold, repaid, balance, limit].includes(-1) || data.length <= MIN_ROWS) throw new Error('上櫃融資餘額格式不對');
+  checkRows(data, (r) => toNumber(r[before]) + toNumber(r[bought]) - toNumber(r[sold]) - toNumber(r[repaid]) === toNumber(r[balance]));
   return usage(data, balance, limit);
 }
 
@@ -128,6 +137,9 @@ async function fetchOtcMargin(days, fetchReport) {
 }
 
 // ---- 每週更新 ----
+
+/** 忙的時候會給錯的報表（別天的、數字跑到隔壁欄），再抓一次多半就正常 */
+const twice = (job) => job().catch(() => job());
 
 /** gap 是每次請求後停多久（毫秒）；證交所限制 5 秒 3 次，抓慢一點才不會被擋 */
 const SOURCES = {
@@ -153,10 +165,11 @@ const SOURCES = {
  */
 export async function updateChips(chips, { codes, tradingDates, today, getJson, market = 'TWSE', gap = SOURCES[market].gap }) {
   const source = SOURCES[market];
-  const fetchReport = async (path, day) => {
+  const fetchReport = async (path, day, isRetry = false) => {
     const report = await getJson(source.urlOf(path, day));
     await new Promise((r) => setTimeout(r, gap));
-    return report;
+    // 查太快時，證交所會回假的「沒有符合條件的資料」，再問一次還是沒有才算數
+    return hasNoData(report) && !isRetry ? fetchReport(path, day, true) : report;
   };
   const result = { weeks: [...chips.weeks], flow: {}, margin: {} };
   for (const code of new Set([...Object.keys(chips.flow), ...codes])) {
@@ -165,8 +178,8 @@ export async function updateChips(chips, { codes, tradingDates, today, getJson, 
   const missing = missingWeeks(chips, tradingDates, today);
   for (const days of missing) {
     try {
-      const flow = await source.fetchFlow(days, fetchReport);
-      const margin = await source.fetchMargin(days, fetchReport);
+      const flow = await twice(() => source.fetchFlow(days, fetchReport));
+      const margin = await twice(() => source.fetchMargin(days, fetchReport));
       // 最新一週還沒公布就等下次；更早的週一直沒資料就記成 null，才不會卡住後面的
       if ((!flow || !margin) && days === missing.at(-1)) throw new Error('還沒有資料');
       result.weeks.push(days.at(-1));

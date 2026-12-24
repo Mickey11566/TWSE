@@ -11,7 +11,7 @@ import {
   parseYahooChart,
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
-import { keepWeeksFor, newerChips, updateChips } from './chips.mjs';
+import { keepWeeksFor, mergeChips, updateChips } from './chips.mjs';
 import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
@@ -165,10 +165,10 @@ async function restrictedStocks() {
 
 const readSeed = async (file) => JSON.parse(await readFile(new URL(`./${file.replace('.json', '-seed.json')}`, import.meta.url), 'utf8'));
 
-/** 籌碼歷史：從線上那份（或內建的）接著補到上一週；證交所抓不到就先用舊的。startDate 是要算得到狀態的第一天 */
+/** 籌碼歷史：內建的接上線上那份，再補到上一週；證交所抓不到就先用舊的。startDate 是要算得到狀態的第一天 */
 async function loadChips(file, codes, tradingDates, startDate, market) {
   const live = await getJson(LIVE + file).catch(() => null);
-  const chips = await updateChips(newerChips(live, await readSeed(file)), { codes, tradingDates, today, getJson: getReport, market });
+  const chips = await updateChips(mergeChips(live, await readSeed(file)), { codes, tradingDates, today, getJson: getReport, market });
   return keepWeeksFor(chips, startDate);
 }
 
