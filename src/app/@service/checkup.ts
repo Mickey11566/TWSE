@@ -9,10 +9,9 @@ import { isChipStale } from './data-freshness';
 import { closeDay, holdingWarnings, startHolding, stopBasis } from './holding-rule';
 import { PLAN_RULES as RULES, trailingPercentOf } from './plan-rules';
 import { dailyRevenueGrowth } from './revenue-history';
-import { isCommonStock, isTradingNow } from './triple-signal';
+import { isTradingNow } from './triple-signal';
 import type { CheckupData, CheckupDay, CheckupInput, CheckupProfit, CheckupResult, CheckupVerdict } from '../models/checkup.model';
 import type { StockHistory } from '../models/triple-signal.model';
-import type { StockInfo } from '../models/stock-info.model';
 
 const SETTLE_MS = 30 * 60 * 1000; // Yahoo 的股價會晚一點到，收盤後再等半小時才算數
 const RECENT_DAYS = 5; // 列出最近幾天的結論
@@ -218,23 +217,4 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     recent: days.slice(-RECENT_DAYS),
     notes: buildNotes(input, history, entry, entryPrice, data),
   };
-}
-
-/** 使用者打的字 → 股票；找不到或不適用時回傳原因 */
-export function findStock(text: string, stocks: Map<string, StockInfo>): StockInfo | string {
-  const keyword = text.normalize('NFKC').trim(); // 全形數字也可以
-  if (!keyword) return '請輸入股票代號或名稱';
-  const code = /^\d{4,6}[A-Z]?/i.exec(keyword)?.[0].toUpperCase();
-  if (code) {
-    if (code.startsWith('00')) return 'ETF 不適用，這套規則只測過個股';
-    // 名稱清單讀不到時，還是可以用代號查
-    const found = stocks.get(code) ?? (stocks.size ? null : { code, name: '', market: '' });
-    return code.length === 4 && found ? found : `找不到 ${code}，請確認代號`;
-  }
-  const matches = [...stocks.values()].filter((s) => isCommonStock(s.code) && s.name.includes(keyword));
-  const exact = matches.find((s) => s.name === keyword) ?? (matches.length === 1 ? matches[0] : null);
-  if (exact) return exact;
-  if (!matches.length) return `找不到「${keyword}」，請改用代號`;
-  const examples = matches.slice(0, 3).map((s) => `${s.code} ${s.name}`).join('、');
-  return `有 ${matches.length} 檔符合「${keyword}」（${examples}…），請改用代號`;
 }

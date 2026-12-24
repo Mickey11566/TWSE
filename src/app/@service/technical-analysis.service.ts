@@ -13,6 +13,7 @@ import {
 } from './triple-signal';
 import type { TradeRecord } from '../models/backtest.model';
 import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/technical-analysis.model';
+import type { StockInfo } from '../models/stock-info.model';
 import type { StockHistory } from '../models/triple-signal.model';
 import type { TwseDailyQuote } from '../models/twse.model';
 
@@ -214,7 +215,7 @@ export class TechnicalAnalysisService {
       return {
         code: quote.code,
         name: quote.name,
-        market: '上市',
+        market: suffix === '.TWO' ? '上櫃' : '上市',
         price: latestPrice,
         change: latestChange,
         changePercent: latestChangePercent,
@@ -264,6 +265,34 @@ export class TechnicalAnalysisService {
       console.error(`[TechnicalAnalysis] Error analyzing ${quote.code}:`, err);
       return null;
     }
+  }
+
+  /**
+   * 分析雷達清單以外的股票（上櫃、非電子）；沒有證交所的報價，所以用股價歷史的最後一天
+   * 不知道是上市還是上櫃（market 是空的）時，兩個都試
+   */
+  async analyzeOther({ code, name, market }: StockInfo): Promise<TechnicalIndicators | null> {
+    const suffixes = market === 'TPEX' ? (['.TWO'] as const) : market ? (['.TW'] as const) : (['.TW', '.TWO'] as const);
+    for (const suffix of suffixes) {
+      const history = await this.getStockHistory(code, suffix);
+      if (!history) continue;
+      const last = history.closes.length - 1;
+      const round = (value: number) => Number(value.toFixed(2));
+      const [close, previousClose] = [round(history.closes[last]), round(history.closes[last - 1])];
+      const quote: TwseDailyQuote = {
+        code,
+        name: name || code,
+        tradeVolume: history.volumes[last],
+        open: round(history.opens[last]),
+        high: round(history.highs[last]),
+        low: round(history.lows[last]),
+        close,
+        change: round(close - previousClose),
+        previousClose,
+      };
+      return this.analyzeStock(quote, suffix);
+    }
+    return null;
   }
 
   // ==========================================

@@ -282,7 +282,7 @@
               <button
                 (click)="openAddDialog()"
                 class="rounded-md bg-[#faf6f5] border border-[#e0d4d2] hover:border-[#4a1c1c] px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] transition-colors"
-                title="手動查詢股票並計算 RSI/MACD"
+                title="查任何上市、上櫃股票的 RSI、MACD、三條件"
               >
                 查詢代碼
               </button>
@@ -671,6 +671,7 @@
                     <p class="font-semibold text-sm text-muted">更新結果中，請稍候…</p>
                   } @else if (sideTrades().length > 0) {
                     <p class="font-semibold text-sm text-muted">沒有符合搜尋或篩選的紀錄</p>
+                    <ng-container *ngTemplateOutlet="lookUpButton" />
                     <button (click)="clearTradeFilters()" class="rounded-md border border-[#e0d4d2] px-4 py-2 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c]">清除條件</button>
                   } @else {
                     <p class="font-semibold text-sm text-muted">還沒有入選紀錄</p>
@@ -852,9 +853,11 @@
               <div class="p-12 text-center space-y-3">
                 @if (scannedStocks().length > 0) {
                   <p class="font-semibold text-sm text-muted">已分析 {{ scannedStocks().length }} 檔，沒有符合目前篩選的股票</p>
+                  <ng-container *ngTemplateOutlet="lookUpButton" />
                   <button (click)="clearScanFilters()" class="rounded-md border border-[#e0d4d2] px-4 py-2 text-xs font-semibold text-[#4a1c1c] hover:border-[#4a1c1c]">顯示全部</button>
                 } @else {
                   <p class="font-semibold text-sm text-muted">{{ isScanning ? "正在掃描分析中，請稍候…" : "還沒掃描，請按上方「開始掃描分析」" }}</p>
+                  <ng-container *ngTemplateOutlet="lookUpButton" />
                 }
               </div>
             }
@@ -884,10 +887,10 @@
               <div>
                 <div class="flex flex-wrap items-center gap-x-2">
                   <h2 class="text-xl font-bold text-[#4a1c1c]">
-                    <a [href]="yahooUrl(stock.code, 'TWSE')" target="_blank" rel="noopener" title="在 Yahoo 股市開啟" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ stock.name }}</a>
+                    <a [href]="yahooUrl(stock.code, stock.market === '上櫃' ? 'TPEX' : 'TWSE')" target="_blank" rel="noopener" title="在 Yahoo 股市開啟" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ stock.name }}</a>
                   </h2>
                   <span class="font-mono text-xs font-semibold text-muted">
-                    {{ stock.code }} · 上市
+                    {{ stock.code }} · {{ stock.market }}
                     @if (stock.dataDate) {
                       · {{ stock.dataDate }}
                     }
@@ -918,8 +921,14 @@
               }
             </div>
 
+            @if (outsideNote(stock); as text) {
+              <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">{{ text }}</p>
+            }
+
             <!-- 基本面、估值與法人籌碼 -->
-            @if (selectedStockMetrics(); as metrics) {
+            @if (stock.market === "上櫃") {
+              <p class="rounded-lg border border-[#e8dedd] bg-[#fbf8f7] px-3 py-2.5 text-xs text-muted">上櫃股票沒有 EPS 和法人日報，下面只看技術指標。想看籌碼和營收，用<a routerLink="/checkup" class="font-bold text-[#4a1c1c] underline underline-offset-4">持股健檢</a>。</p>
+            } @else if (selectedStockMetrics(); as metrics) {
               <section class="rounded-lg border border-[#e8dedd] bg-[#fbf8f7] p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1065,7 +1074,7 @@
                     class="text-xs font-semibold"
                   >
                     {{
-                      stock.isMacdGoldenCross ? "柱狀翻紅放大" : "綠柱偏空震盪"
+                      stock.isMacdGoldenCross ? "柱狀翻紅放大" : stock.osc > 0 ? "紅柱縮小" : "綠柱偏空震盪"
                     }}
                   </b>
                 </div>
@@ -1384,6 +1393,14 @@
     </div>
   </main>
 
+  <!-- 清單裡搜尋不到時，直接去查那檔 -->
+  <ng-template #lookUpButton>
+    @if (searchKeyword().trim(); as keyword) {
+      <p class="text-xs text-muted">清單只有上市電子股。上櫃和其他產業可以用查詢看。</p>
+      <button (click)="lookUpKeyword()" class="mr-2 rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white hover:bg-[#662222]">查詢「{{ keyword }}」</button>
+    }
+  </ng-template>
+
   <!-- 手動查詢新增股票 Dialog -->
   @if (isAddDialogVisible) {
     <div
@@ -1401,7 +1418,7 @@
         <div>
           <h2 class="text-lg font-bold text-[#4a1c1c]">技術指標即時查詢</h2>
           <p class="mt-1 text-xs text-muted">
-            輸入上市電子股的代碼或完整名稱，即時運算最新 RSI、MACD 與 MA5 乖離狀態
+            上市、上櫃的個股都可以查，看最新的 RSI、MACD 和 MA5 乖離
           </p>
         </div>
 
@@ -1409,15 +1426,20 @@
           <input
             #stockCodeInput
             aria-label="股票代碼或名稱"
+            list="radar-stocks"
+            autocomplete="off"
             [(ngModel)]="newStockCode"
             (keyup.enter)="searchManualStock()"
-            placeholder="例如：2330 或 台積電"
+            placeholder="例如：3498 或 陽程"
             class="hover:border-[#4a1c1c] min-w-0 flex-1 rounded-md border border-[#e0d4d2] px-3 py-2 text-sm outline-none focus:border-[#4a1c1c]"
             [disabled]="isSearchingManual"
           />
+          <datalist id="radar-stocks">
+            @for (s of stockSuggestions(); track s.code) { <option [value]="s.code + ' ' + s.name"></option> }
+          </datalist>
           <button
             (click)="searchManualStock()"
-            [disabled]="isSearchingManual || !newStockCode.trim()"
+            [disabled]="isSearchingManual || !newStockCode().trim()"
             class="rounded-md bg-[#4a1c1c] px-4 py-2 text-xs font-semibold text-white enabled:hover:bg-[#662222] disabled:opacity-50"
           >
             {{ isSearchingManual ? "計算中…" : "查詢分析" }}
@@ -1441,9 +1463,7 @@
                   <span class="text-base font-bold text-[#241c1c]">{{
                     result.name
                   }}</span>
-                  <span class="font-mono text-xs text-muted">{{
-                    result.code
-                  }}</span>
+                  <span class="font-mono text-xs text-muted">{{ result.code }} · {{ result.market }}</span>
                 </div>
                 <p class="mt-1 text-xs font-medium text-[#4a1c1c]">
                   {{ result.signalReason }}
@@ -1463,6 +1483,8 @@
                 </span>
               </div>
             </div>
+
+            @if (outsideNote(result); as text) { <p class="rounded border border-amber-300 bg-amber-50 px-2.5 py-2 text-2xs text-amber-900">{{ text }}</p> }
 
             <!-- RSI, MACD, MA5 狀態 -->
             <div class="grid grid-cols-3 gap-2 text-xs">
@@ -1489,7 +1511,7 @@
                   class="block text-2xs font-semibold mt-0.5"
                   [class.text-[#b82e1f]]="result.isMacdGoldenCross"
                 >
-                  {{ result.isMacdGoldenCross ? "翻紅金叉" : "綠柱整理" }}
+                  {{ result.isMacdGoldenCross ? "翻紅金叉" : result.osc > 0 ? "紅柱縮小" : "綠柱整理" }}
                 </span>
               </div>
               <div class="rounded bg-white p-2 border border-[#ebdcd5]">

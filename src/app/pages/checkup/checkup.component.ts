@@ -4,11 +4,11 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { findStock } from '../../@service/checkup';
 import { CheckupService } from '../../@service/checkup.service';
 import { freshnessNote } from '../../@service/data-freshness';
 import { PLAN_RULES } from '../../@service/plan-rules';
 import { StockInfoService } from '../../@service/stock-info.service';
+import { findStock, suggestStocks } from '../../@service/stock-search';
 import { isCommonStock } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -17,14 +17,12 @@ import { StockLinkComponent } from '../../shared/stock-link.component';
 import { CheckupGuideComponent } from './checkup-guide.component';
 import type { CheckItem, CheckStatus, CheckupEntry, CheckupInput, CheckupResult, CheckupVerdict } from '../../models/checkup.model';
 import type { FreshnessNote } from '../../models/plan.model';
-import type { StockInfo } from '../../models/stock-info.model';
 
 const STORAGE_KEY = 'stockie_checkup_v1';
 /** 離開網頁超過這麼久再回來，就用最新資料重新檢查 */
 const RECHECK_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 4; // 同時檢查幾檔，庫存很多時才不會一次送出太多請求
 const NEAR_PERCENT = 3; // 離出場價剩幾 % 以內，提醒隔天再看
-const MAX_SUGGESTIONS = 20;
 
 const VERDICTS: Record<CheckupVerdict, { label: string; tone: string; border: string }> = {
   HOLD: { label: '續抱', tone: 'bg-[#4a1c1c]', border: 'border-[#e8dedd]' },
@@ -110,13 +108,7 @@ export class CheckupComponent {
   readonly errors = signal<{ stock?: string; price?: string; shares?: string; date?: string }>({});
 
   /** 打字時列出符合的股票 */
-  readonly suggestions = computed(() => {
-    const keyword = this.stockText().trim();
-    if (!keyword) return [];
-    const isStart = (s: StockInfo) => s.code.startsWith(keyword) || s.name.startsWith(keyword);
-    const list = [...(this.stocks()?.values() ?? [])].filter((s) => isCommonStock(s.code) && (isStart(s) || s.name.includes(keyword)));
-    return list.sort((a, b) => Number(isStart(b)) - Number(isStart(a))).slice(0, MAX_SUGGESTIONS); // 開頭就符合的排前面
-  });
+  readonly suggestions = computed(() => suggestStocks(this.stockText(), this.stocks() ?? new Map()));
 
   /** 新加入的在最前面 */
   readonly entries = signal<CheckupEntry[]>(this.load().map((input) => ({ input, result: null, error: '' })));

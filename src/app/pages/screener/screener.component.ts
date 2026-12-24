@@ -1,13 +1,15 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, effect, ElementRef, OnDestroy, OnInit, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { catchError, forkJoin, of, Subscription } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { catchError, firstValueFrom, forkJoin, of, Subscription } from 'rxjs';
 import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
 import { HISTORY_PERIOD, isCommonStock, YEAR_FILTER } from '../../@service/triple-signal';
 import { TwseService } from '../../@service/twse.service';
 import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/backtest';
 import { freshnessNote } from '../../@service/data-freshness';
-import { yahooUrl } from '../../@service/stock-info.service';
+import { StockInfoService, yahooUrl } from '../../@service/stock-info.service';
+import { findStock, suggestStocks } from '../../@service/stock-search';
 import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -25,14 +27,21 @@ import type {
   TradeStatusFilter,
   TripleCheck,
 } from '../../models/screener.model';
+import type { StockInfo } from '../../models/stock-info.model';
 import type { InstitutionalFlow, QuarterlyEps } from '../../models/stock-metrics.model';
 import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
 import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model';
 
+/** 上市電子股以外的只供查詢；數字是同一套規則 2008～2026 年的回測（2026/12/24），改規則時要一起重算 */
+const OUTSIDE_NOTES: Record<string, string> = {
+  上櫃: '上櫃股票只供查詢，不會放進入選紀錄。同一套規則用在上櫃電子股比較差：年化 12%、最大回撤 31%；上市電子股是 18%、19%。',
+  上市: '不是電子股，只供查詢，不會放進入選紀錄。同一套規則用在上市其他產業比較差：年化 14%、最大回撤 20%；上市電子股是 18%、19%。',
+};
+
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
+  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './screener.component.scss',
@@ -164,7 +173,12 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // 手動查詢新增 Dialog
   // =========================
   isAddDialogVisible = false;
-  newStockCode = '';
+  newStockCode = signal('');
+  /** 上市、上櫃的股票名稱；打開查詢視窗才讀 */
+  private stockNames = signal<Map<string, StockInfo>>(new Map());
+  readonly stockSuggestions = computed(() => suggestStocks(this.newStockCode(), this.stockNames()));
+  /** 查過的、不在雷達清單裡的股票（上櫃、非電子），只給右側面板看 */
+  private lookups = signal<TechnicalIndicators[]>([]);
   isSearchingManual = false;
   manualSearchResult: TechnicalIndicators | null = null;
   manualSearchError = '';
@@ -181,6 +195,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     private twseService: TwseService,
     private techService: TechnicalAnalysisService,
     private stockMetricsService: StockMetricsService,
+    private stockInfo: StockInfoService,
   ) {
     // 查詢視窗一出現就能直接打字，Esc 也才能關閉
     effect(() => this.stockCodeInput()?.nativeElement.focus());
@@ -630,7 +645,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     // 若沒找到，在另一列表中尋找
     const otherList =
       this.activeTab() === 'WATCHLIST' ? this.scannedStocks() : this.watchlist();
-    const other = otherList.find((s) => s.code === code);
+    const other = otherList.find((s) => s.code === code) ?? this.lookups().find((s) => s.code === code);
     if (other) return other;
     // 選的那檔正在載入 → 回傳 null 讓面板顯示「載入中」，不要顯示別檔
     if (this.loadingDetailCodes().has(code)) return null;
@@ -739,7 +754,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     this.selectedStockCode.set(code);
     this.scrollToDetail();
     // 還沒載入過 → 立刻單獨載入這一檔，不用排隊等背景更新
-    const loaded = [...this.watchlist(), ...this.scannedStocks()].some((x) => x.code === code);
+    const loaded = [...this.watchlist(), ...this.scannedStocks(), ...this.lookups()].some((x) => x.code === code);
     if (!loaded) this.loadStockDetail(code);
   }
 
@@ -904,10 +919,29 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   private readonly stockCodeInput = viewChild<ElementRef<HTMLInputElement>>('stockCodeInput');
 
   openAddDialog(): void {
-    this.newStockCode = '';
+    this.newStockCode.set('');
     this.manualSearchResult = null;
     this.manualSearchError = '';
     this.isAddDialogVisible = true;
+    firstValueFrom(this.stockInfo.stocks$).then((stocks) => this.stockNames.set(stocks));
+  }
+
+  /** 清單裡搜尋不到時，直接拿搜尋的字去查 */
+  lookUpKeyword(): void {
+    const keyword = this.searchKeyword().trim();
+    this.openAddDialog();
+    this.newStockCode.set(keyword);
+    this.searchManualStock();
+  }
+
+  /** 上市電子股以外的說明；雷達清單裡的是空的 */
+  outsideNote(stock: TechnicalIndicators): string {
+    return this.isOutside(stock) ? OUTSIDE_NOTES[stock.market] : '';
+  }
+
+  /** 是不是雷達清單以外的股票；清單還沒載入時，只有上櫃的可以確定 */
+  private isOutside({ code, market }: TechnicalIndicators): boolean {
+    return market === '上櫃' || (this.allTwseStocks.length > 0 && !this.allTwseStocks.some((q) => q.code === code));
   }
 
   closeAddDialog(): void {
@@ -917,41 +951,45 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   }
 
   async searchManualStock(): Promise<void> {
-    const code = this.newStockCode.trim().toUpperCase();
-    if (!code) return;
+    const text = this.newStockCode().trim();
+    if (!text) return;
 
     this.isSearchingManual = true;
     this.manualSearchResult = null;
     this.manualSearchError = '';
-
-    const quote = this.allTwseStocks.find((q) => q.code === code || q.name.toUpperCase() === code);
-    if (!quote) {
-      this.isSearchingManual = false;
-      this.manualSearchError = code.startsWith('00')
-        ? `「${code}」是 ETF，這裡只選個股`
-        : `找不到「${code}」，目前只支援上市的電子相關股票`;
-      return;
-    }
-
     try {
-      const indicators = await this.techService.analyzeStock(quote);
-      this.isSearchingManual = false;
-      if (indicators) {
-        this.manualSearchResult = indicators;
-      } else {
-        this.manualSearchError = `抓不到「${code}」的股價，或上市未滿約兩個月、資料不足以計算 RSI / MACD。請稍後再試`;
-      }
+      const outcome = await this.lookUp(text);
+      if (typeof outcome === 'string') this.manualSearchError = outcome;
+      else this.manualSearchResult = outcome;
     } catch {
-      this.isSearchingManual = false;
       this.manualSearchError = '技術指標運算異常，請稍後重試';
+    } finally {
+      this.isSearchingManual = false;
     }
+  }
+
+  /** 查一檔股票，查不到時回傳原因；雷達清單裡的用證交所報價，其他的（上櫃、非電子）用 Yahoo 股價 */
+  private async lookUp(text: string): Promise<TechnicalIndicators | string> {
+    const stock = findStock(text, await firstValueFrom(this.stockInfo.stocks$));
+    const code = typeof stock === 'string' ? text : stock.code;
+    // 名稱清單讀不到時，還是可以用名稱找雷達清單裡的
+    const quote = this.allTwseStocks.find((q) => q.code === code || q.name === code);
+    if (!quote && typeof stock === 'string') return stock;
+    const indicators = quote ? await this.techService.analyzeStock(quote) : await this.techService.analyzeOther(stock as StockInfo);
+    return indicators ?? `抓不到「${text}」的股價，或上市未滿約兩個月、資料不足以計算 RSI / MACD。請稍後再試`;
   }
 
   /** 看查詢的這檔；有入選紀錄的話一併更新 */
   async confirmAddManualStock(): Promise<void> {
-    if (!this.manualSearchResult) return;
-    const { code, name } = this.manualSearchResult;
+    const result = this.manualSearchResult;
+    if (!result) return;
+    const { code, name } = result;
     this.closeAddDialog();
+    if (this.isOutside(result)) {
+      this.lookups.update((list) => [...list.filter((s) => s.code !== code), result]);
+      this.selectStock(code);
+      return;
+    }
     this.selectStock(code);
     const count = await this.recordBacktest(code, name);
     if (count !== null) {
