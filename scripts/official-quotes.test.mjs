@@ -71,6 +71,15 @@ test('證交所回了別天的報表：再抓一次，還是不對就跳過那�
   assert.deepEqual([...quotes.keys()], ['2026/12/21', '2026/12/23']);
 });
 
+test('有一列的數字跑到隔壁欄：再抓一次，抓到對的為止', async () => {
+  const good = ['2330', '台積電', '1,000', '100', '105', '98', '101', UP, '1.00'];
+  const shifted = ['2317', '鴻海', '', '1,000', '100', '105', '98', '101', UP]; // 前面多一格，收盤價變成最低價
+  assert.throws(() => parseQuotes(reply(good, shifted)), /1 列的數字對不起來，例如 2317 鴻海/);
+  const replies = [reply(good, shifted), reply(good)];
+  const quotes = await loadQuotes(['2026/12/21'], async () => replies.shift(), 0);
+  assert.equal(quotes.get('2026/12/21').get('2330').close, 101);
+});
+
 test('核對報表上的日期：標題或表格裡有一個對就好，沒寫日期的不檢查', () => {
   checkReportDate({ tables: [{ title: '價格指數(跨市場)' }, { title: '115年12月24日 每日收盤行情' }] }, '2026/12/24');
   checkReportDate({ tables: [{ title: '上櫃股票融資融券餘額', date: '115/12/24' }] }, '2026/12/24');

@@ -69,6 +69,7 @@ export class StockMetricsService {
     const fields = response.fields ?? [];
     const codeIndex = this.findFieldIndex(fields, ['證券代號', '股票代號'], 0);
     const foreignIndex = this.findFieldIndex(fields, ['外陸資買賣超股數(不含外資自營商)', '外資及陸資買賣超股數'], 4);
+    const foreignDealerIndex = this.findFieldIndex(fields, ['外資自營商買賣超股數'], 7);
     const trustIndex = this.findFieldIndex(fields, ['投信買賣超股數'], 10);
     const dealerIndex = this.findFieldIndex(fields, ['自營商買賣超股數'], 11, ['外資', '自行買賣', '避險']); // 「外資自營商」也含這幾個字
     const totalIndex = this.findFieldIndex(fields, ['三大法人買賣超股數'], 18);
@@ -79,9 +80,12 @@ export class StockMetricsService {
       if (!code || !/^\d{4,6}$/.test(code)) continue;
 
       const foreignNetShares = this.parseNumber(row[foreignIndex]) ?? 0;
+      const foreignDealerNetShares = this.parseNumber(row[foreignDealerIndex]) ?? 0;
       const trustNetShares = this.parseNumber(row[trustIndex]) ?? 0;
       const dealerNetShares = this.parseNumber(row[dealerIndex]) ?? 0;
-      const totalNetShares = this.parseNumber(row[totalIndex]) ?? foreignNetShares + trustNetShares + dealerNetShares;
+      const totalNetShares = this.parseNumber(row[totalIndex]);
+      // 證交所忙的時候，有些列的數字會跑到隔壁欄：加起來不等於合計的不用，寧可顯示沒資料
+      if (foreignNetShares + foreignDealerNetShares + trustNetShares + dealerNetShares !== totalNetShares) continue;
 
       byCode.set(code, { foreignNetShares, trustNetShares, dealerNetShares, totalNetShares });
     }

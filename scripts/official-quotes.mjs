@@ -66,6 +66,15 @@ export function checkReportDate(report, date) {
   if (dates.length && !dates.includes(date)) throw new Error(`要 ${date} 的報表，拿到的是 ${dates[0]} 的`);
 }
 
+/**
+ * 同樣是忙的時候，有些列的數字會跑到隔壁欄，隔一下重抓就正常。所以每一列都要核對，有一列對不起來就整份不用
+ * @param isRight 這一列的數字對不對得起來
+ */
+export function checkRows(rows, isRight) {
+  const wrong = rows.filter((row) => !isRight(row));
+  if (wrong.length) throw new Error(`有 ${wrong.length} 列的數字對不起來，例如 ${wrong[0].slice(0, 2).join(' ')}`);
+}
+
 /** 每日收盤行情 → 代號對應的開高低收量和前一天收盤價；休市或格式不對時回傳空的 */
 export function parseQuotes(json) {
   const table = json?.tables?.find((t) => t.fields?.includes('證券代號') && t.fields.includes('收盤價'));
@@ -78,13 +87,13 @@ export function parseQuotes(json) {
     const mark = String(row[sign]).replace(/<[^>]*>/g, '').trim();
     return mark === 'X' ? null : number(row[close]) - number(`${mark}${row[change]}`);
   };
+  const traded = table.data.filter((row) => String(row[close]).trim() !== '--'); // 沒成交的寫「--」
+  checkRows(traded, (row) => [open, close].every((i) => number(row[low]) <= number(row[i]) && number(row[i]) <= number(row[high])));
   return new Map(
-    table.data
-      .filter((row) => number(row[close]) > 0) // 沒成交的寫「--」
-      .map((row) => [
-        row[code],
-        { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]), volume: number(row[volume]), previousClose: previousClose(row) },
-      ]),
+    traded.map((row) => [
+      row[code],
+      { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]), volume: number(row[volume]), previousClose: previousClose(row) },
+    ]),
   );
 }
 

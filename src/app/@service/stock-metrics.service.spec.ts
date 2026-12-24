@@ -16,17 +16,23 @@ it('EPS 是今年累計到那一季的', async () => {
 });
 
 describe('StockMetricsService - 法人日報', () => {
-  async function load(note: string) {
+  async function load(note: string, rows = [ROW]) {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     const result = firstValueFrom(TestBed.inject(StockMetricsService).getLatestInstitutionalData());
-    TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/fund/T86')).flush({ stat: 'OK', fields: FIELDS, data: [ROW], notes: ['投信表示本國投資信託基金。', note] });
+    TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/fund/T86')).flush({ stat: 'OK', fields: FIELDS, data: rows, notes: ['投信表示本國投資信託基金。', note] });
     return (await result)!;
   }
 
   it('自營商讀的是自營商合計，不是外資自營商', async () => {
     const { byCode } = await load('本統計資訊含一般、零股、盤後定價、鉅額，不含拍賣、標購。');
     expect(byCode.get('2330')).toEqual({ foreignNetShares: -3041000, trustNetShares: -61726, dealerNetShares: 63000, totalNetShares: -3039726 });
+  });
+
+  it('數字跑到隔壁欄的那一列不用，其他檔照常', async () => {
+    const shifted = ['2317', '鴻海', ...ROW.slice(3), '0']; // 少一格，後面的全部往前移
+    const { byCode } = await load('本統計資訊含一般、零股、盤後定價、鉅額，不含拍賣、標購。', [ROW, shifted]);
+    expect([...byCode.keys()]).toEqual(['2330']);
   });
 
   it('從說明分辨初版和最終版', async () => {
