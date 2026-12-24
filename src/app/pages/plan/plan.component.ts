@@ -44,13 +44,22 @@ const RULE_VALUES = [
   { name: '停損 10%', annual: -0.1, drawdown: 0.1 },
 ];
 
-/** 沒有完全照做會差多少；算法和 RULE_VALUES 一樣，改規則時要一起重算 */
-const HABIT_VALUES = [
+/** 下單晚了、漏了，會差多少；算法和 RULE_VALUES 一樣，改規則時要一起重算 */
+const LATE_VALUES = [
   { name: '買單晚 1 天', annual: -0.2, drawdown: 0 },
   { name: '買單、賣單都晚 1 天', annual: -0.9, drawdown: 1 },
   { name: '賣單拖到收盤才賣', annual: -1.6, drawdown: 1.6 },
   { name: '漏掉三成的買單', annual: -0.8, drawdown: 0.5 },
   { name: '每檔買一樣多，不照建議資金', annual: -1, drawdown: 0.3 },
+];
+
+/** 忍不住自己改規則，會差多少；算法同上 */
+const IMPULSE_VALUES = [
+  { name: '漲 20% 就先賣', annual: -5.7, drawdown: -0.1 },
+  { name: '大盤一天跌 3% 就全部賣掉', annual: -2.7, drawdown: 2 },
+  { name: '跌破出場價不賣，再看 10 天', annual: -2.2, drawdown: 4.7 },
+  { name: '10 天內賠 4 檔，就停買 10 天', annual: -0.6, drawdown: 1.1 },
+  { name: '跌 5% 就加碼攤平', annual: -0.3, drawdown: 1.1 },
 ];
 
 /** 1234.5 → 1,234.5 */
@@ -84,7 +93,8 @@ export class PlanComponent {
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
   readonly ruleValues = RULE_VALUES;
-  readonly habitValues = HABIT_VALUES;
+  readonly lateValues = LATE_VALUES;
+  readonly impulseValues = IMPULSE_VALUES;
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;

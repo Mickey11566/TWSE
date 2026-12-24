@@ -244,10 +244,12 @@ describe('PlanComponent', () => {
     expect(text).toContain('急跌反彈單少1.4%一樣');
   });
 
-  it('列出沒有完全照做會差多少', () => {
+  it('列出下單晚了、忍不住自己改會差多少', () => {
     const text = render(plan);
     expect(text).toContain('買單晚1天少0.2%一樣');
     expect(text).toContain('賣單拖到收盤才賣少1.6%多1.6%');
+    expect(text).toContain('漲20%就先賣少5.7%少0.1%');
+    expect(text).toContain('跌破出場價不賣，再看10天少2.2%多4.7%');
   });
 
   it('規則定案後的成績另外列出；第一天還沒有資料', () => {

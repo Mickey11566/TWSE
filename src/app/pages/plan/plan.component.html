@@ -492,12 +492,18 @@
         </details>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
-          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">沒有完全照做，會差多少（2008～2026 年回測）</summary>
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">下單晚了、漏了，會差多少（2008～2026 年回測）</summary>
           <p class="mt-2">晚一天下單影響不大。<b>賣單一定要在開盤賣</b>，拖到收盤差最多。</p>
-          <ng-container *ngTemplateOutlet="changeTable; context: { head: '怎麼做', rows: habitValues }" />
+          <ng-container *ngTemplateOutlet="changeTable; context: { head: '怎麼做', rows: lateValues }" />
         </details>
 
-        <!-- 兩個「會差多少」的表格共用 -->
+        <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
+          <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">忍不住自己改，會差多少（2008～2026 年回測）</summary>
+          <p class="mt-2"><b>最傷的是漲一點就先賣</b>：獲利靠少數大漲的股票，提早賣就沒了。跌破了還不賣，回撤會大很多。</p>
+          <ng-container *ngTemplateOutlet="changeTable; context: { head: '怎麼改', rows: impulseValues }" />
+        </details>
+
+        <!-- 上面三個「會差多少」的表格共用 -->
         <ng-template #changeTable let-head="head" let-rows="rows">
           <table class="mt-2 w-full max-w-xl">
             <thead>
