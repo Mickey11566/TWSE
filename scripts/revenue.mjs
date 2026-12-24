@@ -1,24 +1,16 @@
-// 操作單用的每月營收：每檔每月一筆，每次部署重抓最新的一個月
-// 規則的數字在 src/app/@service/plan-rules.ts
-import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
+// 操作單和持股健檢用的每月營收：每檔每月一筆，每次部署重抓最新的一個月
+// 每一天看到的營收成長在 src/app/@service/revenue-history.ts，持股健檢也用同一份
+import { latestMonth, PUBLISH_DAY, shiftMonth } from '../src/app/@service/revenue-history.ts';
 
-const MOPS = 'https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_'; // 公開資訊觀測站，公司一申報就更新
-const OPEN_DATA = 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L'; // 備援；每月 17 日左右才更新
-const PUBLISH_DAY = 11; // 每個月 10 日前要公布上個月的營收，所以 11 日起才當作知道
+export { dailyRevenueGrowth, latestMonth, shiftMonth } from '../src/app/@service/revenue-history.ts';
+
+/** csv 是公開資訊觀測站，公司一申報就更新；json 是備援的開放資料，每月 17 日左右才更新 */
+const SOURCES = {
+  TWSE: { csv: 'https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_', json: 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L' }, // 上市
+  TPEX: { csv: 'https://mopsov.twse.com.tw/nas/t21/otc/t21sc03_', json: 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O' }, // 上櫃
+};
 const publishDate = (month) => `${shiftMonth(month, 1)}/${PUBLISH_DAY}`;
 const MIN_COMPANIES = 500; // 少於這個數字代表檔案不完整
-
-/** YYYY/MM 往前或往後幾個月 */
-export function shiftMonth(month, count) {
-  const [year, number] = month.split('/').map(Number);
-  const total = year * 12 + number - 1 + count;
-  return `${Math.floor(total / 12)}/${String((total % 12) + 1).padStart(2, '0')}`;
-}
-
-/** YYYY/MM/DD → 那天已經公布的最新月份 */
-export function latestMonth(date) {
-  return shiftMonth(date.slice(0, 7), Number(date.slice(8)) >= PUBLISH_DAY ? -1 : -2);
-}
 
 /**
  * 格式：{ months: ['2026/11'], revenue: { 代號: [千元] }, since: { '2026/11': '2026/12/15' } }，月份由舊到新；null 代表沒資料
@@ -57,21 +49,22 @@ export function parseCsv(text, month) {
 }
 
 /** 某個月全部公司的營收；觀測站抓不到就用開放資料（只有最新一個月） */
-async function fetchMonth(month, { getText, getJson }) {
+async function fetchMonth(month, { getText, getJson, market }) {
   const [year, number] = month.split('/').map(Number);
   try {
-    return parseCsv(await getText(`${MOPS}${year - 1911}_${number}.csv`), month);
+    return parseCsv(await getText(`${SOURCES[market].csv}${year - 1911}_${number}.csv`), month);
   } catch (e) {
     console.warn(`觀測站的 ${month} 營收抓不到，改用開放資料：${e.message}`);
-    return toMap(await getJson(OPEN_DATA), month);
+    return toMap(await getJson(SOURCES[market].json), month);
   }
 }
 
 /**
  * 補上缺的月份，並重抓最新一個月（有些公司會晚交或更正）；抓不到就先用舊的
  * @param codes 要記錄的股票；新上市的股票前面補 null
+ * @param market TWSE 上市、TPEX 上櫃
  */
-export async function updateRevenue(store, { codes, today, getText, getJson }) {
+export async function updateRevenue(store, { codes, today, getText, getJson, market = 'TWSE' }) {
   const months = [...store.months];
   const since = { ...store.since };
   const revenue = Object.fromEntries(
@@ -81,7 +74,7 @@ export async function updateRevenue(store, { codes, today, getText, getJson }) {
   try {
     let month = months.at(-1) < latest ? shiftMonth(months.at(-1), 1) : latest;
     for (; month <= latest; month = shiftMonth(month, 1)) {
-      const values = await fetchMonth(month, { getText, getJson });
+      const values = await fetchMonth(month, { getText, getJson, market });
       if (month > months.at(-1)) {
         months.push(month);
         if (today > publishDate(month)) since[month] = today;
@@ -93,29 +86,4 @@ export async function updateRevenue(store, { codes, today, getText, getJson }) {
     console.warn(`::warning::${latest} 的營收抓不到，先用舊的：${e.message}`);
   }
   return { months, revenue, since };
-}
-
-/**
- * 一檔股票每一天看到的「近 3 個月營收比去年同期多幾 %」；資料不夠是 null
- * 最新一個月還沒抓到時，先用手上最新的
- */
-export function dailyRevenueGrowth(store, code, dates) {
-  const list = store?.revenue[code];
-  if (!list) return dates.map(() => null);
-  const indexOf = new Map(store.months.map((month, i) => [month, i]));
-  const total = (month) => {
-    const values = Array.from({ length: PLAN_RULES.warning.revenueMonths }, (_, back) => list[indexOf.get(shiftMonth(month, -back))] ?? null);
-    return values.includes(null) ? null : values.reduce((sum, v) => sum + v, 0);
-  };
-  const growth = (month) => {
-    const [now, before] = [total(month), total(shiftMonth(month, -12))];
-    return now === null || !(before > 0) ? null : (now / before - 1) * 100;
-  };
-  const cache = new Map();
-  return dates.map((date) => {
-    let month = [latestMonth(date), store.months.at(-1)].sort()[0];
-    while (store.since?.[month] > date) month = shiftMonth(month, -1);
-    if (!cache.has(month)) cache.set(month, growth(month));
-    return cache.get(month);
-  });
 }

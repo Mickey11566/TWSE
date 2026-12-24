@@ -23,6 +23,47 @@ export interface PlanChip {
   trailingPercent: number; // 收盤從最高點回落幾 % 就賣；有警訊的已經縮緊
 }
 
+/** 某一天的籌碼狀態，還沒算停利幅度 */
+export type DailyChip = Omit<PlanChip, 'trailingPercent'>;
+
+/** 籌碼歷史檔 data/chips.json：每檔每週一筆，null 代表沒資料 */
+export interface ChipHistory {
+  weeks: string[]; // 每週最後一個交易日，由舊到新
+  flow: Record<string, (number | null)[]>; // 代號 → 法人買賣超張數
+  margin: Record<string, (number | null)[]>; // 代號 → 融資使用率（千分比）
+}
+
+/** 營收歷史檔 data/revenue.json：每檔每月一筆，null 代表沒資料 */
+export interface RevenueHistory {
+  months: string[]; // YYYY/MM，由舊到新
+  revenue: Record<string, (number | null)[]>; // 代號 → 千元
+  since?: Record<string, string>; // 晚拿到的月份 → 哪天拿到的
+}
+
+/** 大盤弱的一段期間 YYYY/MM/DD；to 是資料的最後一天時，代表現在還沒結束 */
+export interface WeakPeriod {
+  from: string;
+  to: string;
+}
+
+/** 一檔持股收盤後要看的資料；股價用還原股價 */
+export interface HoldingDay {
+  open: number;
+  close: number;
+  chipState: ChipState;
+  hasWarning: boolean;
+  isMarketExit: boolean; // 大盤連續在季線下，今天剛好滿規定的天數
+}
+
+/** 一檔持股目前的狀態；股價用還原股價 */
+export interface HoldingState {
+  price: number; // 買進價
+  high: number; // 買進後的最高收盤價
+  stop: number; // 出場價，只升不降
+  breach: { reason: 'STOP' | 'TRAILING'; waited: number } | null; // 已經跌破出場價；waited 是等收紅等了幾天
+  exitReason: PlanExitReason | null; // 有值代表隔天開盤要賣
+}
+
 /** 警訊：股價警訊，再加上 REVENUE 營收轉弱（percent 是近 3 個月營收比去年同期多幾 %，負數） */
 export interface PlanWarning extends Omit<PriceWarning, 'type'> {
   type: PriceWarning['type'] | 'REVENUE';
@@ -120,8 +161,8 @@ export interface PlanData {
   startDate: string; // 回測從哪一天開始
   chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
   revenueMonth?: string | null; // 營收用到哪個月 YYYY/MM
-  /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0，舊資料沒有 */
-  market: { close: number; average: number; isUp: boolean; belowDays?: number };
+  /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0；weakPeriods 是滿規定天數之後的期間（持股健檢用）。舊資料沒有這兩個 */
+  market: { close: number; average: number; isUp: boolean; belowDays?: number; weakPeriods?: WeakPeriod[] };
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];
   candidates: PlanCandidate[];

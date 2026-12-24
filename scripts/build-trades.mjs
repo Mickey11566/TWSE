@@ -14,17 +14,21 @@ import {
 import { keepWeeksFor, newerChips, updateChips } from './chips.mjs';
 import { fillMissing, loadQuotes, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
-import { newerRevenue, updateRevenue } from './revenue.mjs';
+import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
 const OUT = new URL('../public/data/', import.meta.url);
 const LIVE = 'https://twse-screener.pages.dev/data/';
 const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
 const PLAN_FILE = 'plan.json'; // 操作單
-const CHIPS_FILE = 'chips.json'; // 操作單用的籌碼歷史，每週一筆
-const CHIPS_SEED = new URL('./chips-seed.json', import.meta.url); // 線上沒有籌碼歷史時，從這份開始補
-const REVENUE_FILE = 'revenue.json'; // 操作單用的營收歷史，每月一筆
-const REVENUE_SEED = new URL('./revenue-seed.json', import.meta.url); // 線上沒有營收歷史時，從這份開始補
+/** 籌碼歷史（每週一筆）和營收歷史（每月一筆）的檔名；線上沒有時，從 scripts/ 裡同名的 -seed.json 開始補 */
+const CHIPS_FILE = 'chips.json'; // 上市電子股，操作單和持股健檢用
+const CHIPS_OTHERS_FILE = 'chips-others.json'; // 上市其他產業，只有持股健檢用
+const REVENUE_FILE = 'revenue.json';
+const REVENUE_OTHERS_FILE = 'revenue-others.json';
+const REVENUE_OTC_FILE = 'revenue-otc.json'; // 上櫃，只有持股健檢用
+const OTHERS_KEEP_MONTHS = 15; // 上市其他產業的籌碼留多久；持股健檢只看買進以後的
+const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data/stock_three_inst_latest.json'; // 上市、上櫃的股票清單
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
@@ -47,24 +51,38 @@ async function get(url, read, retries) {
 }
 const getJson = (url, retries = 2) => get(url, (res) => res.json(), retries);
 const getText = (url, retries = 2) => get(url, (res) => res.text(), retries);
+/** 同一個網址只抓一次；電子股和其他產業用的是同一份報表 */
+const once = (load) => {
+  const loaded = new Map();
+  return (url) => loaded.get(url) ?? loaded.set(url, load(url)).get(url);
+};
+const getReport = once((url) => getJson(url, 1));
+const getReportText = once(getText);
 
-/** 上市電子股，不含 ETF（和網頁的篩選條件相同） */
-async function electronicStocks() {
+/** 上市個股，不含 ETF；electronics 是電子股（和網頁的篩選條件相同），others 是其他產業 */
+async function listedStocks() {
   const [quotes, companies] = await Promise.all([
     getJson(`${TWSE}/exchangeReport/STOCK_DAY_ALL`),
     getJson(`${TWSE}/opendata/t187ap03_L`),
   ]);
-  const codes = new Set(
-    companies.filter((c) => ELECTRONICS_INDUSTRY_CODES.includes(c.產業別)).map((c) => c.公司代號.trim()),
-  );
-  return quotes
-    .filter((q) => isCommonStock(q.Code) && codes.has(q.Code) && Number(q.ClosingPrice) > 0)
+  const industryOf = new Map(companies.map((c) => [c.公司代號.trim(), c.產業別]));
+  const isElectronic = (stock) => ELECTRONICS_INDUSTRY_CODES.includes(industryOf.get(stock.code));
+  const stocks = quotes
+    .filter((q) => isCommonStock(q.Code) && industryOf.has(q.Code) && Number(q.ClosingPrice) > 0)
     .map((q) => ({ code: q.Code, name: q.Name }));
+  return { electronics: stocks.filter(isElectronic), others: stocks.filter((s) => !isElectronic(s)) };
+}
+
+/** 上櫃個股的代號；抓不到就只更新歷史檔裡原本有的 */
+async function otcCodes() {
+  const stocks = await getJson(STOCK_NAMES).catch(() => []);
+  return stocks.filter((s) => s.market === 'TPEX' && isCommonStock(s.code)).map((s) => s.code);
 }
 
 /** 台灣時間的今天；14:00 前還沒收盤完成，今天的 K 棒不能用 */
 const twNow = new Date(Date.now() + 8 * 3600_000).toISOString();
-const unfinishedDay = twNow.slice(11, 13) < '14' ? twNow.slice(0, 10).replaceAll('-', '/') : null;
+const today = twNow.slice(0, 10).replaceAll('-', '/');
+const unfinishedDay = twNow.slice(11, 13) < '14' ? today : null;
 
 /** 操作單的模擬起點固定，所以股價至少要抓到起點的前一年（算一年高點用） */
 const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_PERIOD.warmupYears, 0, 1);
@@ -134,25 +152,32 @@ async function restrictedStocks() {
   return result;
 }
 
-/** 籌碼歷史：從線上那份（或內建的）接著補到上一週；證交所抓不到就先用舊的 */
-async function loadChips(stocks, tradingDates) {
-  const live = await getJson(LIVE + CHIPS_FILE).catch(() => null);
-  const seed = JSON.parse(await readFile(CHIPS_SEED, 'utf8'));
-  const chips = await updateChips(newerChips(live, seed), {
-    codes: stocks.map((s) => s.code),
-    tradingDates,
-    today: twNow.slice(0, 10).replaceAll('-', '/'),
-    getJson: (url) => getJson(url, 1),
-  });
-  return keepWeeksFor(chips, PLAN_RULES.simulateFrom);
+const readSeed = async (file) => JSON.parse(await readFile(new URL(`./${file.replace('.json', '-seed.json')}`, import.meta.url), 'utf8'));
+
+/** 籌碼歷史：從線上那份（或內建的）接著補到上一週；證交所抓不到就先用舊的。startDate 是要算得到狀態的第一天 */
+async function loadChips(file, stocks, tradingDates, startDate) {
+  const live = await getJson(LIVE + file).catch(() => null);
+  const codes = stocks.map((s) => s.code);
+  const chips = await updateChips(newerChips(live, await readSeed(file)), { codes, tradingDates, today, getJson: getReport });
+  return keepWeeksFor(chips, startDate);
 }
 
 /** 營收歷史：從線上那份（或內建的）接著補到最新一個月；抓不到就先用舊的 */
-async function loadRevenue(stocks) {
-  const live = await getJson(LIVE + REVENUE_FILE).catch(() => null);
-  const seed = JSON.parse(await readFile(REVENUE_SEED, 'utf8'));
-  const codes = stocks.map((s) => s.code);
-  return updateRevenue(newerRevenue(live, seed), { codes, today: twNow.slice(0, 10).replaceAll('-', '/'), getText, getJson });
+async function loadRevenue(file, codes, market) {
+  const live = await getJson(LIVE + file).catch(() => null);
+  return updateRevenue(newerRevenue(live, await readSeed(file)), { codes, today, getText: getReportText, getJson: getReport, market });
+}
+
+/** 操作單和持股健檢用的籌碼、營收；某一份算不出來就沿用線上的，不影響其他的 */
+async function saveRecords(electronics, others, tradingDates) {
+  const keepFrom = `${shiftMonth(today.slice(0, 7), -OTHERS_KEEP_MONTHS)}/01`;
+  const codes = (stocks) => stocks.map((s) => s.code);
+  const chips = await saveOrKeepLive(CHIPS_FILE, 'weeks', () => loadChips(CHIPS_FILE, electronics, tradingDates, PLAN_RULES.simulateFrom));
+  const revenue = await saveOrKeepLive(REVENUE_FILE, 'months', () => loadRevenue(REVENUE_FILE, codes(electronics), 'TWSE'));
+  await saveOrKeepLive(CHIPS_OTHERS_FILE, 'weeks', () => loadChips(CHIPS_OTHERS_FILE, others, tradingDates, keepFrom));
+  await saveOrKeepLive(REVENUE_OTHERS_FILE, 'months', () => loadRevenue(REVENUE_OTHERS_FILE, codes(others), 'TWSE'));
+  await saveOrKeepLive(REVENUE_OTC_FILE, 'months', async () => loadRevenue(REVENUE_OTC_FILE, await otcCodes(), 'TPEX'));
+  return { chips, revenue };
 }
 
 /** 策略對照只是輔助資訊，算不出來就不顯示，不影響入選紀錄；market 是 0050 */
@@ -167,7 +192,7 @@ function compareStrategies(results, market) {
 }
 
 async function build() {
-  const stocks = await electronicStocks();
+  const { electronics: stocks, others } = await listedStocks();
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
   missingQuotes = await loadMissingQuotes();
 
@@ -203,11 +228,10 @@ async function build() {
   const info = { generatedAt: new Date().toISOString(), dataDate };
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
   await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
+  const { chips, revenue } = await saveRecords(stocks, others, market?.fullDates ?? []);
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
     if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
-    const [chips, revenue] = await Promise.all([loadChips(stocks, market.fullDates), loadRevenue(stocks)]);
-    await save(CHIPS_FILE, chips);
-    await save(REVENUE_FILE, revenue);
+    if (!chips || !revenue) throw new Error('沒有籌碼或營收資料');
     console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週；營收到 ${revenue.months.at(-1)}`);
     return { ...info, ...buildPlan(results, market, restricted, chips, revenue) };
   });
@@ -218,19 +242,26 @@ async function save(file, data) {
   await writeFile(new URL(file, OUT), JSON.stringify(data));
 }
 
-/** 算不出來不能擋住網站部署：沿用線上上一次的結果；線上也沒有就刪掉檔案，網頁會顯示讀不到 */
+/**
+ * 算不出來不能擋住網站部署：沿用線上上一次的結果；線上也沒有就刪掉檔案，網頁會顯示讀不到
+ * @returns 存下來的資料；都沒有就是 null
+ */
 async function saveOrKeepLive(file, listKey, create) {
   try {
-    await save(file, await create());
+    const data = await create();
+    await save(file, data);
+    return data;
   } catch (e) {
     console.warn(`::warning::${file} 算不出來，改用線上舊結果：${e.message}`);
     try {
       const live = await getJson(LIVE + file);
       if (!Array.isArray(live[listKey])) throw new Error('格式不對');
       await save(file, live);
+      return live;
     } catch (e2) {
       console.warn(`::warning::線上也沒有 ${file}：${e2.message}`);
       await rm(new URL(file, OUT), { force: true });
+      return null;
     }
   }
 }
@@ -241,4 +272,6 @@ try {
   const fail = () => Promise.reject(e);
   await saveOrKeepLive(TRADES_FILE, 'trades', fail);
   await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
+  for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE]) await saveOrKeepLive(file, 'weeks', fail);
+  for (const file of [REVENUE_FILE, REVENUE_OTHERS_FILE, REVENUE_OTC_FILE]) await saveOrKeepLive(file, 'months', fail);
 }

@@ -50,6 +50,19 @@ test('觀測站抓不到就改用開放資料；都抓不到就先用舊的', as
   assert.deepEqual(await run(async () => rows.map((r) => ({ ...r, 資料年月: '11510' }))), { ...store, since: {} }); // 開放資料還沒更新
 });
 
+test('上市和上櫃讀不同的檔案，備援也不同', async () => {
+  const urls = [];
+  const record = (result) => async (url) => {
+    urls.push(url);
+    if (!result) throw new Error('連不上');
+    return result;
+  };
+  const rows = Array.from({ length: 600 }, (_, i) => ({ 資料年月: '11511', 公司代號: String(1000 + i), '營業收入-當月營收': '9' }));
+  const run = (market) => updateRevenue({ months: ['2026/10'], revenue: { 1000: [7] } }, { codes: [], today: '2026/12/20', getText: record(null), getJson: record(rows), market });
+  assert.deepEqual([(await run()).revenue[1000], (await run('TPEX')).revenue[1000]], [[7, 9], [7, 9]]);
+  assert.deepEqual(urls.map((url) => /sii|otc|t187ap05_\w/.exec(url)[0]), ['sii', 't187ap05_L', 'otc', 't187ap05_O']);
+});
+
 test('近 3 個月營收和去年同期比；11 日才換成新的月份，資料不夠是 null', () => {
   const months = range('2025/07', 17); // 到 2026/11
   // 去年 9～11 月合計 300，今年 9～11 月合計 270；8～10 月合計 330 對 300

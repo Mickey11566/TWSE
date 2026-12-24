@@ -2,10 +2,12 @@
 // 停利放寬或縮緊看籌碼狀態（法人買賣超、融資使用率）和警訊（營收轉弱、漲太多、爆量）；跌破後等一根紅K再賣
 // 大盤急跌時，另外用閒錢買跌最深的幾檔，抱幾天就賣（反彈單）；規則的數字在 src/app/@service/plan-rules.ts
 // 成交時間：賣單都在開盤；一般買單在收盤（台股常常盤中弱、隔夜強，收盤買比較便宜），反彈單在開盤買
+// 每天收盤後怎麼處理持股在 holding-rule.ts，持股健檢也用同一份
+import { dailyChips } from '../src/app/@service/chip-history.ts';
+import { belowAverageDays, closeDay, holdingWarnings, startHolding, stopBasis, weakPeriods } from '../src/app/@service/holding-rule.ts';
 import { PLAN_RULES as RULES, planWeight, trailingPercentOf } from '../src/app/@service/plan-rules.ts';
-import { calcSMA, priceWarnings, rollingMax } from '../src/app/@service/triple-signal.ts';
-import { dailyChips } from './chips.mjs';
-import { dailyRevenueGrowth } from './revenue.mjs';
+import { dailyRevenueGrowth } from '../src/app/@service/revenue-history.ts';
+import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
 import { fixedRandom } from './strategy-compare.mjs';
 
 const RUNS = 100;
@@ -19,13 +21,6 @@ const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePerce
 const round = (value, digits = 2) => Number(value.toFixed(digits));
 const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : 0);
 
-/** 警訊：股價警訊，再加上營收轉弱；growth 是每天看到的 3 個月營收年增率 */
-function warningsOf(history, growth) {
-  const priceWarningsAt = priceWarnings(history);
-  const isWeak = (i) => growth[i] !== null && growth[i] < 0;
-  return (i) => [...(isWeak(i) ? [{ type: 'REVENUE', percent: round(growth[i], 1) }] : []), ...priceWarningsAt(i)];
-}
-
 /** 先算好每天要用的數字；opens、closes 是還原股價（含息），rawOpens、rawCloses 是實際股價 */
 function prepare({ code, name, history }, chips, revenue) {
   const { adjusts, volumes, volatility, fullDates } = history;
@@ -38,7 +33,7 @@ function prepare({ code, name, history }, chips, revenue) {
   const isLiquid = (i) => i >= RULES.yearHighDays && volumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
   const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100);
   const index = new Map(fullDates.map((date, i) => [date, i]));
-  const warningsAt = warningsOf(history, dailyRevenueGrowth(revenue, code, fullDates));
+  const warningsAt = holdingWarnings(history, dailyRevenueGrowth(revenue, code, fullDates));
   const hasWarning = closes.map((_, i) => warningsAt(i).length > 0);
   return { code, name, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), warningsAt, hasWarning };
 }
@@ -75,10 +70,6 @@ const isLockedDown = (stock, i, price) => changeFrom(stock, i, price) < -RULES.l
 
 /** 反彈單抱滿天數了 */
 const isExpired = (h) => h.heldDays >= RULES.rebound.holdDays;
-
-/** 停損價、移動停利價（還原股價）；回落幾 % 就賣，看今天的籌碼狀態和有沒有警訊 */
-const lossPrice = (h) => h.price * (1 - RULES.stopLossPercent / 100);
-const trailingPrice = (h) => h.high * (1 - trailingPercentOf(h.chip.state, h.hasWarning) / 100);
 
 /** 這檔要投入多少錢；剩下的錢太少、買了也沒意義時回傳 0 */
 function affordable(equity, cash, { volatility, chip }) {
@@ -138,8 +129,7 @@ function simulate(days, isSkipped = () => false) {
       const cost = affordable(equity, cash, order);
       if (!cost) break;
       cash -= cost;
-      const bought = { stock, entryIndex: i, price, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), high: price, close: price, breach: null, exitReason: null };
-      holding.set(stock.code, { ...bought, stop: lossPrice(bought) });
+      holding.set(stock.code, { ...startHolding(price), stock, entryIndex: i, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), close: price });
     }
     // 反彈單：用今天的開盤價成交；今天剛賣掉的不買回
     for (const { stock } of reboundOrders) {
@@ -154,25 +144,15 @@ function simulate(days, isSkipped = () => false) {
       cash -= cost;
       rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
     }
-    // 收盤：跌破出場價就開始等紅K，收紅或等滿天數才在明天開盤賣；出場價只升不降
+    // 收盤：更新出場價，看明天開盤要不要賣
     equity = cash;
     for (const h of holding.values()) {
       const i = h.stock.index.get(date);
       if (i !== undefined) {
         h.close = h.stock.closes[i];
-        if (h.breach && !h.exitReason) {
-          h.breach.waited++;
-          const isRed = h.close > h.stock.opens[i];
-          if (isRed || h.breach.waited >= RULES.exitWaitDays) h.exitReason = h.breach.reason;
-        } else if (!h.breach && h.close <= h.stop) {
-          h.breach = { reason: h.close <= lossPrice(h) ? 'STOP' : 'TRAILING', waited: 0 };
-        }
-        h.high = Math.max(h.high, h.close);
         h.chip = h.stock.chips[i];
         h.hasWarning = h.stock.hasWarning[i];
-        h.stop = Math.max(h.stop, trailingPrice(h));
-        // 大盤在季線下滿一定天數，還在賠錢的不等了
-        if (belowDays === RULES.marketExitDays && h.close < h.price) h.exitReason ??= 'MARKET';
+        closeDay(h, { open: h.stock.opens[i], close: h.close, chipState: h.chip.state, hasWarning: h.hasWarning, isMarketExit: belowDays === RULES.marketExitDays });
       }
       equity += h.shares * h.close;
     }
@@ -251,9 +231,6 @@ const toChip = ({ state, flowPercent, marginPercent }, hasWarning) => ({
 /** 今天有哪些警訊 */
 const todayWarnings = (stock) => stock.warningsAt(stock.dates.length - 1);
 
-/** 出場價是怎麼來的：買進價、最高收盤價，或之前停利較緊時提高過（只升不降） */
-const stopBasis = (h) => (h.stop <= lossPrice(h) ? 'STOP' : h.stop <= trailingPrice(h) ? 'TRAILING' : 'KEPT');
-
 const toHolding = (h, equity) => {
   const rawClose = h.stock.rawCloses.at(-1);
   const toRaw = (price) => round((price * rawClose) / h.stock.closes.at(-1)); // 還原股價 → 現在看到的股價
@@ -267,7 +244,7 @@ const toHolding = (h, equity) => {
     weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
     highPrice: toRaw(h.high),
     stopPrice: toRaw(h.stop),
-    stopBasis: stopBasis(h),
+    stopBasis: stopBasis(h, h.chip.state, h.hasWarning),
     stopReturnPercent: netReturn(h, h.stop),
     exitReason: h.exitReason,
     waitedDays: h.breach && !h.exitReason ? h.breach.waited : null,
@@ -313,8 +290,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
 
   const start = market.fullDates.findIndex((d) => d >= RULES.simulateFrom);
   const firstDate = market.fullDates[Math.max(start, RULES.marketMaDays)];
-  let belowDays = 0;
-  const belowOn = marketCloses.map((close, i) => (belowDays = close < marketMa[i] ? belowDays + 1 : 0));
+  const belowOn = belowAverageDays(marketCloses);
   const marketChange = (i) => (marketCloses[i] / marketCloses[i - RULES.rebound.marketDays] - 1) * 100;
   const isCrash = (i) => marketChange(i) < -RULES.rebound.marketDropPercent;
   const days = market.fullDates.flatMap((date, i) =>
@@ -389,7 +365,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     startDate: dates[0],
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,
     revenueMonth: revenue?.months.at(-1) ?? null,
-    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays },
+    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays, weakPeriods: weakPeriods(market.fullDates, belowOn) },
     cashPercent: round((main.cash / main.equity) * 100, 1),
     holdings,
     candidates,

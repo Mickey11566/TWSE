@@ -1,18 +1,13 @@
 // 操作單用的籌碼資料：每檔每週一筆「法人買賣超張數」和「融資使用率」，每次部署只補抓新的一週
 // 規則的數字在 src/app/@service/plan-rules.ts
-import { PLAN_RULES, chipState } from '../src/app/@service/plan-rules.ts';
+import { MAX_MISSING_WEEKS, weekNumber } from '../src/app/@service/chip-history.ts';
+import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
+
+export { dailyChips, weekNumber } from '../src/app/@service/chip-history.ts';
 
 const RULES = PLAN_RULES.chip;
 const TWSE = 'https://www.twse.com.tw/rwd/zh';
 const REQUEST_GAP = 2500; // 證交所限制 5 秒 3 次，抓慢一點才不會被擋
-const MARGIN_FALLBACK_WEEKS = 3; // 上週沒有融資資料時，最多往前找幾週
-const MAX_MISSING_WEEKS = 3; // 13 週裡最多可以缺幾週，再多就不判斷
-
-/** YYYY/MM/DD → 第幾週（週一開始），同一週的日期會得到同一個數字 */
-export function weekNumber(date) {
-  const [y, m, d] = date.split('/').map(Number);
-  return Math.floor((Date.UTC(y, m - 1, d) / 86_400_000 + 3) / 7);
-}
 
 /** 格式：{ weeks: [每週最後一個交易日], flow: { 代號: [張] }, margin: { 代號: [千分比] } }；null 代表沒資料 */
 export const isChips = (data) =>
@@ -118,48 +113,4 @@ export function keepWeeksFor(chips, startDate) {
   const from = Math.max(0, chips.weeks.findIndex((week) => weekNumber(week) >= first));
   const cut = (all) => Object.fromEntries(Object.entries(all).map(([code, list]) => [code, list.slice(from)]));
   return { weeks: chips.weeks.slice(from), flow: cut(chips.flow), margin: cut(chips.margin) };
-}
-
-const UNKNOWN = { state: chipState(null, null), flowPercent: null, marginPercent: null };
-
-/**
- * 一檔股票每一天的籌碼狀態；整週都用上一週的資料，所以一週最多變一次
- * @returns 和 fullDates 一樣長的 [{ state, flowPercent, marginPercent }]
- */
-export function dailyChips(chips, code, { fullDates, volumes }) {
-  const flow = chips?.flow[code];
-  const margin = chips?.margin[code];
-  if (!flow || !margin) return fullDates.map(() => UNKNOWN);
-  const indexOf = new Map(chips.weeks.map((date, i) => [weekNumber(date), i]));
-
-  const flowPercent = (week, day) => {
-    let lots = 0;
-    let missing = 0;
-    for (let back = 1; back <= RULES.flowWeeks; back++) {
-      const value = flow[indexOf.get(week - back)] ?? null;
-      if (value === null) missing++;
-      else lots += value;
-    }
-    const volume = volumes.slice(day - RULES.volumeDays, day).reduce((sum, v) => sum + v, 0);
-    return day < RULES.volumeDays || missing > MAX_MISSING_WEEKS || !volume ? null : ((lots * 1000) / volume) * 100;
-  };
-  const marginPercent = (week) => {
-    for (let back = 1; back <= MARGIN_FALLBACK_WEEKS; back++) {
-      const value = margin[indexOf.get(week - back)] ?? null;
-      if (value !== null) return value / 10;
-    }
-    return null;
-  };
-
-  let current = UNKNOWN;
-  let currentWeek = null;
-  return fullDates.map((date, day) => {
-    const week = weekNumber(date);
-    if (week !== currentWeek) {
-      currentWeek = week;
-      const [f, m] = [flowPercent(week, day), marginPercent(week)];
-      current = { state: chipState(f, m), flowPercent: f, marginPercent: m };
-    }
-    return current;
-  });
 }

@@ -74,6 +74,15 @@ test('大盤在季線下滿 10 個交易日：還在賠錢的隔天開盤賣，�
   assert.equal(buildPlan([losing], upMarket).market.belowDays, 0);
 });
 
+test('大盤弱的期間：從滿 10 天那天，到站回季線的前一天；還沒結束的到最新一天', () => {
+  /** 第 from 天起跌到季線下，連續 days 天後漲回來 */
+  const dip = (from, days) => history(rising.map((c, i) => (i >= from && i < from + days ? c * 0.9 : c)));
+  const periods = (market) => buildPlan([stock(1)], market).market.weakPeriods;
+  assert.deepEqual(periods(dip(200, 12)), [{ from: fullDates[209], to: fullDates[211] }]);
+  assert.deepEqual(periods(dip(200, 9)), []);
+  assert.deepEqual(periods(dip(DAYS - 15, 15)), [{ from: fullDates[DAYS - 6], to: fullDates.at(-1) }]);
+});
+
 test('太冷門、離一年高點太遠、成交量太少的不買', () => {
   const far = rising.map((c, i) => (i > 300 ? rising[300] * 0.94 : c));
   const plan = buildPlan([stock(1, {}, rising.map((c) => c / 10)), stock(2, {}, far), stock(3, { volume: 400_000 }), stock(4)], upMarket);
