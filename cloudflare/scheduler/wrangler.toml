@@ -6,8 +6,8 @@ workers_dev = false
 preview_urls = false
 
 [triggers]
-# 時間是 UTC：週一到週五 10:00～12:50 = 台灣 18:00～20:50，每 10 分鐘檢查一次
-crons = ["*/10 10-12 * * MON-FRI"]
+# 時間是 UTC：週一到週五 10:00～15:50 = 台灣 18:00～23:50，每 10 分鐘檢查一次
+crons = ["*/10 10-15 * * MON-FRI"]
 
 [observability]
 enabled = true

@@ -26,8 +26,9 @@ export const JOBS = [
     at: '19:00',
     inputs: { scheduled: 'true' },
   },
-  // 上面抓到的法人資料是初版：買賣超約 19:30 才補上鉅額交易，外資持股 20:00 才公布，所以再抓一次。
-  // 抓到的還是初版時，執行會失敗，下一輪就會再試。時間表：https://www.twse.com.tw/zh/report-index.html
+  // 上面抓到的法人資料是初版：買賣超約 19:30～19:45 才補上鉅額交易，所以再抓一次。
+  // 外資持股官方寫 20:00 公布，實際可能更晚，法人專案會自己等，最多約 105 分鐘；還沒有就失敗，下一輪再試。
+  // 時間表：https://www.twse.com.tw/zh/report-index.html
   {
     name: '法人最終版',
     repo: 'tw-institutional-stocker',

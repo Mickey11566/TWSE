@@ -4,7 +4,7 @@ import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@a
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
-import { PRELIMINARY_NOTE } from '../@service/chip-label';
+import { FOREIGN_NOTE, missingNote } from '../@service/chip-label';
 import { InstitutionalService } from '../@service/institutional.service';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
 import type {
@@ -62,11 +62,11 @@ const COLUMNS: Record<Category, Column[]> = {
         <input type="checkbox" class="accent-[#4a1c1c]" [ngModel]="excludeEtf()" (ngModelChange)="excludeEtf.set($event)" />
         排除 ETF
       </label>
-      @if (r.date) { <span class="ml-auto text-muted">資料截至 {{ r.date }}{{ isPreliminary() ? '（初版）' : '' }}</span> }
+      @if (r.date) { <span class="ml-auto text-muted">資料截至 {{ r.date }}{{ note() ? '（還沒到齊）' : '' }}</span> }
     </div>
 
-    @if (isPreliminary()) {
-      <p class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ preliminaryNote }}</p>
+    @if (note()) {
+      <p class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ note() }}</p>
     }
 
     @if (r.hidden) {
@@ -121,7 +121,6 @@ export class InstitutionalRankComponent {
   private readonly meta = toSignal(inject(InstitutionalService).meta$, { initialValue: null });
 
   readonly yahooUrl = yahooUrl;
-  readonly preliminaryNote = PRELIMINARY_NOTE;
   readonly selectClass =
     'rounded-md border border-[#e0d4d2] bg-[#faf6f5] px-2.5 py-1.5 font-semibold outline-none hover:border-[#4a1c1c] focus:border-[#4a1c1c]';
   readonly category = signal<Category>('foreign');
@@ -155,10 +154,11 @@ export class InstitutionalRankComponent {
       .slice(0, TOP_N),
   );
 
-  /** 傍晚的初版要標出來；主力（券商分點）沒有分版本 */
-  readonly isPreliminary = computed(() => {
-    const meta = this.meta();
-    return this.category() !== 'main_force' && meta?.final === false && meta.date === this.result().date;
+  /** 資料還沒到齊的說明；主力（券商分點）沒有分版本，外資持股只影響外資那一類 */
+  readonly note = computed(() => {
+    const note = missingNote(this.meta(), this.result().date);
+    const isAffected = note === FOREIGN_NOTE ? this.category() === 'foreign' : this.category() !== 'main_force';
+    return isAffected ? note : '';
   });
 
   readonly warning = computed(() => {

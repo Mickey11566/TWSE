@@ -1,7 +1,7 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { PRELIMINARY_NOTE } from '../@service/chip-label';
+import { EARLY_NOTE, FOREIGN_NOTE } from '../@service/chip-label';
 import { INST_DATA_BASE } from '../@service/stock-info.service';
 import { InstitutionalRankComponent, isStock, mergeSplitRows } from './institutional-rank.component';
 import type { Category, InstMeta } from '../models/institutional-rank.model';
@@ -44,17 +44,20 @@ describe('法人籌碼排行', () => {
     return text;
   }
 
-  it('傍晚的初版要標出來；最終版、日期不同、抓不到版本、主力分點都不標', () => {
+  it('還沒到齊要標出來；最終版、日期不同、抓不到版本、主力分點都不標', () => {
     const early = render({ date: '2026-12-24', final: false });
-    expect(early).toContain('資料截至 2026-12-24（初版）');
-    expect(early).toContain(PRELIMINARY_NOTE);
+    expect(early).toContain('資料截至 2026-12-24（還沒到齊）');
+    expect(early).toContain(EARLY_NOTE);
+    const onlyForeign = { date: '2026-12-24', final: false, flows_final: true }; // 只差外資持股：只影響外資那一類
+    expect(render(onlyForeign)).toContain(FOREIGN_NOTE);
     const others = [
       render({ date: '2026-12-24', final: true }),
       render({ date: '2026-12-23', final: false }),
       render(null),
       render({ date: '2026-12-24', final: false }, 'main_force'),
+      render(onlyForeign, 'trust'),
     ];
-    expect(others.filter((t) => t.includes('初版'))).toEqual([]);
+    expect(others.filter((t) => t.includes('還沒'))).toEqual([]);
     // 主力：中間缺幾天的不列，並說明有幾檔
     expect(others[3]).not.toContain('友達');
     expect(others[3]).toContain('另有 1 檔缺幾天');

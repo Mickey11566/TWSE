@@ -296,7 +296,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     this.subs.add(this.stockMetricsService.getLatestInstitutionalData().subscribe({
       next: (dailyData) => {
         if (dailyData) {
-          this.institutionalDataDate.set(dailyData.date + (dailyData.isPreliminary ? '，初版，晚上 7:30 後更新' : ''));
+          this.institutionalDataDate.set(dailyData.date + (dailyData.isPreliminary ? '，初版，晚上 8 點後更新' : ''));
           this.institutionalFlowByCode.set(dailyData.byCode);
         }
         this.isLoadingInstitutional = false;

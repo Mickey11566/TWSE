@@ -1,10 +1,18 @@
 import { reportDate } from './clarify-report';
 import { cellText } from './report-parser';
-import type { ChipData } from '../models/institutional-rank.model';
+import type { ChipData, InstMeta } from '../models/institutional-rank.model';
 import type { Report, ReportBlock, ReportCell, ReportTable } from '../models/report.model';
 
-/** 傍晚抓到的是初版：證交所約 19:30 才補上鉅額交易，20:00 才公布外資持股，所以 20:10 會再抓一次 */
-export const PRELIMINARY_NOTE = '法人資料還是初版，沒含鉅額交易，外資持股是估的。晚上 8:30 後重新整理，就會換成最終版。';
+/** 傍晚抓到的是初版：證交所約 19:30～19:45 才補上鉅額交易，所以 20:10 會再抓一次 */
+export const EARLY_NOTE = '法人資料還是初版，沒含鉅額交易，外資持股是估的。晚上 8:30 後重新整理，就會換成最終版。';
+/** 買賣超已經是最終版，只剩外資持股；官方寫 20:00 公布，實際常常更晚 */
+export const FOREIGN_NOTE = '證交所還沒公布這天的外資持股，先用買賣超估，誤差很小。公布後會自動換成正式的。';
+
+/** 法人資料還沒到齊時，畫面上的說明；到齊了、或不知道是哪一版，就是空的 */
+export function missingNote(meta: InstMeta | null, date: string): string {
+  if (!meta || meta.final || meta.date !== date) return '';
+  return meta.flows_final ? FOREIGN_NOTE : EARLY_NOTE;
+}
 
 /** 門檻和 wocker 的 institutional.py 相同，那邊改了這裡要跟著改 */
 function chipLabel(change: number | undefined): string {
@@ -22,9 +30,7 @@ function chipLabel(change: number | undefined): string {
  */
 export function updateChips(report: Report, chips: ChipData | null): Report {
   if (!chips || chips.date !== reportDate(report)) return report;
-  const note: ReportBlock[] = chips.isPreliminary
-    ? [{ kind: 'text', runs: [{ text: PRELIMINARY_NOTE, tone: '', bold: true }] }]
-    : [];
+  const note: ReportBlock[] = chips.note ? [{ kind: 'text', runs: [{ text: chips.note, tone: '', bold: true }] }] : [];
   const updateBlock = (block: ReportBlock): ReportBlock[] =>
     block.kind === 'table' && block.table.head.includes('籌碼')
       ? [...note, { ...block, table: updateTable(block.table, chips.changes) }]

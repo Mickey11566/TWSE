@@ -1,4 +1,4 @@
-import { PRELIMINARY_NOTE, updateChips } from './chip-label';
+import { EARLY_NOTE, FOREIGN_NOTE, missingNote, updateChips } from './chip-label';
 import { clarifyReport } from './clarify-report';
 import { cellText, parseReport } from './report-parser';
 import type { ChipData } from '../models/institutional-rank.model';
@@ -12,7 +12,7 @@ const report = clarifyReport(
 );
 const chips = (data: Partial<ChipData> = {}): ChipData => ({
   date: '2026-12-24',
-  isPreliminary: false,
+  note: '',
   changes: new Map([['2330', 2.94], ['3529', 0.6], ['6285', 0.5], ['2379', -0.51], ['1519', -2.1]]),
   ...data,
 });
@@ -32,8 +32,15 @@ describe('換成最新的籌碼標籤', () => {
     expect(texts(updated)).toEqual(texts(report));
   });
 
-  it('還是初版時，在表格上面寫清楚', () => {
-    expect(texts(updateChips(report, chips({ isPreliminary: true })))).toEqual([...texts(report), PRELIMINARY_NOTE]);
+  it('資料還沒到齊時，在表格上面寫清楚', () => {
+    expect(texts(updateChips(report, chips({ note: EARLY_NOTE })))).toEqual([...texts(report), EARLY_NOTE]);
+  });
+
+  it('說明分三種：初版、只差外資持股、到齊；日期不同或不知道是哪一版不寫', () => {
+    const date = '2026-12-24';
+    expect(missingNote({ date, final: false, flows_final: false }, date)).toBe(EARLY_NOTE);
+    expect(missingNote({ date, final: false, flows_final: true }, date)).toBe(FOREIGN_NOTE);
+    expect([missingNote({ date, final: true, flows_final: true }, date), missingNote({ date, final: false }, '2026-12-23'), missingNote(null, date)]).toEqual(['', '', '']);
   });
 
   it('日期不同或抓不到時，維持報表原本的', () => {
