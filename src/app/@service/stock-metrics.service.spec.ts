@@ -33,4 +33,19 @@ describe('StockMetricsService - 法人日報', () => {
     expect((await load('本統計資訊含一般、零股、盤後定價、鉅額，不含拍賣、標購。')).isPreliminary).toBe(false);
     expect((await load('本統計資訊含一般、零股、盤後定價，不含鉅額、拍賣、標購。')).isPreliminary).toBe(true);
   });
+
+  it('證交所回了別天的報表就不用，往前一天找', async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const result = firstValueFrom(TestBed.inject(StockMetricsService).getLatestInstitutionalData());
+    const reply = (titleOf: (date: string) => string) => {
+      const req = TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/fund/T86'));
+      const date = req.request.params.get('date')!;
+      req.flush({ stat: 'OK', title: titleOf(date), fields: FIELDS, data: [ROW] });
+      return date;
+    };
+    reply(() => '103年12月18日 三大法人買賣超日報');
+    const date = reply((d) => `${Number(d.slice(0, 4)) - 1911}年${d.slice(4, 6)}月${d.slice(6)}日 三大法人買賣超日報`);
+    expect((await result)!.date.replaceAll('-', '')).toBe(date);
+  });
 });

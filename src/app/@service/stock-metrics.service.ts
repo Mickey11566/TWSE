@@ -63,6 +63,8 @@ export class StockMetricsService {
   ): DailyInstitutionalData | null {
     const rows = response?.data;
     if (!Array.isArray(rows) || rows.length === 0) return null;
+    // 證交所忙的時候會回「別天的報表」，標題的日期不對就不用
+    if (response.title && !response.title.startsWith(this.formatRocDate(date))) return null;
 
     const fields = response.fields ?? [];
     const codeIndex = this.findFieldIndex(fields, ['證券代號', '股票代號'], 0);
@@ -141,6 +143,11 @@ export class StockMetricsService {
 
   private formatApiDate(date: Date): string {
     return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  /** 證交所報表標題的寫法：115年12月24日 */
+  private formatRocDate(date: Date): string {
+    return `${date.getFullYear() - 1911}年${String(date.getMonth() + 1).padStart(2, '0')}月${String(date.getDate()).padStart(2, '0')}日`;
   }
 
   private formatDisplayDate(date: Date): string {

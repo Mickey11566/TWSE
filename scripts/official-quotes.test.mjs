@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, parseQuotes } from './official-quotes.mjs';
+import { checkReportDate, closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, parseQuotes } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -61,6 +61,21 @@ test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新�
   const { quote, adjclose } = fillMissing(chart(), '0050', quotes).chart.result[0].indicators;
   assert.deepEqual([quote[0].close, quote[0].open, quote[0].volume], [[93, 90, 93], [88, 91, 88], [1000, 100, 1000]]);
   assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(4))), [83.7, 81, 93]);
+});
+
+test('證交所回了別天的報表：再抓一次，還是不對就跳過那天，不影響其他天', async () => {
+  const dated = (title) => ({ ...reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93']), title });
+  const replies = [dated('114年12月18日 每日收盤行情'), dated('115年12月21日 每日收盤行情'), dated('114年12月18日'), dated('114年12月18日'), dated('115年12月23日')];
+  const quotes = await loadQuotes(['2026/12/21', '2026/12/22', '2026/12/23'], async () => replies.shift(), 0);
+  assert.deepEqual([...quotes.keys()], ['2026/12/21', '2026/12/23']);
+});
+
+test('核對報表上的日期：標題或表格裡有一個對就好，沒寫日期的不檢查', () => {
+  checkReportDate({ tables: [{ title: '價格指數(跨市場)' }, { title: '115年12月24日 每日收盤行情' }] }, '2026/12/24');
+  checkReportDate({ tables: [{ title: '上櫃股票融資融券餘額', date: '115/12/24' }] }, '2026/12/24');
+  checkReportDate({ stat: '很抱歉，沒有符合條件的資料!' }, '2026/12/24');
+  assert.throws(() => checkReportDate({ title: '114年12月18日 三大法人買賣超日報' }, '2026/12/24'), /拿到的是 2025\/12\/18/);
+  assert.throws(() => checkReportDate({ tables: [{ title: '上櫃股票融資融券餘額', date: '115/12/23' }] }, '2026/12/24'), /拿到的是 2026\/12\/23/);
 });
 
 test('連日期都沒列的：插在正確的位置，最新一天接在後面；還沒上市的不插', () => {

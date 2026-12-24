@@ -27,6 +27,7 @@ export interface TwseEpsRow {
 
 export interface TwseInstitutionalResponse {
   stat?: string;
+  title?: string; // 115年12月24日 三大法人買賣超日報
   fields?: string[];
   data?: string[][];
   notes?: string[]; // 報表下方的說明，會寫含不含鉅額交易

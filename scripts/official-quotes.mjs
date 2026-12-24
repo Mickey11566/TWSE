@@ -53,6 +53,19 @@ export function closedDates(charts) {
   return [...copied].filter((date) => !traded.has(date)).sort();
 }
 
+/**
+ * 證交所忙的時候會回「別天的報表」（2025/12/18 的曾經被當成別天），所以要核對報表上寫的日期
+ * 日期寫在標題「115年12月24日 …」，櫃買中心寫在 date「115/12/24」；都沒寫的不檢查
+ */
+export function checkReportDate(report, date) {
+  const tables = report?.tables ?? [];
+  const dates = [report?.title, ...tables.flatMap((t) => [t.title, t.date])].flatMap((text) => {
+    const [, y, m, d] = /^(\d+)[年/](\d+)[月/](\d+)/.exec(text ?? '') ?? [];
+    return d ? [`${Number(y) + 1911}/${m}/${d}`] : [];
+  });
+  if (dates.length && !dates.includes(date)) throw new Error(`要 ${date} 的報表，拿到的是 ${dates[0]} 的`);
+}
+
 /** 每日收盤行情 → 代號對應的開高低收量；休市或格式不對時回傳空的 */
 export function parseQuotes(json) {
   const table = json?.tables?.find((t) => t.fields?.includes('證券代號') && t.fields.includes('收盤價'));
@@ -65,12 +78,20 @@ export function parseQuotes(json) {
   );
 }
 
-/** 依序抓幾天的行情：日期 → 代號 → 開高低收量 */
+/** 依序抓幾天的行情：日期 → 代號 → 開高低收量；某一天抓不到就跳過，不影響其他天 */
 export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
   const quotes = new Map();
   for (const date of dates) {
-    if (quotes.size) await new Promise((r) => setTimeout(r, waitMs));
-    quotes.set(date, parseQuotes(await getJson(`${MI_INDEX}?date=${date.replaceAll('/', '')}&type=ALLBUT0999&response=json`)));
+    for (let tries = 0; tries < 2 && !quotes.has(date); tries++) {
+      try {
+        const report = await getJson(`${MI_INDEX}?date=${date.replaceAll('/', '')}&type=ALLBUT0999&response=json`);
+        checkReportDate(report, date);
+        quotes.set(date, parseQuotes(report));
+      } catch (e) {
+        console.warn(`::warning::${date} 的證交所行情抓不到：${e.message}`);
+      }
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
   }
   return quotes;
 }

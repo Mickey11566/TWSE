@@ -2,6 +2,7 @@
 // 規則的數字在 src/app/@service/plan-rules.ts
 import { MAX_MISSING_WEEKS, weekNumber } from '../src/app/@service/chip-history.ts';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
+import { checkReportDate } from './official-quotes.mjs';
 
 export { dailyChips, weekNumber } from '../src/app/@service/chip-history.ts';
 
@@ -73,7 +74,9 @@ async function fetchFlow(days, fetchReport) {
 async function fetchMargin(days, fetchReport) {
   for (const day of days.toReversed()) {
     const report = await fetchReport('marginTrading/MI_MARGN?selectType=ALL', day);
-    if (!hasNoData(report)) return parseMargin(report);
+    if (hasNoData(report)) continue;
+    checkReportDate(report, day);
+    return parseMargin(report);
   }
   return null;
 }
@@ -117,7 +120,9 @@ async function fetchOtcFlow(days, fetchReport) {
 async function fetchOtcMargin(days, fetchReport) {
   for (const day of days.toReversed()) {
     const report = await fetchReport('margin/balance?', day);
-    if (report.tables?.[0]?.data?.length !== 0) return parseOtcMargin(report);
+    if (report.tables?.[0]?.data?.length === 0) continue;
+    checkReportDate(report, day);
+    return parseOtcMargin(report);
   }
   return null;
 }
