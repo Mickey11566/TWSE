@@ -139,22 +139,7 @@ export class SignalCompareComponent {
     const history = await this.tech.getStockHistory(code, suffix);
     if (!history) return { rating: null };
 
-    const close = history.closes.at(-1)!;
-    const change = history.latestChange ?? 0;
-    const result = await this.tech.analyzeStock(
-      {
-        code,
-        name: stock?.name ?? '',
-        tradeVolume: history.volumes.at(-1) ?? 0,
-        open: history.opens.at(-1) ?? close,
-        high: history.highs.at(-1) ?? close,
-        low: history.lows.at(-1) ?? close,
-        close,
-        change,
-        previousClose: close - change,
-      },
-      suffix,
-    );
+    const result = await this.tech.analyzeStock({ code, name: stock?.name ?? '' }, suffix);
     if (!result) return { rating: null };
     return {
       rating: result.signalRating,

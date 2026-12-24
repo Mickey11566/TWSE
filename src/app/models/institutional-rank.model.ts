@@ -11,6 +11,7 @@ export interface RankRow {
   ratio?: number;
   pct_cap?: number;
   n_brokers?: number;
+  days?: number; // 主力才有：這段期間有幾天抓到資料
   foreign_lots?: number;
   trust_lots?: number;
   dealer_lots?: number;
@@ -26,6 +27,7 @@ export interface RankResult {
   rows: RankRow[];
   date: string;
   missing: string[];
+  hidden: number; // 主力才有：缺幾天資料、沒有列出來的股票數
   state: 'loading' | 'ok' | 'error';
 }
 

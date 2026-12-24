@@ -8,6 +8,13 @@ import { StockMetricsService } from './stock-metrics.service';
 const FIELDS = ['證券代號', '證券名稱', '外陸資買進股數(不含外資自營商)', '外陸資賣出股數(不含外資自營商)', '外陸資買賣超股數(不含外資自營商)', '外資自營商買進股數', '外資自營商賣出股數', '外資自營商買賣超股數', '投信買進股數', '投信賣出股數', '投信買賣超股數', '自營商買賣超股數', '自營商買進股數(自行買賣)', '自營商賣出股數(自行買賣)', '自營商買賣超股數(自行買賣)', '自營商買進股數(避險)', '自營商賣出股數(避險)', '自營商買賣超股數(避險)', '三大法人買賣超股數'];
 const ROW = ['2330', '台積電', '0', '0', '-3,041,000', '0', '0', '0', '0', '0', '-61,726', '63,000', '0', '0', '40,000', '0', '0', '23,000', '-3,039,726'];
 
+it('EPS 是今年累計到那一季的', async () => {
+  TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+  const result = firstValueFrom(TestBed.inject(StockMetricsService).getCumulativeEps());
+  TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('t187ap14_L')).flush([{ 年度: '115', 季別: '3', 公司代號: '2330', '基本每股盈餘(元)': '78.75' }, { 年度: '115', 季別: '3', 公司代號: '9999', '基本每股盈餘(元)': '' }]);
+  expect(await result).toEqual(new Map([['2330', { year: 2026, quarter: 3, value: 78.75 }]]));
+});
+
 describe('StockMetricsService - 法人日報', () => {
   async function load(note: string) {
     TestBed.resetTestingModule();

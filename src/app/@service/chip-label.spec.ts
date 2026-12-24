@@ -27,7 +27,7 @@ describe('換成最新的籌碼標籤', () => {
   it('同一天的報表：每檔照最新的增減重貼標籤，不在榜上的寫無資料', () => {
     const updated = updateChips(report, chips());
     expect(labels(updated)).toEqual(['🟢 大買+2.9%', '🟡 小買+0.6%', '⚪ 中性+0.5%', '🟠 小賣-0.5%', '🔴 大賣-2.1%', '⚪ 無資料+0.0%']);
-    expect(tableOf(updated).rows[0].cells.map(cellText)).toEqual(['2330', '未確認', '🟢 #1', '🟢 大買+2.9%', '⚪ 中性']); // 其他欄不動
+    expect(tableOf(updated).rows[0].cells.map(cellText)).toEqual(['2330', '未確認', '🟢 #1', '🟢 大買+2.9%']); // 其他欄不動；新聞欄已經拿掉
     expect(updated.sections[1]).toEqual(report.sections[1]);
     expect(texts(updated)).toEqual(texts(report));
   });

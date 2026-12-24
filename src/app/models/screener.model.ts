@@ -1,4 +1,4 @@
-import type { InstitutionalFlow, QuarterlyEps } from './stock-metrics.model';
+import type { InstitutionalFlow, CumulativeEps } from './stock-metrics.model';
 
 export type ActiveTab = 'WATCHLIST' | 'SCANNER';
 
@@ -16,8 +16,7 @@ export interface PotentialSignal {
 }
 
 export interface SelectedStockMetrics {
-  latestEps: QuarterlyEps | null;
-  epsYearOverYear: number | null;
+  latestEps: CumulativeEps | null;
   forwardPe: number | null;
   institutionalDate: string | null;
   institutionalFlow: InstitutionalFlow | null;

@@ -94,7 +94,8 @@ describe('ScreenerComponent - 查詢代碼', () => {
   it('雷達清單裡的電子股：和原本一樣，沒有只供查詢的說明', async () => {
     const dialog = await query('台積電');
     expect([symbols, dialog.includes('只供查詢')]).toEqual([['2330.TW'], false]);
-    expect(app.manualSearchResult!.volume).toBe(20_000_000); // 用證交所的報價
+    // 量和開高低都用股價歷史的最後一天；證交所的報價傍晚前還是昨天的
+    expect([app.manualSearchResult!.volume, app.manualSearchResult!.high]).toEqual([800_000, Number((closes.at(-1)! + 1).toFixed(2))]);
   });
 
   it('清單裡搜尋不到時，出現查詢按鈕，按了直接查', async () => {

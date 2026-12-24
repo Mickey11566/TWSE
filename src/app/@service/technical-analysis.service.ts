@@ -15,7 +15,6 @@ import type { TradeRecord } from '../models/backtest.model';
 import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/technical-analysis.model';
 import type { StockInfo } from '../models/stock-info.model';
 import type { StockHistory } from '../models/triple-signal.model';
-import type { TwseDailyQuote } from '../models/twse.model';
 
 // v5：改成隔天收盤買、有警訊縮緊停利，舊紀錄不能混用所以換新的 key
 const TRADE_STORAGE_KEY = 'stockie_triple_trades_v5';
@@ -113,16 +112,19 @@ export class TechnicalAnalysisService {
 
   /**
    * 計算並產出單檔股票的完整技術分析指標；抓不到股價或資料不足時回傳 null
+   * 開高低收量都用股價歷史的最後一天，才會是同一天：證交所的報價傍晚前還是前一個交易日的
    */
   async analyzeStock(
-    quote: TwseDailyQuote,
+    { code, name }: Pick<StockInfo, 'code' | 'name'>,
     suffix: '.TW' | '.TWO' = '.TW',
   ): Promise<TechnicalIndicators | null> {
     try {
-      const history = await this.getStockHistory(quote.code, suffix);
+      const history = await this.getStockHistory(code, suffix);
       if (!history) return null;
       const closes = history.closes;
       if (closes.length < 35) return null;
+      const last = closes.length - 1;
+      const round = (value: number) => Number(value.toFixed(2));
 
       // 1. 計算 RSI 6 與 RSI 12
       const rsi6Hist = this.calcRSI(closes, 6);
@@ -161,11 +163,8 @@ export class TechnicalAnalysisService {
       const isMacdGoldenCross = isMacdJustCrossed || isMacdExpanding;
 
       // 3. 計算 5 日均線 (MA5) 與 乖離率 (BIAS)
-      const last5Closes = closes.slice(-5);
-      const ma5 = last5Closes.length >= 5
-        ? Number((last5Closes.reduce((acc, cur) => acc + cur, 0) / 5).toFixed(2))
-        : (quote.close || 0);
-      const latestPrice = history.latestClose !== undefined && history.latestClose > 0 ? history.latestClose : quote.close;
+      const ma5 = round(closes.slice(-5).reduce((acc, cur) => acc + cur, 0) / 5);
+      const latestPrice = round(closes[last]);
       const ma5Bias = ma5 > 0 ? Number((((latestPrice - ma5) / ma5) * 100).toFixed(2)) : 0;
       const isWithinMa5Bias = Math.abs(ma5Bias) <= 5.0; // 偏離 MA5 不超過 5%
 
@@ -198,7 +197,7 @@ export class TechnicalAnalysisService {
       // 5. 三條件選股（MACD 用加權收盤價 (H + L + 2C) / 4）
       const weightedCloses = closes.map((c, i) => (history.highs[i] + history.lows[i] + 2 * c) / 4);
       const adjustedCloses = closes.map((c, i) => c * history.adjusts[i]);
-      const triple = calcTripleSignal(closes, weightedCloses, quote.tradeVolume, adjustedCloses);
+      const triple = calcTripleSignal(closes, weightedCloses, history.volumes[last], adjustedCloses);
       if (!triple) return null;
 
       // 裁切最近 25 筆給圖表使用
@@ -206,24 +205,21 @@ export class TechnicalAnalysisService {
       const historyCloses = closes.slice(-chartSliceCount);
       const historyDates = history.dates.slice(-chartSliceCount);
 
-      const latestChange = history.latestChange !== undefined ? history.latestChange : quote.change;
-      const latestChangePercent = history.latestChangePercent !== undefined
-        ? history.latestChangePercent
-        : (quote.previousClose ? Number(((quote.change / quote.previousClose) * 100).toFixed(2)) : 0);
-      const latestPrevClose = Number((latestPrice - latestChange).toFixed(2));
+      const previousClose = round(closes[last - 1]);
+      const change = round(latestPrice - previousClose);
 
       return {
-        code: quote.code,
-        name: quote.name,
+        code,
+        name: name || code,
         market: suffix === '.TWO' ? '上櫃' : '上市',
         price: latestPrice,
-        change: latestChange,
-        changePercent: latestChangePercent,
-        volume: quote.tradeVolume,
-        open: quote.open || latestPrice,
-        high: quote.high || latestPrice,
-        low: quote.low || latestPrice,
-        previousClose: latestPrevClose,
+        change,
+        changePercent: round((change / previousClose) * 100),
+        volume: history.volumes[last],
+        open: round(history.opens[last]),
+        high: round(history.highs[last]),
+        low: round(history.lows[last]),
+        previousClose,
         dataDate: history.latestDate,
 
         historyCloses,
@@ -258,39 +254,22 @@ export class TechnicalAnalysisService {
 
         triple,
 
-        isFavorite: this.isStockInWatchlist(quote.code),
+        isFavorite: this.isStockInWatchlist(code),
         analyzedAt: new Date()
       };
     } catch (err) {
-      console.error(`[TechnicalAnalysis] Error analyzing ${quote.code}:`, err);
+      console.error(`[TechnicalAnalysis] Error analyzing ${code}:`, err);
       return null;
     }
   }
 
   /**
-   * 分析雷達清單以外的股票（上櫃、非電子）；沒有證交所的報價，所以用股價歷史的最後一天
-   * 不知道是上市還是上櫃（market 是空的）時，兩個都試
+   * 分析雷達清單以外的股票（上櫃、非電子）；不知道是上市還是上櫃（market 是空的）時，兩個都試
    */
   async analyzeOther({ code, name, market }: StockInfo): Promise<TechnicalIndicators | null> {
     const suffixes = market === 'TPEX' ? (['.TWO'] as const) : market ? (['.TW'] as const) : (['.TW', '.TWO'] as const);
     for (const suffix of suffixes) {
-      const history = await this.getStockHistory(code, suffix);
-      if (!history) continue;
-      const last = history.closes.length - 1;
-      const round = (value: number) => Number(value.toFixed(2));
-      const [close, previousClose] = [round(history.closes[last]), round(history.closes[last - 1])];
-      const quote: TwseDailyQuote = {
-        code,
-        name: name || code,
-        tradeVolume: history.volumes[last],
-        open: round(history.opens[last]),
-        high: round(history.highs[last]),
-        low: round(history.lows[last]),
-        close,
-        change: round(close - previousClose),
-        previousClose,
-      };
-      return this.analyzeStock(quote, suffix);
+      if (await this.getStockHistory(code, suffix)) return this.analyzeStock({ code, name }, suffix);
     }
     return null;
   }

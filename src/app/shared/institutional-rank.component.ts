@@ -17,6 +17,7 @@ import type {
 } from '../models/institutional-rank.model';
 
 const TOP_N = 30;
+const EMPTY: RankResult = { rows: [], date: '', missing: [], hidden: 0, state: 'loading' };
 
 const NET: Column = { label: '買賣超(張)', key: 'net_lots', type: 'lots' };
 const CAP: Column = { label: '佔股本%', key: 'pct_cap', type: 'percent' };
@@ -68,6 +69,9 @@ const COLUMNS: Record<Category, Column[]> = {
       <p class="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{{ preliminaryNote }}</p>
     }
 
+    @if (r.hidden) {
+      <p class="mb-3 text-xs text-muted">只列 {{ days() }} 天都有資料的股票。來源每天只抓約 85 檔熱門股，另有 {{ r.hidden }} 檔缺幾天，沒有列出。</p>
+    }
     @if (warning(); as w) {
       <p class="mb-3 rounded-md border border-[#f3cec7] bg-[#fbeae7] px-3 py-2 text-xs font-semibold text-[#8f2d1e]">{{ w }}</p>
     }
@@ -136,12 +140,12 @@ export class InstitutionalRankComponent {
     toObservable(this.query).pipe(
       switchMap((q) =>
         this.load(q.category, q.days, q.direction).pipe(
-          catchError(() => of<RankResult>({ rows: [], date: '', missing: [], state: 'error' })),
-          startWith<RankResult>({ rows: [], date: '', missing: [], state: 'loading' }),
+          catchError(() => of<RankResult>({ ...EMPTY, state: 'error' })),
+          startWith<RankResult>(EMPTY),
         ),
       ),
     ),
-    { initialValue: { rows: [], date: '', missing: [], state: 'loading' } as RankResult },
+    { initialValue: EMPTY },
   );
 
   readonly columns = computed(() => COLUMNS[this.category()]);
@@ -173,12 +177,15 @@ export class InstitutionalRankComponent {
     if (category === 'main_force') {
       return this.http.get<MainForceFile>(`${BASE}/main_force_rankings.json`).pipe(
         map((file) => {
+          const missing = file.window_meta?.[days]?.missing ?? [];
           const all = mergeSplitRows(file.windows[days] ?? []);
+          // 來源每天只抓約 85 檔熱門股；中間缺幾天的，累計只加到有抓到的日子，排名會不對
+          const complete = all.filter((r) => (r.days ?? 0) >= Number(days) - missing.length);
           const rows =
             direction === 'up'
-              ? all.filter((r) => r.net_lots > 0)
-              : all.reverse().filter((r) => r.net_lots < 0);
-          return { rows, date: file.date, missing: file.window_meta?.[days]?.missing ?? [], state: 'ok' };
+              ? complete.filter((r) => r.net_lots > 0)
+              : complete.reverse().filter((r) => r.net_lots < 0);
+          return { rows, date: file.date, missing, hidden: all.length - complete.length, state: 'ok' };
         }),
       );
     }
@@ -188,7 +195,7 @@ export class InstitutionalRankComponent {
         : `top_${category}_change_${days}_${direction}`;
     return this.http
       .get<RankRow[]>(`${BASE}/${name}.json`)
-      .pipe(map((rows) => ({ rows, date: rows[0]?.date ?? '', missing: [], state: 'ok' })));
+      .pipe(map((rows) => ({ rows, date: rows[0]?.date ?? '', missing: [], hidden: 0, state: 'ok' })));
   }
 }
 
@@ -224,6 +231,7 @@ export function mergeSplitRows(rows: RankRow[]): RankRow[] {
       market: same?.market || row.market,
       net_lots: row.net_lots + (same?.net_lots ?? 0),
       n_brokers: Math.max(row.n_brokers ?? 0, same?.n_brokers ?? 0),
+      days: (row.days ?? 0) + (same?.days ?? 0),
     });
   }
   return Array.from(merged.values()).sort((a, b) => b.net_lots - a.net_lots);

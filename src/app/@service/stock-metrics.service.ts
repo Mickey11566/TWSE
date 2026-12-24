@@ -2,40 +2,31 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { catchError, map, Observable, of, switchMap } from 'rxjs';
 import type {
+  CumulativeEps,
   DailyInstitutionalData,
   InstitutionalFlow,
-  QuarterlyEps,
   TwseEpsRow,
   TwseInstitutionalResponse,
 } from '../models/stock-metrics.model';
 
 @Injectable({ providedIn: 'root' })
 export class StockMetricsService {
-  private readonly quarterlyEpsUrl = '/twse-api/v1/opendata/t187ap14_L';
+  private readonly epsUrl = '/twse-api/v1/opendata/t187ap14_L';
   private readonly institutionalUrl = '/twse-data/rwd/zh/fund/T86';
 
   constructor(private http: HttpClient) {}
 
-  /** 取得證交所公布的上市公司季度 EPS 資料。 */
-  getQuarterlyEps(): Observable<Map<string, QuarterlyEps[]>> {
-    return this.http.get<TwseEpsRow[]>(this.quarterlyEpsUrl).pipe(
+  /** 上市公司最新公布的 EPS，是今年累計到那一季的；來源只有最新一季，沒有去年的可以比 */
+  getCumulativeEps(): Observable<Map<string, CumulativeEps>> {
+    return this.http.get<TwseEpsRow[]>(this.epsUrl).pipe(
       map((rows) => {
-        const results = new Map<string, QuarterlyEps[]>();
-
+        const results = new Map<string, CumulativeEps>();
         for (const row of rows ?? []) {
           const code = row['公司代號']?.trim();
           const year = this.parseYear(row['年度']);
           const quarter = this.parseQuarter(row['季別']);
           const value = this.parseNumber(row['基本每股盈餘(元)']);
-          if (!code || year === null || quarter === null || value === null) continue;
-
-          const entries = results.get(code) ?? [];
-          entries.push({ year, quarter, value });
-          results.set(code, entries);
-        }
-
-        for (const entries of results.values()) {
-          entries.sort((a, b) => b.year - a.year || b.quarter - a.quarter);
+          if (code && year !== null && quarter !== null && value !== null) results.set(code, { year, quarter, value });
         }
         return results;
       }),

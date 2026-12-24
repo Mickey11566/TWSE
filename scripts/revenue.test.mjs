@@ -21,11 +21,18 @@ test('讀觀測站的 CSV：備註有逗號也不影響；月份不對、家數�
   assert.throws(() => parseCsv(csv('115/11', 1234, 20), '2026/11'), /不完整/);
 });
 
+test('1～9 月：觀測站寫 115/8，開放資料寫 11508，都讀得懂', () => {
+  assert.equal(parseCsv(csv('115/8', 7), '2026/08').get('1000'), 7);
+  assert.equal(parseCsv(csv('116/1', 8), '2027/01').get('1000'), 8);
+  assert.equal(parseCsv(csv('11601', 9), '2027/01').get('1000'), 9);
+  assert.throws(() => parseCsv(csv('115/8', 7), '2026/10'), /不是 2026\/10/);
+});
+
 test('補上缺的月份，並更新最新一個月；新上市的股票前面補 null', async () => {
   const urls = [];
   const getText = async (url) => {
     urls.push(/_(\d+_\d+)\.csv/.exec(url)[1]);
-    return csv(`115/${/_(\d+)\.csv/.exec(url)[1].padStart(2, '0')}`, 1000 + Number(/_(\d+)\.csv/.exec(url)[1]));
+    return csv(`115/${/_(\d+)\.csv/.exec(url)[1]}`, 1000 + Number(/_(\d+)\.csv/.exec(url)[1]));
   };
   const store = { months: ['2026/08', '2026/09'], revenue: { 1000: [1, 2] } };
   const run = (today) => updateRevenue(store, { codes: ['1000', '9999', '1001'], today, getText, getJson: null });

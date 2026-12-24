@@ -42,6 +42,14 @@ const accountsOf = (s: ReportSection) => {
 };
 
 describe('clarifyReport', () => {
+  it('拿掉新聞欄（來源停更，每檔都是中性），其他欄不受影響', () => {
+    const html = '<div class="container"><p>報表日期: 2026-12-23</p><h2>執行單</h2><table><tr><th>股票代號</th><th>操作狀態</th><th>📰 新聞</th><th>🏛️ 籌碼</th></tr><tr><td>2330</td><td>🟢 #1</td><td>⚪ 中性</td><td>🟢 大買</td></tr></table></div>';
+    const block = clarifyReport(parseReport(html)).sections[0].blocks.find((b) => b.kind === 'table')!;
+    if (block.kind !== 'table') throw new Error();
+    expect(block.table.head).toEqual(['股票代號', ACCOUNT_COLUMN, '操作狀態', '籌碼']);
+    expect(block.table.rows[0].cells.map(cellText)).toEqual(['2330', '未確認', '🟢 #1', '🟢 大買']);
+  });
+
   it('執行單標明只是名單，並換掉原本說法不清的那句', () => {
     const [plan] = build().sections;
     expect(plan.title).toBe('今日 AI 交易執行單（訊號，還沒成交）');

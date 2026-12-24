@@ -39,7 +39,7 @@ export class TwseService {
           change,
           changePercent,
           turnover,
-          date: latest.Date,
+          date: this.toDate(latest.Date),
         };
       }),
       shareReplay(1),
@@ -92,6 +92,12 @@ export class TwseService {
   /** 清除快取（需要重新抓資料時呼叫） */
   clearCache(): void {
     this.allQuotes$ = null;
+  }
+
+  /** 1151223 → 2026/12/23 */
+  private toDate(roc = ''): string {
+    const [, year, month, day] = /^(\d+)(\d{2})(\d{2})$/.exec(roc) ?? [];
+    return day ? `${Number(year) + 1911}/${month}/${day}` : '';
   }
 
   private toDailyQuote(row: TwseApiRow): TwseDailyQuote | null {

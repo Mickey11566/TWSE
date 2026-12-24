@@ -28,7 +28,7 @@ import type {
   TripleCheck,
 } from '../../models/screener.model';
 import type { StockInfo } from '../../models/stock-info.model';
-import type { InstitutionalFlow, QuarterlyEps } from '../../models/stock-metrics.model';
+import type { CumulativeEps, InstitutionalFlow } from '../../models/stock-metrics.model';
 import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
 import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model';
 
@@ -69,7 +69,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   // =========================
   // 基本面與法人籌碼資料
   // =========================
-  quarterlyEpsByCode = signal<Map<string, QuarterlyEps[]>>(new Map());
+  epsByCode = signal<Map<string, CumulativeEps>>(new Map());
   institutionalFlowByCode = signal<Map<string, InstitutionalFlow>>(new Map());
   institutionalDataDate = signal<string | null>(null);
   isLoadingEps = false;
@@ -281,13 +281,13 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
   private loadFundamentalAndInstitutionalData(): void {
     this.isLoadingEps = true;
-    this.subs.add(this.stockMetricsService.getQuarterlyEps().subscribe({
+    this.subs.add(this.stockMetricsService.getCumulativeEps().subscribe({
       next: (epsByCode) => {
-        this.quarterlyEpsByCode.set(epsByCode);
+        this.epsByCode.set(epsByCode);
         this.isLoadingEps = false;
       },
       error: (err) => {
-        console.warn('[TWSE] Failed to load quarterly EPS:', err);
+        console.warn('[TWSE] Failed to load EPS:', err);
         this.isLoadingEps = false;
       },
     }));
@@ -364,19 +364,9 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     this.loadingDetailCodes.update((set) => new Set(set).add(code));
     this.setDetailFailed(code, false);
     try {
-      const quote: TwseDailyQuote = this.allTwseStocks.find((q) => q.code === code) ?? {
-        code,
-        name: this.trades().find((t) => t.code === code)?.name ?? code,
-        tradeVolume: 0,
-        open: 0,
-        high: 0,
-        low: 0,
-        close: 0,
-        change: 0,
-        previousClose: 0,
-      };
-      if (withBacktest) await this.recordBacktest(code, quote.name);
-      const indicators = await this.techService.analyzeStock(quote);
+      const { name } = this.allTwseStocks.find((q) => q.code === code) ?? this.trades().find((t) => t.code === code) ?? { name: code };
+      if (withBacktest) await this.recordBacktest(code, name);
+      const indicators = await this.techService.analyzeStock({ code, name });
       if (indicators) {
         this.watchlist.update((list) => [...list.filter((x) => x.code !== code), indicators]);
       } else {
@@ -702,24 +692,17 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const stock = this.selectedStock();
     if (!stock) return null;
 
-    const epsRecords = this.quarterlyEpsByCode().get(stock.code) ?? [];
-    const latestEps = epsRecords[0] ?? null;
-    const priorYearEps = latestEps
-      ? epsRecords.find((entry) => entry.year === latestEps.year - 1 && entry.quarter === latestEps.quarter) ?? null
-      : null;
-    const epsYearOverYear = latestEps && priorYearEps && priorYearEps.value !== 0
-      ? Number((((latestEps.value - priorYearEps.value) / Math.abs(priorYearEps.value)) * 100).toFixed(2))
-      : null;
-    const annualizedEps = latestEps && latestEps.value > 0 ? latestEps.value * 4 : null;
+    const latestEps = this.epsByCode().get(stock.code) ?? null;
+    // 累計 EPS ÷ 季數 × 4，才是一年的
+    const annualizedEps = latestEps && latestEps.value > 0 ? (latestEps.value / latestEps.quarter) * 4 : null;
     const forwardPe = annualizedEps && stock.price > 0
       ? Number((stock.price / annualizedEps).toFixed(2))
       : null;
     const institutionalFlow = this.institutionalFlowByCode().get(stock.code) ?? null;
 
     const signals: PotentialSignal[] = [
-      { label: '最新季 EPS 為正', state: latestEps ? (latestEps.value > 0 ? 'POSITIVE' : 'NEGATIVE') : 'UNKNOWN' },
-      { label: 'EPS 年增', state: epsYearOverYear === null ? 'UNKNOWN' : (epsYearOverYear > 0 ? 'POSITIVE' : 'NEGATIVE') },
-      { label: '年化 Forward PE ≤ 20', state: forwardPe === null ? 'UNKNOWN' : (forwardPe <= 20 ? 'POSITIVE' : 'NEGATIVE') },
+      { label: '今年 EPS 為正', state: latestEps ? (latestEps.value > 0 ? 'POSITIVE' : 'NEGATIVE') : 'UNKNOWN' },
+      { label: '年化本益比 ≤ 20', state: forwardPe === null ? 'UNKNOWN' : (forwardPe <= 20 ? 'POSITIVE' : 'NEGATIVE') },
       { label: '法人當日合計買超', state: institutionalFlow ? (institutionalFlow.totalNetShares > 0 ? 'POSITIVE' : 'NEGATIVE') : 'UNKNOWN' },
       { label: 'RSI / MACD 雙金叉', state: stock.isDoubleGoldenCross ? 'POSITIVE' : 'NEGATIVE' },
     ];
@@ -739,7 +722,6 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
     return {
       latestEps,
-      epsYearOverYear,
       forwardPe,
       institutionalDate: this.institutionalDataDate(),
       institutionalFlow,
@@ -968,7 +950,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }
   }
 
-  /** 查一檔股票，查不到時回傳原因；雷達清單裡的用證交所報價，其他的（上櫃、非電子）用 Yahoo 股價 */
+  /** 查一檔股票，查不到時回傳原因 */
   private async lookUp(text: string): Promise<TechnicalIndicators | string> {
     const stock = findStock(text, await firstValueFrom(this.stockInfo.stocks$));
     const code = typeof stock === 'string' ? text : stock.code;

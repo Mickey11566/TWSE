@@ -207,8 +207,8 @@
             >TAIEX</span
           >
         </div>
-        <p class="mt-2 text-xs font-medium text-body">加權股價指數收盤</p>
         @if (marketOverview(); as m) {
+          <p class="mt-2 text-xs font-medium text-body">{{ m.date }} 收盤</p>
           <div class="mt-1 flex items-baseline gap-2">
             <span class="text-2xl font-bold text-[#241c1c] font-mono">{{ m.index | number: "1.2-2" }}</span>
             <span [class]="getDirectionClass(m.change)" class="text-xs font-semibold">
@@ -933,7 +933,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 class="text-sm font-bold text-[#4a1c1c]">基本面與法人籌碼</h3>
-                    <p class="mt-0.5 text-2xs text-muted">季度 EPS、估值與最近可取得的法人日報</p>
+                    <p class="mt-0.5 text-2xs text-muted">EPS、估值與最近可取得的法人日報</p>
                   </div>
                   <button
                     (click)="refreshStockMetrics()"
@@ -957,23 +957,18 @@
 
                 <div class="grid grid-cols-2 gap-2">
                   <div class="rounded-md border border-[#ebdcd5] bg-white p-3">
-                    <span class="block text-2xs text-muted">最新季 EPS</span>
+                    <span class="block text-2xs text-muted">今年累計 EPS</span>
                     @if (metrics.latestEps; as eps) {
                       <b class="mt-1 block font-mono text-base">{{ eps.value | number: "1.2-2" }}</b>
-                      <small class="text-2xs text-muted">{{ eps.year }} Q{{ eps.quarter }}</small>
+                      <small class="text-2xs text-muted">{{ eps.year }} {{ eps.quarter === 4 ? "全年" : "前 " + eps.quarter + " 季合計" }}</small>
                     } @else {
                       <b class="mt-1 block font-mono text-base">{{ isLoadingEps ? "載入中…" : "--" }}</b>
                     }
-                    @if (metrics.epsYearOverYear !== null) {
-                      <small [class.price-up]="metrics.epsYearOverYear > 0" [class.price-down]="metrics.epsYearOverYear < 0" class="block text-2xs">
-                        年增 {{ metrics.epsYearOverYear > 0 ? "+" : "" }}{{ metrics.epsYearOverYear }}%
-                      </small>
-                    }
                   </div>
                   <div class="rounded-md border border-[#ebdcd5] bg-white p-3">
-                    <span class="block text-2xs text-muted">Forward PE（年化估算）</span>
+                    <span class="block text-2xs text-muted">本益比（年化估算）</span>
                     <b class="mt-1 block font-mono text-base">{{ metrics.forwardPe !== null ? (metrics.forwardPe | number: "1.1-1") : "--" }}</b>
-                    <small class="text-2xs text-muted">股價 ÷ (最新季 EPS × 4)</small>
+                    <small class="text-2xs text-muted">股價 ÷ (累計 EPS ÷ 季數 × 4)</small>
                   </div>
                   @if (metrics.institutionalFlow; as flow) {
                     <div class="rounded-md border border-[#ebdcd5] bg-white p-3">
@@ -1027,7 +1022,7 @@
                   }
                 </div>
                 <p class="text-2xs leading-relaxed text-muted">
-                  潛力評估為觀察用規則分數（正 EPS、EPS 年增、年化 PE ≤ 20、法人買超、技術雙金叉）；法人數量由股數換算為張。Forward PE 以最近公布單季 EPS 年化，並非分析師一致預估。僅供參考。
+                  潛力評估是觀察用的分數，四項各一分：今年 EPS 為正、年化本益比 ≤ 20、法人買超、技術雙金叉。本益比用今年累計 EPS 換算成一年，不是分析師的預估。僅供參考。
                 </p>
               </section>
             }

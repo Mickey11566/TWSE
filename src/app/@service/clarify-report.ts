@@ -39,7 +39,7 @@ function clarifySection(
     const other: Account = { text: hasHoldings ? '沒有買' : '未確認', tone: '' };
     const blocks = section.blocks
       .filter((b) => b.kind !== 'text')
-      .map((b) => addAccountColumn(b, accounts, other));
+      .map((b) => addAccountColumn(dropColumn(b, '新聞'), accounts, other));
     return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
   }
   if (hasColumn(section, '執行日')) return { ...section, blocks: [signalNote(date), ...section.blocks] };
@@ -66,6 +66,15 @@ const tradeNote = (hasHoldings: boolean): ReportBlock =>
 function note(before: string, bold: string, after: string): ReportBlock {
   const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: isBold });
   return { kind: 'text', runs: [run(before), run(bold, true), run(after)] };
+}
+
+/** 拿掉一欄。新聞分數的來源 2025/11 起就沒有更新，每檔都是「中性」，留著會讓人以為真的沒有消息 */
+function dropColumn(block: ReportBlock, head: string): ReportBlock {
+  const column = block.kind === 'table' ? block.table.head.indexOf(head) : -1;
+  if (block.kind !== 'table' || column < 0) return block;
+  const drop = <T>(items: T[]): T[] => items.filter((_, i) => i !== column);
+  const rows = block.table.rows.map((row) => ({ ...row, cells: drop(row.cells) }));
+  return { ...block, table: { head: drop(block.table.head), numeric: drop(block.table.numeric), rows } };
 }
 
 function tablesOf(section: ReportSection): ReportTable[] {

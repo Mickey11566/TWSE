@@ -26,9 +26,9 @@ export const newerRevenue = (a, b) => {
 
 /** 一列資料 → [代號, 千元]；確認是要的那個月 */
 function toEntry(row, month) {
-  const [year, number] = shiftMonth(month, 0).split('/').map(Number);
-  const expected = `${year - 1911}${String(number).padStart(2, '0')}`;
-  if (String(row['資料年月']).replace('/', '') !== expected) throw new Error(`營收不是 ${month} 的`);
+  // 觀測站寫 115/8，開放資料寫 11508
+  const [, year, number] = /^(\d{3})\/?(\d{1,2})$/.exec(row['資料年月']) ?? [];
+  if (`${Number(year) + 1911}/${String(number).padStart(2, '0')}` !== month) throw new Error(`營收不是 ${month} 的`);
   return [row['公司代號'].trim(), Number(row['營業收入-當月營收'])];
 }
 

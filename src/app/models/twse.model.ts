@@ -26,7 +26,7 @@ export interface MarketOverviewData {
   change: number;
   changePercent: number;
   turnover: number;
-  date?: string;
+  date: string; // YYYY/MM/DD；證交所傍晚才換成當天的
 }
 
 /** 上市公司基本資料（只取用到的欄位） */

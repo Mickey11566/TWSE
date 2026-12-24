@@ -1,6 +1,7 @@
-export interface QuarterlyEps {
+/** 今年累計到某一季的 EPS；證交所的開放資料給的是累計，不是單季 */
+export interface CumulativeEps {
   year: number;
-  quarter: number;
+  quarter: number; // 累計到第幾季
   value: number;
 }
 

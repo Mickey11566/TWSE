@@ -60,17 +60,21 @@ const once = (load) => {
 const getReport = once((url) => getJson(url, 1));
 const getReportText = once(getText);
 
-/** 上市個股，不含 ETF；electronics 是電子股（和網頁的篩選條件相同），others 是其他產業 */
+/**
+ * 上市個股，不含 ETF；electronics 是電子股（和網頁的篩選條件相同），others 是其他產業
+ * 用公司清單，不看當天有沒有報價：停牌或沒成交的那天如果拿掉，它的入選紀錄和模擬持股會憑空消失
+ */
 async function listedStocks() {
   const [quotes, companies] = await Promise.all([
     getJson(`${TWSE}/exchangeReport/STOCK_DAY_ALL`),
     getJson(`${TWSE}/opendata/t187ap03_L`),
   ]);
+  const nameOf = new Map(quotes.map((q) => [q.Code, q.Name]));
   const industryOf = new Map(companies.map((c) => [c.公司代號.trim(), c.產業別]));
   const isElectronic = (stock) => ELECTRONICS_INDUSTRY_CODES.includes(industryOf.get(stock.code));
-  const stocks = quotes
-    .filter((q) => isCommonStock(q.Code) && industryOf.has(q.Code) && Number(q.ClosingPrice) > 0)
-    .map((q) => ({ code: q.Code, name: q.Name }));
+  const stocks = companies
+    .map((c) => ({ code: c.公司代號.trim(), name: nameOf.get(c.公司代號.trim()) ?? c.公司簡稱 }))
+    .filter((s) => isCommonStock(s.code));
   return { electronics: stocks.filter(isElectronic), others: stocks.filter((s) => !isElectronic(s)) };
 }
 

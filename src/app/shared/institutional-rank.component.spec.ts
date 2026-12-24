@@ -35,7 +35,7 @@ describe('法人籌碼排行', () => {
     const http = TestBed.inject(HttpTestingController);
     const row = { code: '2891', name: '中信金', market: 'TWSE', net_lots: 4650, ratio: 37.54, date: '2026-12-24' };
     http.expectOne(`${INST_DATA_BASE}/meta.json`).flush(meta, meta ? {} : { status: 404, statusText: 'Not Found' });
-    if (category === 'main_force') http.expectOne(`${INST_DATA_BASE}/main_force_rankings.json`).flush({ date: row.date, windows: { 5: [row] } });
+    if (category === 'main_force') http.expectOne(`${INST_DATA_BASE}/main_force_rankings.json`).flush({ date: row.date, windows: { 5: [{ ...row, days: 5 }, { ...row, code: '2409', name: '友達', net_lots: 9999, days: 2 }] } });
     else http.expectOne(`${INST_DATA_BASE}/top_${category}_change_5_up.json`).flush([row]);
     fixture.detectChanges();
     const text = (fixture.nativeElement as HTMLElement).textContent!;
@@ -55,5 +55,8 @@ describe('法人籌碼排行', () => {
       render({ date: '2026-12-24', final: false }, 'main_force'),
     ];
     expect(others.filter((t) => t.includes('初版'))).toEqual([]);
+    // 主力：中間缺幾天的不列，並說明有幾檔
+    expect(others[3]).not.toContain('友達');
+    expect(others[3]).toContain('另有 1 檔缺幾天');
   });
 });
