@@ -14,7 +14,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   template: `
     <header class="border-b border-[#e8dedd] bg-white px-4 sm:px-6 py-4 shadow-xs">
       <div class="mx-auto flex max-w-7xl flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <nav class="inline-flex self-start rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1 text-xs lg:order-last lg:shrink-0 lg:self-auto" aria-label="主要畫面">
+        <nav class="flex overflow-x-auto rounded-lg border border-[#e4d8d6] bg-[#f5efee] p-1 text-xs sm:self-start lg:order-last lg:shrink-0 lg:self-auto" aria-label="主要畫面">
           @for (link of links; track link.path) {
             <a
               [routerLink]="link.path"
@@ -23,8 +23,8 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
               [routerLinkActiveOptions]="{ exact: link.path === '/' }"
               ariaCurrentWhenActive="page"
               [class.text-muted]="!active.isActive"
-              class="tap whitespace-nowrap rounded-md px-3 py-1.5 font-bold transition-colors"
-            >{{ link.label }}</a>
+              class="tap flex-auto whitespace-nowrap rounded-md px-1 py-1.5 text-center font-bold transition-colors sm:px-3"
+            ><span class="sm:hidden">{{ link.short }}</span><span class="hidden sm:inline">{{ link.label }}</span></a>
           }
         </nav>
         <div>
@@ -46,10 +46,12 @@ export class PageHeaderComponent {
   badge = input.required<string>();
   subtitle = input.required<string>();
 
+  /** short 是手機版的名稱，五個要剛好放得下一排 */
   readonly links = [
-    { path: '/', label: '台股雷達' },
-    { path: '/plan', label: '操作單' },
-    { path: '/quant', label: 'AI 量化策略' },
-    { path: '/block-warrant', label: '鉅額權證' },
+    { path: '/', label: '台股雷達', short: '台股雷達' },
+    { path: '/plan', label: '操作單', short: '操作單' },
+    { path: '/checkup', label: '持股健檢', short: '持股健檢' },
+    { path: '/quant', label: 'AI 量化策略', short: 'AI 量化' },
+    { path: '/block-warrant', label: '鉅額權證', short: '鉅額權證' },
   ];
 }

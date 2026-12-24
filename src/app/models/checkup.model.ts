@@ -1,0 +1,88 @@
+import type { ChipHistory, PlanChip, PlanData, PlanExitReason, PlanHolding, PlanWarning, RevenueHistory } from './plan.model';
+
+/** 使用者輸入的一檔持股；只存在這台裝置的瀏覽器 */
+export interface CheckupInput {
+  code: string;
+  name: string;
+  market: string; // TWSE 上市、TPEX 上櫃
+  price: number; // 均價，和券商 App 庫存頁一樣
+  shares: number; // 庫存股數
+  date: string | null; // 第一次買進的日期 YYYY/MM/DD；沒填是 null
+}
+
+/** 檢查一檔要用的資料；讀不到或沒有這檔的是 null，那一項就先不判斷 */
+export interface CheckupData {
+  plan: PlanData | null; // 用裡面的大盤資料
+  chips: ChipHistory | null; // 上櫃沒有
+  revenue: RevenueHistory | null;
+}
+
+/** 結論：HOLD 續抱、WAIT 跌破出場價在等收紅、SELL 下個交易日開盤賣、OVERDUE 早就該賣但還沒賣 */
+export type CheckupVerdict = 'HOLD' | 'WAIT' | 'SELL' | 'OVERDUE';
+
+/** 某一天收盤後的結論；價格是那天實際看到的 */
+export interface CheckupDay {
+  date: string;
+  close: number;
+  stopPrice: number;
+  verdict: CheckupVerdict;
+}
+
+/** 在某個價格賣掉，扣掉手續費和證交稅後賺多少 */
+export interface CheckupProfit {
+  amount: number; // 元
+  percent: number;
+}
+
+/** 健檢結果；價格都是現在看到的股價 */
+export interface CheckupResult {
+  dataDate: string; // 用到哪一天的收盤價
+  entryDate: string; // 從哪一天開始算
+  isDateGuessed: boolean; // 沒填買進日，用股價推算的
+  verdict: CheckupVerdict;
+  exitReason: PlanExitReason | null; // 為什麼要賣（等收紅中也會有）；續抱是 null
+  signalDate: string | null; // 哪天收盤後決定要賣；還沒決定是 null
+  missedDate: string | null; // 之前也出現過賣出訊號，後來狀況變了、不算了
+  waitedDays: number; // 等收紅等了幾個交易日，跌破當天是 0
+  lastPrice: number;
+  highPrice: number; // 買進後的最高收盤價
+  lossPrice: number; // 停損價
+  stopPrice: number; // 出場價：停損價和移動停利價裡較高的，只升不降
+  stopBasis: PlanHolding['stopBasis'];
+  bufferPercent: number; // 再跌幾 % 會碰到出場價；負數代表已經跌破
+  profit: CheckupProfit; // 照收盤價賣；不含已經領到的股利
+  hasDividend: boolean; // 買進後有配息
+  stopProfit: CheckupProfit; // 在出場價賣
+  chip: PlanChip;
+  hasChipData: boolean; // 有沒有籌碼資料；上櫃沒有
+  hasRevenueData: boolean;
+  warnings: PlanWarning[];
+  belowDays: number | null; // 大盤連續在季線下幾天；讀不到大盤資料是 null
+  stopIfWarned: number | null; // 如果出現警訊，出場價會提高到多少；不會變就是 null
+  stopIfWeak: number | null; // 如果籌碼轉弱，出場價會提高到多少；不會變就是 null
+  recent: CheckupDay[]; // 最近幾天的結論，舊的在前面
+  notes: string[]; // 使用前要注意的事
+}
+
+/** 畫面上的一張健檢卡片；檢查中的 result 和 error 都是空的 */
+export interface CheckupEntry {
+  input: CheckupInput;
+  result: CheckupResult | null;
+  error: string;
+}
+
+/** 檢查項目的狀態：OK 沒事、NOTE 要留意、BAD 碰到出場條件、NONE 沒有資料 */
+export type CheckStatus = 'OK' | 'NOTE' | 'BAD' | 'NONE';
+
+export interface CheckItem {
+  title: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+/** 判斷基準的一列 */
+export interface CheckupCriterion {
+  title: string;
+  rule: string; // 怎麼判斷
+  why: string; // 為什麼這樣定
+}

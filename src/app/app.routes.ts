@@ -8,6 +8,11 @@ export const routes: Routes = [
     title: '操作單',
     loadComponent: () => import('./pages/plan/plan.component').then((m) => m.PlanComponent),
   },
+  {
+    path: 'checkup',
+    title: '持股健檢',
+    loadComponent: () => import('./pages/checkup/checkup.component').then((m) => m.CheckupComponent),
+  },
   { path: 'quant', pathMatch: 'full', redirectTo: 'quant/overview' },
   {
     path: 'quant/:report',

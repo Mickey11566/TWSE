@@ -1,0 +1,62 @@
+<section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+  <h2 class="text-base font-bold text-[#4a1c1c]">判斷基準和為什麼</h2>
+
+  <h3 class="mt-3 text-sm font-bold text-[#4a1c1c]">結論怎麼來的</h3>
+  <ol class="mt-1.5 list-decimal space-y-1 pl-5 text-sm">
+    <li><b>出場價</b>：停損價和停利價，取較高的。籌碼和警訊決定停利要放寬還是縮緊。</li>
+    <li>收盤在出場價上：<b>續抱</b>。</li>
+    <li>收盤跌破出場價：<b>等收紅</b>，再隔天開盤賣。</li>
+    <li>大盤一直弱，而且這檔還在賠：<b>不等了，隔天開盤賣</b>。</li>
+  </ol>
+  <p class="mt-2 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-sm">
+    <b>結論會跟著市場變</b>：每次打開或按檢查，都用最新資料從買進那天重新算一次。股價每天變、籌碼每週更新、營收每月 11 日更新，所以今天續抱，過幾天可能變成該賣。<b>每個交易日晚上 7 點後看一次就好</b>，盤中的價格不算。
+  </p>
+
+  <h3 class="mt-5 text-sm font-bold text-[#4a1c1c]">每一項怎麼判斷</h3>
+  <dl class="mt-1.5 text-xs leading-relaxed">
+    @for (c of criteria; track c.title) {
+      <div class="grid gap-x-5 gap-y-1 border-t border-[#f2e9e8] py-3 md:grid-cols-[5.5rem_1fr_1fr]">
+        <dt class="text-sm font-bold text-[#4a1c1c]">{{ c.title }}</dt>
+        <dd><b class="text-muted">怎麼判斷：</b>{{ c.rule }}</dd>
+        <dd><b class="text-muted">為什麼：</b>{{ c.why }}</dd>
+      </div>
+    }
+  </dl>
+  <p class="text-2xs text-muted">「年化少幾 %」是 2008～2026 年上市電子股的回測，拿掉那一條會差多少。</p>
+
+  <h3 class="mt-5 text-sm font-bold text-[#4a1c1c]">為什麼沒有看均線、KD、MACD</h3>
+  <p class="mt-1.5 text-sm">都測過，沒有幫助。日線到年線、上下影線拿來決定什麼時候賣，成績沒有變好；KD、RSI、MACD 和 40 種 TradingView 熱門策略，也沒有比現在的規則好。只留真的有用的，結論才不會被雜訊帶著走。</p>
+
+  <h3 class="mt-5 text-sm font-bold text-[#4a1c1c]">用在自己挑的股票，準不準</h3>
+  <p class="mt-1.5 text-sm">從 2008～2025 年隨機買 9 萬筆來測（上市電子、上市其他、上櫃各 3 萬筆）。<b>它的用處是避免大賠，不是賺更多。</b></p>
+  <table class="mt-2 w-full max-w-xl text-xs">
+    <thead>
+      <tr class="border-b border-[#e8dedd] text-muted">
+        <th class="py-1.5 pr-2 text-left font-semibold">隨機買 9 萬筆</th>
+        <th class="whitespace-nowrap px-2 text-right font-semibold">照規則賣</th>
+        <th class="whitespace-nowrap pl-2 text-right font-semibold">放著抱 1 年</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of randomTest; track row.name) {
+        <tr class="border-b border-[#f2e9e8]">
+          <td class="py-1.5 pr-2">{{ row.name }}</td>
+          <td class="whitespace-nowrap px-2 text-right font-mono">{{ row.rule }}</td>
+          <td class="whitespace-nowrap pl-2 text-right font-mono">{{ row.hold }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm">
+    <li><b>結論有參考價值，但差距不大</b>：模擬健檢 36 萬次，「續抱」的之後 60 個交易日平均比其他股票多漲約 1%，「早就該賣」的少漲約 1%。不要當成預測。</li>
+    <li><b>測試的限制</b>：只算現在還上市的公司；上市其他和上櫃測的時候只看股價，沒有用到籌碼和營收。</li>
+  </ul>
+
+  <h3 class="mt-5 text-sm font-bold text-[#4a1c1c]">不適合用在</h3>
+  <ul class="mt-1.5 list-disc space-y-1 pl-5 text-sm">
+    <li><b>存股</b>：打算放好幾年領股利的，這套規則會太早叫你賣。</li>
+    <li><b>ETF、當沖、權證</b>：沒有測過。</li>
+    <li><b>一檔占太多</b>：它只看單一股票。同一檔超過總資金 {{ rules.maxWeightPercent }}% 的，結論是續抱也可以先賣一些。</li>
+  </ul>
+  <p class="mt-4 text-2xs text-muted">以上是照規則算出來的結果，不是投資建議。</p>
+</section>

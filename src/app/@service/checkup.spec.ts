@@ -1,0 +1,262 @@
+import { checkHolding, findStock, profitAt } from './checkup';
+import type { CheckupData, CheckupInput, CheckupResult } from '../models/checkup.model';
+import type { PlanData } from '../models/plan.model';
+import type { StockHistory } from '../models/triple-signal.model';
+
+/** 平日的日期 YYYY/MM/DD */
+function weekdays(count: number, from = Date.UTC(2025, 0, 1)): string[] {
+  const dates: string[] = [];
+  for (let day = from; dates.length < count; day += 86_400_000) {
+    const date = new Date(day);
+    if (date.getUTCDay() % 6) dates.push(date.toISOString().slice(0, 10).replaceAll('-', '/'));
+  }
+  return dates;
+}
+
+const PAST = 300; // 買進前先有這麼多天、一直是 100 元
+const RED = 0.999; // 開盤比收盤低一點：收紅
+const BLACK = 1.001; // 開盤比收盤高一點：收黑
+const DATES = weekdays(PAST + 60);
+const ENTRY_DATE = DATES[PAST - 1];
+
+/**
+ * 買進那天收盤 100 元，之後每天的收盤價照 closes；預設每天收黑
+ * @param redDays 第幾天收紅（從買進隔天算 0）
+ */
+function history(closes: number[], { redDays = [] as number[], adjusts = [] as number[], isUnfinished = false } = {}): StockHistory {
+  const all = [...new Array(PAST).fill(100), ...closes];
+  const opens = all.map((c, i) => c * (redDays.includes(i - PAST) ? RED : BLACK));
+  return {
+    closes: all,
+    opens,
+    highs: all.map((c, i) => Math.max(c, opens[i])),
+    lows: all.map((c, i) => Math.min(c, opens[i])),
+    dates: [],
+    fullDates: DATES.slice(0, all.length),
+    volumes: all.map(() => 1_000_000),
+    adjusts: all.map((_, i) => adjusts[i - PAST] ?? adjusts.at(0) ?? 1),
+    volatility: all.map(() => 3),
+    startIndex: 0,
+    isUnfinished,
+  };
+}
+
+const input = (more: Partial<CheckupInput> = {}): CheckupInput => ({ code: '1519', name: '華城', market: 'TWSE', price: 100, shares: 1000, date: ENTRY_DATE, ...more });
+/** 大盤資料；weakFrom 是連續在季線下滿 10 天那天 */
+const market = (bars: StockHistory, belowDays = 0, weakFrom?: string, weakTo?: string): CheckupData => {
+  const dataDate = bars.fullDates.at(-1)!;
+  return {
+    plan: { dataDate, market: { close: 1, average: 1, isUp: !belowDays, belowDays, weakPeriods: weakFrom ? [{ from: weakFrom, to: weakTo ?? dataDate }] : [] } } as unknown as PlanData,
+    chips: null,
+    revenue: null,
+  };
+};
+const check = (bars: StockHistory, more: Partial<CheckupInput> = {}, data = market(bars)) => checkHolding(input(more), bars, data) as CheckupResult;
+
+describe('持股健檢：結論', () => {
+  it('收盤在出場價上：續抱；出場價是均價 × 0.9 和最高收盤價 × 0.85 裡較高的', () => {
+    const flat = check(history([101, 99]));
+    expect([flat.verdict, flat.lossPrice, flat.stopPrice, flat.stopBasis]).toEqual(['HOLD', 90, 90, 'STOP']);
+    const up = check(history([120, 150, 140]));
+    expect([up.verdict, up.highPrice, up.stopPrice, up.stopBasis]).toEqual(['HOLD', 150, 127.5, 'TRAILING']);
+    expect(up.bufferPercent).toBe(8.9);
+  });
+
+  it('跌破那天先等收紅；收紅那天的結論是隔天開盤賣', () => {
+    const waiting = check(history([95, 89]));
+    expect([waiting.verdict, waiting.waitedDays, waiting.exitReason, waiting.signalDate]).toEqual(['WAIT', 0, 'STOP', null]);
+    const red = check(history([95, 89, 88], { redDays: [2] }));
+    expect([red.verdict, red.exitReason, red.signalDate]).toEqual(['SELL', 'STOP', red.dataDate]);
+  });
+
+  it('一直沒收紅，等滿 5 個交易日也要賣', () => {
+    expect(check(history([89, 88, 87, 86, 85])).verdict).toBe('WAIT');
+    expect(check(history([89, 88, 87, 86, 85, 84])).verdict).toBe('SELL');
+  });
+
+  it('大漲後從最高點回落 15%：原因是停利，不是停損', () => {
+    const r = check(history([120, 140, 118, 117], { redDays: [3] }));
+    expect([r.verdict, r.exitReason, r.stopPrice, r.highPrice]).toEqual(['SELL', 'TRAILING', 119, 140]);
+  });
+
+  it('早就該賣還抱著：還在出場價下就叫他賣，並說是哪一天；漲回出場價上就重新算續抱', () => {
+    const late = check(history([89, 88, 87, 86], { redDays: [1] }));
+    expect([late.verdict, late.signalDate]).toEqual(['OVERDUE', DATES[PAST + 1]]);
+    const back = check(history([89, 88, 95, 96], { redDays: [1] }));
+    expect([back.verdict, back.missedDate, back.stopPrice]).toEqual(['HOLD', DATES[PAST + 1], 90]);
+    // 之後又跌破，要重新等收紅
+    expect(check(history([89, 88, 95, 89], { redDays: [1] })).verdict).toBe('WAIT');
+  });
+
+  it('大盤在季線下滿 10 天那天還在賠：隔天賣，10 天內沒賣也還是該賣；賺錢的續抱', () => {
+    const losing = (days: number) => history(new Array(days).fill(95));
+    const from = DATES[PAST + 1];
+    const verdict = (days: number) => check(losing(days), {}, market(losing(days), 9 + days, from)).verdict;
+    expect([1, 2, 3, 12, 13].map(verdict)).toEqual(['HOLD', 'SELL', 'OVERDUE', 'OVERDUE', 'HOLD']);
+    expect(check(losing(2), {}, market(losing(2), 10, from)).exitReason).toBe('MARKET');
+
+    const winning = history([105, 105]);
+    expect(check(winning, {}, market(winning, 10, from)).verdict).toBe('HOLD');
+    // 漏賣後漲回均價以上，或大盤站回季線，就不算了
+    const back = history([95, 95, 101]);
+    expect(check(back, {}, market(back, 11, from)).verdict).toBe('HOLD');
+    expect(check(losing(4), {}, market(losing(4), 0, from, DATES[PAST + 2])).verdict).toBe('HOLD');
+  });
+
+  it('已經跌破出場價該賣，又碰到大盤弱：看出場價那個，日期不會互相蓋掉', () => {
+    const bars = history([89, 88, 87, 87], { redDays: [1] });
+    const r = check(bars, {}, market(bars, 11, DATES[PAST + 2]));
+    expect([r.verdict, r.exitReason, r.signalDate, r.missedDate]).toEqual(['OVERDUE', 'STOP', DATES[PAST + 1], null]);
+  });
+
+  it('大盤資料還沒更新到最新一天時，最後一段弱勢期間當作還沒結束', () => {
+    const bars = history([95, 95, 95]);
+    const data = market(bars, 11, DATES[PAST + 1], DATES[PAST + 1]);
+    data.plan!.dataDate = DATES[PAST + 1];
+    const r = check(bars, {}, data);
+    expect(r.verdict).toBe('OVERDUE');
+    expect(r.notes.join()).toContain('晚上 7 點左右會更新');
+  });
+
+  it('列出最近 5 天每天的結論，看得出怎麼變的', () => {
+    const r = check(history([120, 110, 101, 100, 99, 98], { redDays: [4] }));
+    expect(r.recent.map((d) => [d.close, d.stopPrice, d.verdict])).toEqual([[110, 102, 'HOLD'], [101, 102, 'WAIT'], [100, 102, 'WAIT'], [99, 102, 'SELL'], [98, 102, 'OVERDUE']]);
+  });
+});
+
+describe('持股健檢：市場變了，結論跟著變', () => {
+  it('同一筆庫存，只多一天的股價，結論就會從續抱變成等收紅、再變成該賣', () => {
+    const closes = [120, 130, 111, 110, 109];
+    const verdicts = closes.map((_, i) => check(history(closes.slice(0, i + 1), { redDays: [4] })).verdict);
+    expect(verdicts).toEqual(['HOLD', 'HOLD', 'HOLD', 'WAIT', 'SELL']);
+  });
+
+  it('營收轉弱、法人大賣，出場價會提高', () => {
+    const bars = history([150, 150, 150]);
+    const weeks = bars.fullDates.filter((d) => new Date(d).getDay() === 5);
+    const months = ['2024/01', '2024/02', '2024/03', '2024/04', '2024/05', '2024/06', '2024/07', '2024/08', '2024/09', '2024/10', '2024/11', '2024/12', '2025/01', '2025/02', '2025/03', '2025/04', '2025/05', '2025/06', '2025/07', '2025/08', '2025/09', '2025/10', '2025/11', '2025/12', '2026/01', '2026/02', '2026/03'];
+    const data = (lots: number, now: number): CheckupData => ({
+      ...market(bars),
+      chips: { weeks, flow: { 1519: weeks.map(() => lots) }, margin: { 1519: weeks.map(() => 100) } },
+      revenue: { months, revenue: { 1519: months.map((m) => (m < '2025/06' ? 100 : now)) } },
+    });
+    const stopOf = (d: CheckupData) => check(bars, {}, d).stopPrice;
+    expect(stopOf(data(0, 110))).toBe(127.5); // 普通：150 × 0.85
+    expect(stopOf(data(0, 90))).toBe(135); // 營收年減：150 × 0.9
+    expect(stopOf(data(-500, 110))).toBe(135); // 籌碼偏弱：150 × 0.9
+    expect(stopOf(data(500, 110))).toBe(123); // 籌碼偏強：150 × 0.82
+
+    const normal = check(bars, {}, data(0, 110));
+    expect([normal.hasChipData, normal.stopIfWarned, normal.stopIfWeak]).toEqual([true, 135, 135]);
+    expect(check(bars, {}, data(0, 90)).warnings[0].type).toBe('REVENUE');
+    expect(check(bars, {}, data(0, 90)).stopIfWarned).toBeNull();
+  });
+});
+
+describe('持股健檢：日期、價格和資料的例外', () => {
+  it('買進日是假日，從下一個交易日算；今天才買、還沒收盤就先不檢查', () => {
+    const bars = history([101, 102]);
+    expect(check(bars, { date: '2025/01/04' }).entryDate).toBe('2025/01/06');
+    expect(checkHolding(input({ date: '2027/01/01' }), bars, market(bars))).toContain('等收盤後再檢查');
+    // 最後一根還在盤中：不看它，今天買的也還不能檢查
+    const live = history([101, 80], { isUnfinished: true });
+    expect([check(live).verdict, check(live).dataDate]).toEqual(['HOLD', DATES[PAST]]);
+    expect(checkHolding(input({ date: DATES[PAST + 1] }), live, market(live))).toContain('等收盤後再檢查');
+  });
+
+  it('剛收盤半小時內，Yahoo 的收盤價可能還沒到齊，先不看今天', () => {
+    const bars = history([101, 80]);
+    const today = Date.parse(`${DATES[PAST + 1].replaceAll('/', '-')}T00:00:00+08:00`);
+    const dateAt = (hour: number) => {
+      jasmine.clock().install().mockDate(new Date(today + hour * 3_600_000));
+      const { dataDate } = check(bars);
+      jasmine.clock().uninstall();
+      return dataDate;
+    };
+    expect([13.7, 14.1].map(dateAt)).toEqual([DATES[PAST], DATES[PAST + 1]]);
+  });
+
+  it('沒填日期：從最近一次出現過這個均價的那天算，並提醒是推算的', () => {
+    const bars = history([110, 120, 110, 130]);
+    const r = check(bars, { price: 110, date: null });
+    expect([r.entryDate, r.isDateGuessed]).toEqual([DATES[PAST + 2], true]);
+    expect(r.notes[0]).toContain('沒填買進日期');
+    expect(checkHolding(input({ price: 500, date: null }), bars, market(bars))).toContain('沒有出現過 500 元');
+  });
+
+  it('配息不會被當成下跌：停損價跟著扣掉股利', () => {
+    // 買進後配息 10 元：之前的股價要乘 0.9 才能和現在比
+    const adjusts = [0.9, 1, 1];
+    const bars = history([100, 90, 89], { adjusts });
+    bars.adjusts = bars.closes.map((_, i) => (i <= PAST ? 0.9 : 1));
+    const r = check(bars);
+    expect([r.verdict, r.lossPrice]).toEqual(['HOLD', 81]);
+  });
+
+  it('買進後減資（股價一次跳成 2 倍）：均價填現在庫存頁的數字也算得對，並提醒', () => {
+    // 減資前 100 元，減資後 200 元；parseYahooChart 會把以前的股價乘 2，當作沒有漲跌
+    const bars = history([100, 200, 202, 198]);
+    bars.adjusts = bars.closes.map((_, i) => (i <= PAST ? 2 : 1));
+    const r = check(bars, { price: 200, shares: 500 });
+    expect([r.verdict, r.lossPrice, r.stopPrice, r.highPrice]).toEqual(['HOLD', 180, 180, 202]);
+    expect(r.notes.join()).toContain('請用券商庫存頁現在的數字');
+    expect(r.notes.join()).not.toContain('和均價差很多');
+    expect(check(bars, { price: 100 }).stopPrice).toBe(180); // 填減資前的均價，出場價一樣
+  });
+
+  it('連續跌停好幾天沒成交，一次跌 19%：是真的虧損，不能當成減資抹平', () => {
+    // parseYahooChart 看到一天跌超過 11.5%，會把以前的股價乘 0.81，當作沒有漲跌
+    const bars = history([100, 81, 80]);
+    bars.adjusts = bars.closes.map((_, i) => (i <= PAST ? 0.81 : 1));
+    const r = check(bars);
+    expect([r.verdict, r.exitReason, r.lossPrice, r.highPrice]).toEqual(['WAIT', 'STOP', 90, 100]);
+    expect(r.notes.join()).not.toContain('減資');
+
+    // 停止交易一週以上才恢復的，當作減資或分割
+    const halted = { ...bars, fullDates: bars.fullDates.map((d, i) => (i > PAST ? DATES[i + 10] : d)) };
+    expect([check(halted).verdict, check(halted).lossPrice]).toEqual(['HOLD', 72.9]);
+    expect(check(halted).notes.join()).toContain('減資或分割過');
+  });
+
+  it('均價和那天股價差很多、上市不到一年、冷門股、股數太大，都會提醒', () => {
+    const bars = history([101]);
+    expect(check(bars, { price: 60 }).notes.join()).toContain('和均價差很多');
+    expect(check(bars, { shares: 50_000 }).notes.join()).toContain('你的股數是平均一天成交量的 5%');
+    const cold = { ...bars, volumes: bars.volumes.map(() => 10_000) };
+    expect(check(cold, { shares: 10 }).notes.join()).toContain('平均一天只成交約 100 萬元');
+    const fresh = Object.fromEntries(Object.entries(bars).map(([k, v]) => [k, Array.isArray(v) ? v.slice(-100) : v])) as unknown as StockHistory;
+    expect(check(fresh).notes.join()).toContain('上市不到一年');
+  });
+
+  it('讀不到大盤和籌碼時照樣能檢查，並說明哪幾項沒看', () => {
+    const r = check(history([101]), {}, { plan: null, chips: null, revenue: null });
+    expect([r.verdict, r.belowDays, r.hasChipData, r.hasRevenueData, r.chip.state]).toEqual(['HOLD', null, false, false, 'NORMAL']);
+    for (const text of ['讀不到大盤資料', '讀不到這檔的籌碼資料', '警訊只看股價']) expect(r.notes.join()).toContain(text);
+    expect(check(history([101]), { market: 'TPEX' }).notes.join()).toContain('上櫃股票沒有籌碼資料');
+  });
+
+  it('損益扣掉買賣手續費和證交稅', () => {
+    // 買 100,142.5，賣 120,000 − 171 − 360 ＝ 119,469
+    expect(profitAt({ price: 100, shares: 1000 }, 120)).toEqual({ amount: 19_327, percent: 19.3 });
+  });
+});
+
+describe('持股健檢：找股票', () => {
+  const stocks = new Map([['1519', '華城'], ['1605', '華新'], ['2344', '華邦電'], ['5274', '信驊'], ['0050', '元大台灣50']].map(([code, name]) => [code, { code, name, market: code === '5274' ? 'TPEX' : 'TWSE' }]));
+  it('代號、完整名稱、部分名稱都可以；選單帶出來的「代號 名稱」也可以', () => {
+    for (const text of ['1519', ' 1519 華城 ', '華城', '１５１９']) expect((findStock(text, stocks) as { code: string }).code).toBe('1519');
+    expect(findStock('信', stocks)).toEqual({ code: '5274', name: '信驊', market: 'TPEX' });
+  });
+
+  it('找不到、符合好幾檔、ETF、沒填，都說明原因', () => {
+    expect(findStock('華', stocks)).toContain('有 3 檔符合「華」');
+    expect(findStock('9999', stocks)).toBe('找不到 9999，請確認代號');
+    expect(findStock('台積', stocks)).toContain('請改用代號');
+    expect(findStock('0050', stocks)).toContain('ETF 不適用');
+    expect(findStock('  ', stocks)).toBe('請輸入股票代號或名稱');
+  });
+
+  it('名稱清單讀不到時，用代號還是可以查', () => {
+    expect(findStock('1519', new Map())).toEqual({ code: '1519', name: '', market: '' });
+  });
+});

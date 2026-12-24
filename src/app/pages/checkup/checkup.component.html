@@ -1,0 +1,184 @@
+<div class="min-h-screen bg-[#fcf9f9] text-[#241c1c]">
+  <app-page-header title="持股健檢" badge="照操作單規則" subtitle="輸入你的庫存，看該續抱還是賣；每次都用最新資料重新算" />
+
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <form (ngSubmit)="submit()" class="rounded-xl border border-[#e8c7b8] bg-[#fffaf8] p-4.5 shadow-xs" novalidate>
+      <h2 class="text-base font-bold text-[#4a1c1c]">輸入你的庫存</h2>
+      <p class="mt-1 text-xs text-muted">均價和庫存股數，照券商 App 庫存頁抄就行。</p>
+
+      <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-3.5 lg:grid-cols-[1.5fr_1fr_1fr_1.2fr_auto]">
+        <div class="col-span-2 lg:col-span-1">
+          <label for="checkup-stock" class="text-xs font-bold">股票代號或名稱</label>
+          <input
+            id="checkup-stock" name="stock" list="checkup-stocks" autocomplete="off" placeholder="例如 1519 或 華城"
+            [ngModel]="stockText()" (ngModelChange)="stockText.set($event); clearError('stock')"
+            [attr.aria-invalid]="!!errors().stock" aria-describedby="checkup-stock-error" class="checkup-input"
+          />
+          <datalist id="checkup-stocks">
+            @for (s of suggestions(); track s.code) { <option [value]="s.code + ' ' + s.name"></option> }
+          </datalist>
+          <p id="checkup-stock-error" class="checkup-error" role="alert">{{ errors().stock }}</p>
+        </div>
+        <div>
+          <label for="checkup-price" class="text-xs font-bold">均價（元）</label>
+          <input
+            id="checkup-price" name="price" type="number" inputmode="decimal" min="0" step="any" placeholder="例如 168.5"
+            (wheel)="leaveField($event)" [ngModel]="price()" (ngModelChange)="price.set($event); clearError('price')"
+            [attr.aria-invalid]="!!errors().price" aria-describedby="checkup-price-error" class="checkup-input font-mono"
+          />
+          <p id="checkup-price-error" class="checkup-error" role="alert">{{ errors().price }}</p>
+        </div>
+        <div>
+          <label for="checkup-shares" class="text-xs font-bold">庫存股數</label>
+          <input
+            id="checkup-shares" name="shares" type="number" inputmode="numeric" min="1" step="1" placeholder="1 張 = 1000"
+            (wheel)="leaveField($event)" [ngModel]="shares()" (ngModelChange)="shares.set($event); clearError('shares')"
+            [attr.aria-invalid]="!!errors().shares" aria-describedby="checkup-shares-error" class="checkup-input font-mono"
+          />
+          <p id="checkup-shares-error" class="checkup-error" role="alert">{{ errors().shares }}</p>
+        </div>
+        <div class="col-span-2 lg:col-span-1">
+          <label for="checkup-date" class="text-xs font-bold">第一次買進的日期<span class="ml-1 font-normal text-muted">可以不填</span></label>
+          <input
+            id="checkup-date" name="date" type="date" [max]="today"
+            [ngModel]="date()" (ngModelChange)="date.set($event); clearError('date')"
+            [attr.aria-invalid]="!!errors().date" aria-describedby="checkup-date-error" class="checkup-input font-mono"
+          />
+          <p id="checkup-date-error" class="checkup-error" role="alert">{{ errors().date }}</p>
+        </div>
+        <button type="submit" class="col-span-2 h-10.5 rounded-md bg-[#4a1c1c] px-6 text-sm font-bold text-white hover:bg-[#6b2b2b] lg:col-span-1 lg:mt-6">開始健檢</button>
+      </div>
+
+      <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs text-muted">
+        <li><b>停損用均價算</b>；日期用來找「買進後的最高價」，算停利。不填就用股價推算。</li>
+        <li>均價和股數只存在這台裝置的瀏覽器，不會上傳。</li>
+      </ul>
+    </form>
+
+    @if (entries().length) {
+      <section class="flex flex-wrap items-center justify-between gap-3" aria-label="健檢總結">
+        <p class="text-sm" role="status">
+          @if (summary(); as s) {
+            已檢查 <b>{{ s.total }}</b> 檔：續抱 <b>{{ s.hold }}</b>、等收紅 <b>{{ s.wait }}</b>、該賣 <b>{{ s.sell }}</b>。
+            @if (s.total) { 帳面合計 <b class="font-mono" [class]="tone(s.profit)">{{ signed(s.profit) }}{{ s.profit | number: "1.0-0" }}</b> 元 }
+          }
+        </p>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-xs text-muted">上次檢查 {{ checkedAt() | date: "MM/dd HH:mm" }}</span>
+          <button type="button" (click)="recheckAll()" class="tap rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-bold text-[#4a1c1c]">用最新資料重新檢查</button>
+        </div>
+      </section>
+    }
+
+    @for (entry of sortedEntries(); track entry.input.code) {
+      @let input = entry.input;
+      <article [id]="'checkup-' + input.code" class="scroll-mt-4 rounded-xl border bg-white p-4.5 shadow-xs sm:scroll-mt-28" [class]="entry.result ? verdicts[entry.result.verdict].border : 'border-[#e8dedd]'">
+        <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div>
+            <app-stock-link [code]="input.code" [name]="input.name" [market]="input.market" />
+            <p class="mt-0.5 font-mono text-2xs text-muted">均價 {{ input.price | number: "1.0-2" }} × {{ input.shares | number }} 股@if (input.date) { · {{ input.date }} 買 }</p>
+          </div>
+          <div class="flex gap-1.5 text-xs font-bold text-[#4a1c1c]">
+            <button type="button" (click)="edit(entry)" class="tap rounded-md border border-[#e0d4d2] px-2.5 py-1" [attr.aria-label]="'修改' + (input.name || input.code)">修改</button>
+            <button type="button" (click)="remove(entry)" class="tap rounded-md border border-[#e0d4d2] px-2.5 py-1" [attr.aria-label]="'移除' + (input.name || input.code)">移除</button>
+          </div>
+        </header>
+
+        @if (entry.result; as r) {
+          <div class="mt-3 border-t border-[#f2e9e8] pt-3" aria-live="polite">
+            <p><span class="rounded px-2.5 py-1 text-sm font-bold text-white" [class]="verdicts[r.verdict].tone">{{ verdicts[r.verdict].label }}</span></p>
+            <p class="mt-2 text-base font-bold">{{ reason(r) }}</p>
+            @if (r.missedDate) { <p class="mt-1 text-xs text-muted">{{ r.missedDate }} 也出現過賣出訊號，之後情況變了（例如漲回出場價以上），所以重新算。</p> }
+            <p class="mt-1 text-xs text-muted">用 {{ r.dataDate }} 的收盤價算；照規則算出來的，不是投資建議。</p>
+            @if (freshness(r); as note) {
+              <p role="status" class="mt-1 text-xs" [class]="note.isWarning ? 'rounded-lg border border-red-300 bg-red-50 px-3 py-2 font-bold text-red-800' : 'text-muted'">{{ note.text }}</p>
+            }
+          </div>
+
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-xs" [class]="r.verdict === 'HOLD' ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
+            <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
+              <dt class="text-muted">帳面損益（扣手續費和稅）</dt>
+              <dd class="mt-0.5 font-mono text-base font-bold" [class]="tone(r.profit.amount)">{{ signed(r.profit.amount) }}{{ r.profit.amount | number }} 元</dd>
+              <dd class="font-mono" [class]="tone(r.profit.percent)">{{ signed(r.profit.percent) }}{{ r.profit.percent | number: "1.1-1" }}%@if (r.hasDividend) { <span class="ml-1.5 font-sans text-muted">不含股利</span> }</dd>
+            </div>
+            <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
+              <dt class="text-muted">收盤價</dt>
+              <dd class="mt-0.5 font-mono text-base font-bold">{{ r.lastPrice | number: "1.0-2" }}</dd>
+              <dd class="text-muted">買進後最高 <span class="font-mono">{{ r.highPrice | number: "1.0-2" }}</span></dd>
+            </div>
+            <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
+              <dt class="text-muted">出場價</dt>
+              <dd class="mt-0.5 font-mono text-base font-bold">{{ r.stopPrice | number: "1.0-2" }}</dd>
+              <dd class="text-muted">{{ r.verdict === "HOLD" ? "還有 " + r.bufferPercent + "%" : "只升不降" }}</dd>
+            </div>
+            <!-- 已經跌破的，賣不到出場價，就不顯示 -->
+            @if (r.verdict === "HOLD") {
+              <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
+                <dt class="text-muted">如果跌到出場價才賣</dt>
+                <dd class="mt-0.5 font-mono text-base font-bold" [class]="tone(r.stopProfit.amount)">約 {{ signed(r.stopProfit.amount) }}{{ r.stopProfit.amount | number }} 元</dd>
+                <dd class="font-mono" [class]="tone(r.stopProfit.percent)">{{ signed(r.stopProfit.percent) }}{{ r.stopProfit.percent | number: "1.1-1" }}%</dd>
+              </div>
+            }
+          </dl>
+
+          <div class="mt-4 grid gap-x-8 gap-y-4 lg:grid-cols-[1.35fr_1fr]">
+            <section>
+              <h3 class="text-sm font-bold text-[#4a1c1c]">五項檢查</h3>
+              <ul class="mt-1.5 text-xs">
+                @for (c of checks(input, r); track c.title) {
+                  <li class="flex items-start gap-2.5 border-t border-[#f2e9e8] py-2">
+                    <span class="mt-px w-14 shrink-0 rounded px-1 py-0.5 text-center text-2xs font-bold" [class]="checkStatuses[c.status].tone">{{ checkStatuses[c.status].label }}</span>
+                    <p><b>{{ c.title }}</b>：{{ c.detail }}</p>
+                  </li>
+                }
+              </ul>
+            </section>
+            <div class="space-y-4">
+              <section>
+                <h3 class="text-sm font-bold text-[#4a1c1c]">什麼情況結論會變</h3>
+                <ul class="mt-1.5 list-disc space-y-1 pl-4 text-xs">
+                  @for (text of changes(r); track text) { <li>{{ text }}</li> }
+                </ul>
+              </section>
+              <section>
+                <h3 class="text-sm font-bold text-[#4a1c1c]">最近 {{ r.recent.length }} 天的結論</h3>
+                <table class="mt-1.5 w-full text-xs">
+                  <thead class="text-muted">
+                    <tr><th class="py-1 text-left font-semibold">日期</th><th class="text-right font-semibold">收盤</th><th class="text-right font-semibold">出場價</th><th class="pl-3 text-left font-semibold">結論</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (day of r.recent; track day.date) {
+                      <tr class="border-t border-[#f2e9e8]" [class.font-bold]="$last">
+                        <td class="py-1 font-mono">{{ day.date.slice(5) }}</td>
+                        <td class="text-right font-mono">{{ day.close | number: "1.0-2" }}</td>
+                        <td class="text-right font-mono">{{ day.stopPrice | number: "1.0-2" }}</td>
+                        <td class="pl-3">{{ shortVerdicts[day.verdict] }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          </div>
+
+          @if (r.notes.length) {
+            <ul class="mt-4 list-disc space-y-1 rounded-lg border border-amber-300 bg-amber-50 py-2.5 pr-3 pl-7 text-xs text-amber-900">
+              @for (text of r.notes; track text) { <li>{{ text }}</li> }
+            </ul>
+          }
+        } @else if (entry.error) {
+          <p class="mt-3 border-t border-[#f2e9e8] pt-3 text-sm font-bold text-red-800" role="alert">{{ entry.error }}</p>
+        } @else {
+          <p class="mt-3 border-t border-[#f2e9e8] pt-3 text-sm text-muted" role="status">檢查中…</p>
+        }
+      </article>
+    } @empty {
+      <p class="rounded-xl border border-dashed border-[#d9c3bf] bg-white p-6 text-center text-sm text-muted">還沒有資料。輸入一檔庫存，按「開始健檢」。</p>
+    }
+
+    <app-checkup-guide />
+
+    <p class="text-xs text-muted">想看照同一套規則選股、每天買賣什麼，到 <a routerLink="/plan" class="font-bold text-[#4a1c1c] underline underline-offset-4">操作單</a>。</p>
+  </main>
+  <app-back-to-top />
+</div>

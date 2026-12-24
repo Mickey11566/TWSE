@@ -2,6 +2,7 @@ import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { freshnessNote, isChipStale } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
@@ -9,8 +10,9 @@ import { PRICE_WARNING } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
+import { CHIP_NAMES, IMPULSE_VALUES, RULE_VALUES, chipDetail, chipTone, priceTone, signed, warningText } from '../../shared/plan-text';
 import { StockLinkComponent } from '../../shared/stock-link.component';
-import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanTradeReason, PlanWarning } from '../../models/plan.model';
+import type { PlanCandidate, PlanData, PlanHolding, PlanTradeReason } from '../../models/plan.model';
 
 /** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
@@ -30,36 +32,13 @@ const LONG_TERM = [
  */
 const EXPECTED = { annual: '+24%', drawdown: '-19%', previous: '+20%、-23%', sets: 240 };
 
-/** 每條規則有多少用：拿掉它，年化少幾 %、最大回撤多幾 %；60 組隨機數字的平均，改規則時要一起重算 */
-const RULE_VALUES = [
-  { name: '挑波動小的（改成隨機挑）', annual: -4.4, drawdown: 5.2 },
-  { name: '看大盤季線（季線下也買）', annual: -2.5, drawdown: 9.5 },
-  { name: '籌碼偏強放寬停利、多買一點', annual: -1.6, drawdown: -0.5 },
-  { name: '等收紅再賣', annual: -1.6, drawdown: 1.8 },
-  { name: '急跌反彈單', annual: -1.4, drawdown: 0 },
-  { name: '四種警訊縮緊停利', annual: -1.2, drawdown: 1.4 },
-  { name: '籌碼偏弱縮緊停利', annual: -0.9, drawdown: 0.5 },
-  { name: '大盤弱時先賣賠錢的', annual: -0.6, drawdown: 0.6 },
-  { name: '收盤買（改成開盤買）', annual: -0.3, drawdown: 0.3 },
-  { name: '停損 10%', annual: -0.1, drawdown: 0.1 },
-];
-
-/** 下單晚了、漏了，會差多少；算法和 RULE_VALUES 一樣，改規則時要一起重算 */
+/** 下單晚了、漏了，會差多少；算法和 plan-text.ts 的 RULE_VALUES 一樣，改規則時要一起重算 */
 const LATE_VALUES = [
   { name: '買單晚 1 天', annual: -0.2, drawdown: 0 },
   { name: '買單、賣單都晚 1 天', annual: -0.9, drawdown: 1 },
   { name: '賣單拖到收盤才賣', annual: -1.6, drawdown: 1.6 },
   { name: '漏掉三成的買單', annual: -0.8, drawdown: 0.5 },
   { name: '每檔買一樣多，不照建議資金', annual: -1, drawdown: 0.3 },
-];
-
-/** 忍不住自己改規則，會差多少；算法同上 */
-const IMPULSE_VALUES = [
-  { name: '漲 20% 就先賣', annual: -5.7, drawdown: -0.1 },
-  { name: '大盤一天跌 3% 就全部賣掉', annual: -2.7, drawdown: 2 },
-  { name: '跌破出場價不賣，再看 10 天', annual: -2.2, drawdown: 4.7 },
-  { name: '10 天內賠 4 檔，就停買 10 天', annual: -0.6, drawdown: 1.1 },
-  { name: '跌 5% 就加碼攤平', annual: -0.3, drawdown: 1.1 },
 ];
 
 /** 1234.5 → 1,234.5 */
@@ -70,13 +49,12 @@ const WORST = { months: 14, period: '2018/06～2019/08', losingYears: 2, years: 
 
 const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
-const CHIP_NAMES: Record<ChipState, string> = { STRONG: '偏強', NORMAL: '普通', WEAK: '偏弱' };
 
 /** 操作單：照規則每天要買什麼、賣什麼，以及一份從空手開始的模擬持股 */
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, NgTemplateOutlet, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
   host: { '(document:visibilitychange)': 'refreshNow()' },
@@ -87,14 +65,19 @@ export class PlanComponent {
   readonly excludedNames = PLAN_RULES.excluded.map((s) => s.name).join('、');
   readonly stopLossRate = (100 - PLAN_RULES.stopLossPercent) / 100;
   readonly chipNames = CHIP_NAMES;
+  readonly chipDetail = chipDetail;
+  readonly chipTone = chipTone;
+  readonly warningText = warningText;
+  readonly signed = signed;
+  readonly tone = priceTone;
   readonly sizing = PLAN_SIZING;
   /** 一份占總資金幾 % */
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
-  readonly ruleValues = RULE_VALUES;
+  readonly ruleValues = Object.values(RULE_VALUES);
   readonly lateValues = LATE_VALUES;
-  readonly impulseValues = IMPULSE_VALUES;
+  readonly impulseValues = Object.values(IMPULSE_VALUES);
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
@@ -179,27 +162,6 @@ export class PlanComponent {
     return (100 - this.trailingPercent(h)) / 100;
   }
 
-  /** 籌碼的數字，例如「法人 +4.3%、融資 2.1%」；沒資料的不列 */
-  chipDetail({ flowPercent, marginPercent }: PlanChip): string {
-    const flow = flowPercent === null ? [] : [`法人 ${this.signed(flowPercent)}${flowPercent}%`];
-    const margin = marginPercent === null ? [] : [`融資 ${marginPercent}%`];
-    return [...flow, ...margin].join('、') || '沒有資料';
-  }
-
-  /** 警訊的簡短說明，例如「營收年減 12%」「12/18 爆量見頂」 */
-  warningText({ type, percent = 0, date = '' }: PlanWarning): string {
-    return {
-      REVENUE: `營收年減 ${Math.abs(percent)}%`,
-      FAR: `比季線高 ${Math.round(percent)}%`,
-      CLIMAX: `${date.slice(5)} 爆量見頂`,
-      PLUNGE: `${date.slice(5)} 爆量長黑`,
-    }[type];
-  }
-
-  chipTone(state: ChipState): string {
-    return { STRONG: 'bg-[#fbe9e6] text-[#b82e1f]', NORMAL: 'bg-[#f3eeed] text-body', WEAK: 'bg-[#e3f1ea] text-[#1d6b47]' }[state];
-  }
-
   /** 出場價是怎麼算出來的 */
   basis(h: PlanHolding): string {
     if (h.stopBasis === 'KEPT') return '之前提高到這裡，只升不降';
@@ -212,13 +174,5 @@ export class PlanComponent {
   /** 現價離出場價還有幾 % */
   bufferPercent(h: PlanHolding): number {
     return (1 - h.stopPrice / h.lastPrice) * 100;
-  }
-
-  signed(value: number): string {
-    return value > 0 ? '+' : '';
-  }
-
-  tone(value: number): string {
-    return value > 0 ? 'price-up' : value < 0 ? 'price-down' : '';
   }
 }
