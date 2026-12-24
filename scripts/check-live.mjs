@@ -12,6 +12,10 @@ const CHIP_MAX_DAYS = 16; // 籌碼每週更新，連假那週最多差 15 天
 const MAX_BIG_CHANGES = 0.35;
 const MAX_NO_FOREIGN = 0.1; // 外資持股是 0 的個股比例，正常不到 1%
 const MIN_MAIN_FORCE = 20; // 主力 5 日榜至少要有幾檔天數完整
+const MAX_EMPTY = 0.5; // 某一週沒有籌碼的股票比例；不能融資的本來就沒有，最多約 31%
+
+/** 籌碼和營收各有三份：檔名後面接的字 */
+const RECORDS = { 上市電子股: '', 其他上市: '-others', 上櫃: '-otc' };
 
 const slash = (date) => String(date ?? '').replaceAll('-', '/');
 const share = (rows, test) => (rows.length ? rows.filter(test).length / rows.length : 1);
@@ -54,9 +58,16 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
   const full = [...complete.values()].filter((days) => days >= 5).length;
   check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整`);
 
-  const chipDate = chips.weeks.at(-1);
-  check((Date.parse(day) - Date.parse(chipDate)) / 86_400_000 > CHIP_MAX_DAYS, `操作單的籌碼只到 ${chipDate}`);
-  check(revenue.months.at(-1) < latestMonth(day), `操作單的營收只到 ${revenue.months.at(-1)}，應該有 ${latestMonth(day)}`);
+  for (const [name, { weeks, flow, margin }] of Object.entries(chips)) {
+    check((Date.parse(day) - Date.parse(weeks.at(-1))) / 86_400_000 > CHIP_MAX_DAYS, `${name}的籌碼只到 ${weeks.at(-1)}`);
+    for (const [label, lists] of [['法人', Object.values(flow)], ['融資', Object.values(margin)]]) {
+      const empty = weeks.filter((_, i) => share(lists, (list) => list[i] === null) > MAX_EMPTY);
+      check(empty.length, `${name}的${label}有 ${empty.length} 週是空的：${empty.slice(-3).join('、')}`);
+    }
+  }
+  for (const [name, { months }] of Object.entries(revenue)) {
+    check(months.at(-1) < latestMonth(day), `${name}的營收只到 ${months.at(-1)}，應該有 ${latestMonth(day)}`);
+  }
   return problems;
 }
 
@@ -82,13 +93,17 @@ async function marketDay() {
   return day ? `${Number(year) + 1911}/${month}/${day}` : '';
 }
 
+/** 讀三份籌碼（或營收）：{ 上市電子股, 其他上市, 上櫃 } */
+const loadRecords = async (name) =>
+  Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
+
 async function main() {
   const [market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue] = await Promise.all([
     marketDay(),
     ...['data/plan.json', 'data/triple-trades.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
     ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
-    ...['data/chips.json', 'data/revenue.json'].map((f) => load(SITE + f)),
+    ...['chips', 'revenue'].map(loadRecords),
   ]);
   const problems = findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue });
   for (const text of problems) console.log(`::error::${text}`);

@@ -8,6 +8,11 @@ const stocks = (count = 0, patch = {}) =>
   ['TWSE', 'TPEX'].flatMap((market, m) =>
     Array.from({ length: 600 }, (_, i) => ({ code: String(1101 + m * 4000 + i), market, date: '2026-12-24', foreign_ratio: 20, change_20: 0.3, ...(i < count ? patch : {}) })),
   );
+/** 籌碼：10 檔、每週都有；empty 是融資整週沒資料的那幾週 */
+const chips = (weeks, empty = []) => {
+  const lists = (valueAt) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [2301 + i, weeks.map(valueAt)]));
+  return { 上市電子股: { weeks, flow: lists(() => 5), margin: lists((week) => (empty.includes(week) ? null : 100)) } };
+};
 const data = (patch = {}) => ({
   market: '2026/12/24',
   plan: { dataDate: '2026/12/24' },
@@ -17,8 +22,8 @@ const data = (patch = {}) => ({
   stocks: stocks(),
   mainForce: { date: '2026-12-24', windows: { 5: Array.from({ length: 25 }, (_, i) => ({ code: String(2300 + i), days: 5 })) } },
   signals: { date: '2026-12-24', inst_final: true },
-  chips: { weeks: ['2026/12/11', '2026/12/18'] },
-  revenue: { months: ['2026/10', '2026/11'] },
+  chips: chips(['2026/12/11', '2026/12/18']),
+  revenue: { 上市電子股: { months: ['2026/10', '2026/11'] } },
   ...patch,
 });
 
@@ -50,6 +55,11 @@ test('抓不到卻當成 0：外資持股整批是 0、標籤整批大賣', () =
 test('主力缺天數、籌碼和營收太舊', () => {
   const split = [{ code: '2317', days: 4 }, { code: '2317', days: 1 }]; // 同一檔拆成兩筆，要加起來
   assert.match(findProblems(data({ mainForce: { date: '2026-12-24', windows: { 5: split } } }))[0], /只有 1 檔天數完整/);
-  assert.match(findProblems(data({ chips: { weeks: ['2026/12/04'] } }))[0], /籌碼只到 2026\/12\/04/);
-  assert.match(findProblems(data({ revenue: { months: ['2026/10'] } }))[0], /應該有 2026\/11/);
+  assert.match(findProblems(data({ chips: chips(['2026/12/04']) }))[0], /籌碼只到 2026\/12\/04/);
+  assert.match(findProblems(data({ revenue: { 上櫃: { months: ['2026/10'] } } }))[0], /上櫃的營收只到 2026\/10，應該有 2026\/11/);
+});
+
+test('某一週的籌碼整批是空的', () => {
+  const problems = findProblems(data({ chips: chips(['2026/12/11', '2026/12/18'], ['2026/12/11']) }));
+  assert.deepEqual(problems, ['上市電子股的融資有 1 週是空的：2026/12/11']);
 });
