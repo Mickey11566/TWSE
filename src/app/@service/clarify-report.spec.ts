@@ -66,6 +66,8 @@ describe('clarifyReport', () => {
       '沒有買',
     ]);
     expect(textOf(holdings)).toContain('收盤後持有 2 檔');
+    expect(textOf(holdings)).toContain('可能和昨天列的不同，不要照著買賣');
+    expect(textOf(trades)).toContain('和昨天列的不一樣是正常的');
     expect(textOf(trades)).toContain('還抱著的在「模擬帳戶目前持股」');
   });
 

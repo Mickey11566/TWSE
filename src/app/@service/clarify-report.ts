@@ -46,6 +46,7 @@ function clarifySection(
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
     return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
   }
+  if (section.title.includes('模擬帳戶')) return { ...section, blocks: [HOLDINGS_NOTE, ...section.blocks] };
   return section;
 }
 
@@ -60,13 +61,19 @@ const tradeNote = (hasHoldings: boolean): ReportBlock =>
   note(
     '這是回測模擬的買賣，',
     '沒有真的下單',
-    `。每天都從頭重新模擬一次，來源資料有修正時，過去的紀錄也會跟著變。只列已經賣出的，${hasHoldings ? '還抱著的在「模擬帳戶目前持股」' : '還抱著的不會出現'}。`,
+    `。每天都從頭重新模擬，股價只差千萬分之幾，後面選到的股票就可能整串不同，所以和昨天列的不一樣是正常的（SURGE PRO 實測 828 筆裡有 342 筆會換）。只列已經賣出的，${hasHoldings ? '還抱著的在「模擬帳戶目前持股」' : '還抱著的不會出現'}。`,
   );
 
 function note(before: string, bold: string, after: string): ReportBlock {
   const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: isBold });
   return { kind: 'text', runs: [run(before), run(bold, true), run(after)] };
 }
+
+const HOLDINGS_NOTE: ReportBlock = note(
+  '這是今天從頭重新模擬的結果，',
+  '可能和昨天列的不同，不要照著買賣',
+  '。每天接著算、不會改寫的，請看「操作單」。',
+);
 
 /** 拿掉一欄。新聞分數的來源 2025/11 起就沒有更新，每檔都是「中性」，留著會讓人以為真的沒有消息 */
 function dropColumn(block: ReportBlock, head: string): ReportBlock {
