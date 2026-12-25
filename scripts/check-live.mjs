@@ -14,7 +14,8 @@ const CHIP_MAX_DAYS = 16; // 籌碼每週更新，連假那週最多差 15 天
 /** 近 20 日增減超過 2 個百分點的股票比例：2026 年正常最多 16%，外資持股抓不到被當成 0 時至少 65% */
 const MAX_BIG_CHANGES = 0.35;
 const MAX_NO_FOREIGN = 0.1; // 外資持股是 0 的個股比例，正常不到 1%
-const MIN_MAIN_FORCE = 20; // 主力 5 日榜至少要有幾檔天數完整
+/** 主力 5 日榜至少要有幾檔天數完整：正常約 80 檔；來源沒回應、又沒補抓到時會變少（2026/12/26 半夜剩 54 檔） */
+const MIN_MAIN_FORCE = 60;
 const MAX_EMPTY = 0.5; // 某一週沒有籌碼的股票比例；不能融資的本來就沒有，最多約 31%
 
 /** 籌碼和營收各有三份：檔名後面接的字 */
@@ -59,7 +60,7 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
   const complete = new Map();
   for (const r of mainForce.windows?.['5'] ?? []) complete.set(r.code, (complete.get(r.code) ?? 0) + r.days);
   const full = [...complete.values()].filter((days) => days >= 5).length;
-  check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整`);
+  check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整，正常約 80 檔，可能是分點網站沒回應`);
 
   for (const [name, { weeks, flow, margin }] of Object.entries(chips)) {
     check((Date.parse(day) - Date.parse(weeks.at(-1))) / 86_400_000 > CHIP_MAX_DAYS, `${name}的籌碼只到 ${weeks.at(-1)}`);

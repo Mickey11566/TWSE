@@ -20,7 +20,7 @@ const data = (patch = {}) => ({
   report: '<p>報表日期: 2026-12-24</p>',
   meta: { date: '2026-12-24', final: true, foreign_date: '2026-12-24' },
   stocks: stocks(),
-  mainForce: { date: '2026-12-24', windows: { 5: Array.from({ length: 25 }, (_, i) => ({ code: String(2300 + i), days: 5 })) } },
+  mainForce: { date: '2026-12-24', windows: { 5: Array.from({ length: 80 }, (_, i) => ({ code: String(2300 + i), days: 5 })) } },
   signals: { date: '2026-12-24', inst_final: true },
   chips: chips(['2026/12/11', '2026/12/18']),
   revenue: { 上市電子股: { months: ['2026/10', '2026/11'] } },
@@ -55,6 +55,8 @@ test('抓不到卻當成 0：外資持股整批是 0、標籤整批大賣', () =
 test('主力缺天數、籌碼和營收太舊', () => {
   const split = [{ code: '2317', days: 4 }, { code: '2317', days: 1 }]; // 同一檔拆成兩筆，要加起來
   assert.match(findProblems(data({ mainForce: { date: '2026-12-24', windows: { 5: split } } }))[0], /只有 1 檔天數完整/);
+  const lost = data().mainForce.windows[5].map((r, i) => (i < 26 ? { ...r, days: 4 } : r)); // 26 檔少一天
+  assert.match(findProblems(data({ mainForce: { date: '2026-12-24', windows: { 5: lost } } }))[0], /只有 54 檔天數完整/);
   assert.match(findProblems(data({ chips: chips(['2026/12/04']) }))[0], /籌碼只到 2026\/12\/04/);
   assert.match(findProblems(data({ revenue: { 上櫃: { months: ['2026/10'] } } }))[0], /上櫃的營收只到 2026\/10，應該有 2026\/11/);
 });
