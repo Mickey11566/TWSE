@@ -16,6 +16,7 @@ import { updateHolidays } from './holidays.mjs';
 import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
+import { runAll } from './run-all.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
 const OUT = new URL('../public/data/', import.meta.url);
@@ -211,29 +212,25 @@ async function build() {
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
   await checkYahooDates();
 
+  const [live, liveTrades] = await Promise.all([PLAN_FILE, TRADES_FILE].map((file) => getJson(LIVE + file).catch(() => null)));
+  const known = new Set([live?.holdings, live?.rebound?.holdings, live?.candidates, live?.closed, liveTrades?.trades].flatMap((list) => list ?? []).map((t) => t.code));
   const results = [];
-  let failed = 0;
-  let next = 0;
-  const worker = async () => {
-    while (next < stocks.length) {
-      const stock = stocks[next++];
-      try {
-        const result = await backtest(stock);
-        if (result) results.push(result);
-      } catch (e) {
-        failed++;
-        console.warn(`${stock.code} ${stock.name} 失敗：${e.message}`);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: 5 }, worker));
+  const failed = await runAll(stocks, async (stock) => {
+    const result = await backtest(stock);
+    if (result) results.push(result);
+    else if (known.has(stock.code)) throw new Error('Yahoo 沒有給股價'); // 以前有的突然沒有，是沒抓到；剛上市的才是資料不足
+  });
+  for (const { item, error } of failed) console.warn(`::warning::${item.code} ${item.name} 失敗：${error.message}`);
 
-  if (failed > stocks.length * MAX_FAILED_RATE) throw new Error(`${failed}/${stocks.length} 檔抓不到股價`);
+  if (failed.length > stocks.length * MAX_FAILED_RATE) throw new Error(`${failed.length}/${stocks.length} 檔抓不到股價`);
   const dataDate = results.map((r) => r.history.fullDates.at(-1)).sort().at(-1) ?? '';
   // 寧可維持原樣，也不要讓網頁的資料往回退
-  const live = await getJson(LIVE + PLAN_FILE).catch(() => null);
   if (live?.dataDate > dataDate) throw new Error(`股價只到 ${dataDate}，線上已經是 ${live.dataDate}`);
-  const trades = results.flatMap((r) => r.trades);
+  // 暫時抓不到的股票；404 是 Yahoo 已經沒有這檔，不用等
+  const lost = failed.filter(({ item, error }) => known.has(item.code) && !error.message.endsWith('HTTP 404')).map(({ item }) => item);
+  const isLost = new Set(lost.map((s) => s.code));
+  // 沒抓到的先沿用線上的紀錄，才不會憑空消失
+  const trades = [...results.flatMap((r) => r.trades), ...(liveTrades?.trades ?? []).filter((t) => isLost.has(t.code))];
   trades.sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
   const [market, noShortSelling, restricted] = await Promise.all([
     loadHistory('0050').catch(() => null),
@@ -241,13 +238,15 @@ async function build() {
     restrictedStocks(),
   ]);
   const info = { generatedAt: new Date().toISOString(), dataDate };
-  console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed}），${trades.length} 筆紀錄`);
+  console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed.length}），${trades.length} 筆紀錄`);
   await save(CLOSED_FILE, { days: closedDays });
-  await save(TRADES_FILE, { ...info, total: stocks.length, failed, trades, noShortSelling, compare: compareStrategies(results, market) });
+  await save(TRADES_FILE, { ...info, total: stocks.length, failed: failed.length, trades, noShortSelling, compare: compareStrategies(results, market) });
   const { chips, revenue } = await saveRecords(stocks, others, market?.fullDates ?? []);
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
     if (market?.fullDates.at(-1) !== dataDate) throw new Error(`0050 還沒有 ${dataDate} 的股價`);
     if (!chips || !revenue) throw new Error('沒有籌碼或營收資料');
+    // 少一檔，模擬持股和年化都會跟著變（年化差到 3 個百分點），所以先不重算，下次部署再試
+    if (lost.length) throw new Error(`${lost.map((s) => `${s.code} ${s.name}`).join('、')} 抓不到股價`);
     console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週；營收到 ${revenue.months.at(-1)}`);
     return { ...info, ...buildPlan(results, market, restricted, chips, revenue) };
   });
