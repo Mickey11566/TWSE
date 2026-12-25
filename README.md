@@ -142,7 +142,7 @@ For more information on using the Angular CLI, including detailed command refere
   - 買幾份影響不大（每檔一樣多，年化少約 2%、回撤多 2%），集中才危險（只買 3 檔，回撤 -24%）。隔天收盤買比開盤買好一點，開盤買也可以。
   - 「開盤買進」要有空位、也要有現金：`plan.mjs` 的 `nextBuys()` 和回測共用同一個規則。曾經只看空位，股票很穩、錢先用完的時期會一直叫人買。
   - 「規則定案後的成績」從 `PLAN_RULES.decidedOn` 開始累計；改規則時要一起改日期，並重算 `plan.component.ts` 的 `LONG_TERM`、`EXPECTED`、`LATE_VALUES`、`WORST`，`plan-text.ts` 的 `RULE_VALUES`、`IMPULSE_VALUES`，和 `checkup-guide.component.ts` 的 `RANDOM_TEST`。
-  - 資料過期的提醒在 `data-freshness.ts`；沒有假日表，平日休市也會提醒。處置中的股票讀證交所每日清單，只標示，不影響回測。
+  - 資料過期的提醒在 `data-freshness.ts`。國定假日、春節不會提醒：休市日在 `holidays.json`（證交所每年 12 月公布隔年的），部署時由 `scripts/holidays.mjs` 自動換成最新的。颱風假事先不知道，那天還是會提醒。處置中的股票讀證交所每日清單，只標示，不影響回測。
   - 畫面上的近 5 年成績是漏掉 15% 股票、跑 100 次的中間值；持股清單是每天照做的那一次。
 - 持股健檢：使用者輸入股票、均價、庫存股數（日期可以不填），照操作單的出場規則看該續抱、等收紅還是賣。
   - 每次都從買進那天用最新資料重新走一遍，不存結論，所以市場一變結論就會變；只有使用者輸入的庫存存在瀏覽器（`stockie_checkup_v1`），均價和股數不會送出去。
@@ -204,7 +204,7 @@ GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 �
 | 法人、鉅額權證的最終版 | 20:10；法人那次會等上市外資持股公布，失敗就再試，最晚 23:50 |
 | 上櫃外資持股的最終版 | 22:10 |
 
-**每天早上的自動檢查**（`.github/workflows/check-data.yml` → `scripts/check-live.mjs`）：週二到週六早上看前一晚的資料（排定 01:07，GitHub 通常晚 6～7 小時），有問題會失敗，GitHub 會寄信。檢查的是：每個來源的日期有沒有落後、法人是不是最終版、外資持股有沒有整批變成 0、標籤有沒有整批大賣、主力有沒有缺天數、籌碼和營收有沒有太舊、有沒有某一週整批空白；另外把法人專案存的買賣超和外資持股（上市、上櫃共四份）逐檔和官方報表比對。想馬上檢查就執行 `node scripts/check-live.mjs`。
+**每天早上的自動檢查**（`.github/workflows/check-data.yml` → `scripts/check-live.mjs`）：週二到週六早上看前一晚的資料（排定 01:07，GitHub 通常晚 6～7 小時），有問題會失敗，GitHub 會寄信。檢查的是：每個來源的日期有沒有落後、法人是不是最終版、外資持股有沒有整批變成 0、標籤有沒有整批大賣、主力有沒有缺天數、籌碼和營收有沒有太舊、有沒有某一週整批空白；另外把法人專案存的買賣超和外資持股（上市、上櫃共四份）逐檔和官方報表比對，並看前一個平日晚上有沒有準時觸發更新。想馬上檢查就執行 `node scripts/check-live.mjs`。
 
 1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
    - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`

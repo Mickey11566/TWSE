@@ -1,4 +1,5 @@
 import type { FreshnessNote } from '../models/plan.model';
+import { isTradingDay, previousTradingDay, taipeiDate } from './trading-days';
 
 /** 每個交易日約 18:45 更新，最晚抓 19:30；單位是分鐘 */
 const UPDATED_BY = 19 * 60 + 30;
@@ -8,23 +9,22 @@ const CHIP_MAX_DAYS = 16;
 
 /**
  * 資料是不是最新的；沒問題就回傳 null
- * 沒有假日表，所以平日休市也會提醒，文字會寫「或那天休市」
+ * 國定假日不會提醒；颱風假事先不知道，文字會寫「或那天臨時休市」
  * @param dataDate 資料基準日 YYYY/MM/DD
  * @param name 這份資料叫什麼
  */
 export function freshnessNote(dataDate: string, now = new Date(), name = '操作單'): FreshnessNote | null {
-  const taipei = new Date(now.getTime() + 8 * 3600_000); // 加 8 小時後用 UTC 讀，就是台灣時間
-  const minutes = taipei.getUTCHours() * 60 + taipei.getUTCMinutes();
+  const today = taipeiDate(now);
+  const minutes = ((now.getUTCHours() + 8) % 24) * 60 + now.getUTCMinutes(); // 台灣時間
 
-  // 最近一個應該已經更新完的平日
-  const expected = new Date(taipei);
-  if (minutes < UPDATED_BY) expected.setUTCDate(expected.getUTCDate() - 1);
-  while (isWeekend(expected)) expected.setUTCDate(expected.getUTCDate() - 1);
+  // 最近一個應該已經更新完的交易日
+  const isUpdated = isTradingDay(today) && minutes >= UPDATED_BY;
+  const expected = isUpdated ? today : previousTradingDay(today);
 
-  if (dataDate < format(expected)) {
-    return { isWarning: true, text: `資料只到 ${dataDate}，${format(expected)} 的還沒更新，或那天休市。確認後再照著做。` };
+  if (dataDate < expected) {
+    return { isWarning: true, text: `資料只到 ${dataDate}，${expected} 的還沒更新，或那天臨時休市（例如颱風）。確認後再照著做。` };
   }
-  if (dataDate < format(taipei) && !isWeekend(taipei) && minutes >= MARKET_OPEN) {
+  if (dataDate < today && isTradingDay(today) && minutes >= MARKET_OPEN) {
     return { isWarning: false, text: `這是 ${dataDate} 收盤後的${name}，給今天用的。今晚 7 點左右會換成新的。` };
   }
   return null;
@@ -34,6 +34,3 @@ export function freshnessNote(dataDate: string, now = new Date(), name = '操作
 export function isChipStale(chipDate: string | null, dataDate: string): boolean {
   return !chipDate || (Date.parse(dataDate) - Date.parse(chipDate)) / 86_400_000 > CHIP_MAX_DAYS;
 }
-
-const isWeekend = (date: Date) => date.getUTCDay() % 6 === 0;
-const format = (date: Date) => date.toISOString().slice(0, 10).replaceAll('-', '/');

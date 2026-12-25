@@ -10,6 +10,7 @@ import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/back
 import { freshnessNote } from '../../@service/data-freshness';
 import { StockInfoService, yahooUrl } from '../../@service/stock-info.service';
 import { findStock, suggestStocks } from '../../@service/stock-search';
+import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -811,9 +812,12 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }
     const pending = list.filter((t) => t.status === 'PENDING').sort(byPriority);
     const act = this.isShort() ? '開盤融券賣出' : '收盤買進';
+    // 用即時股價重算過的，不一定是哪天的股價，就不寫日期
+    const date = this.tradesRecalculatedAt() ? null : this.dailyDataDate();
+    const day = date ? `下個交易日 ${shortDate(nextTradingDay(date))}` : '下個交易日';
     const holding = [
-      { key: 'X', title: '準備出場：下個交易日開盤賣出', trades: list.filter((t) => t.status === 'EXITING') },
-      { key: 'P', title: `待進場：下個交易日${act}，由上往下優先`, trades: pending },
+      { key: 'X', title: `準備出場：${day}開盤賣出`, trades: list.filter((t) => t.status === 'EXITING') },
+      { key: 'P', title: `待進場：${day}${act}，由上往下優先`, trades: pending },
       { key: 'W', title: '已跌破出場價：先等收紅再賣', trades: list.filter((t) => t.status === 'WAITING') },
       { key: 'H', title: '持有中', trades: list.filter((t) => t.status === 'OPEN') },
     ];

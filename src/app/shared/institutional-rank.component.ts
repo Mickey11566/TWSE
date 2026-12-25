@@ -7,6 +7,7 @@ import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { FOREIGN_NOTE, missingNote } from '../@service/chip-label';
 import { InstitutionalService } from '../@service/institutional.service';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
+import { nextTradingDay, taipeiDate } from '../@service/trading-days';
 import type {
   Category,
   Column,
@@ -163,7 +164,7 @@ export class InstitutionalRankComponent {
 
   readonly warning = computed(() => {
     const { date, missing } = this.result();
-    const days = date ? weekdaysSince(date) : 0;
+    const days = date ? tradingDaysSince(date) : 0;
     if (days >= 2) return `資料已停更：最新資料日 ${date}，之後約 ${days} 個交易日沒有更新，請勿依此判斷。`;
     if (missing.length) return `此區間缺 ${missing.length} 個交易日的分點資料（${missing.join('、')}），累計值偏小。`;
     return '';
@@ -199,14 +200,11 @@ export class InstitutionalRankComponent {
   }
 }
 
-/** 資料日之後到昨天（台北時間）有幾個平日；不含國定假日判斷，所以是約略值 */
-function weekdaysSince(date: string): number {
-  const today = Date.parse(new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' }));
+/** 資料日（YYYY-MM-DD）之後到昨天有幾個交易日；颱風假也會算進去，所以是約略值 */
+export function tradingDaysSince(date: string, now = new Date()): number {
+  const today = taipeiDate(now);
   let count = 0;
-  for (let t = Date.parse(date) + 864e5; t < today; t += 864e5) {
-    const day = new Date(t).getUTCDay();
-    if (day !== 0 && day !== 6) count++;
-  }
+  for (let day = nextTradingDay(date.replaceAll('-', '/')); day < today; day = nextTradingDay(day)) count++;
   return count;
 }
 

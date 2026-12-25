@@ -9,6 +9,7 @@ import { freshnessNote } from '../../@service/data-freshness';
 import { PLAN_RULES } from '../../@service/plan-rules';
 import { StockInfoService } from '../../@service/stock-info.service';
 import { findStock, suggestStocks } from '../../@service/stock-search';
+import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { isCommonStock } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -272,6 +273,11 @@ export class CheckupComponent {
       ...(isNearMarketExit ? [`0050 再 ${marketExitDays - r.belowDays!} 個交易日還在季線下，而且這檔還在賠：隔天開盤賣`] : []),
       `收盤超過 ${comma(r.highPrice)}（創新高）：出場價跟著提高`,
     ];
+  }
+
+  /** 結論裡的「下個交易日」是哪天，例如「12/28（一）」 */
+  nextDay(r: CheckupResult): string {
+    return shortDate(nextTradingDay(r.dataDate));
   }
 
   /** 資料是不是最新的提醒 */

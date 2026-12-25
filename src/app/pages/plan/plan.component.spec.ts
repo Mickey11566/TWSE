@@ -45,6 +45,7 @@ describe('PlanComponent', () => {
 
   it('列出下個交易日要賣、要買的，並提醒成績靠哪一檔', () => {
     const text = render(plan);
+    expect(text).toContain('下個交易日01/06（二）要做的事');
     expect(text).toContain('可以買新股');
     expect(text).toContain('開盤賣出要賣的');
     expect(text).toContain('收盤買進要買的2000參考價50，投入總資金的8.3%');
@@ -211,7 +212,7 @@ describe('PlanComponent', () => {
     jasmine.clock().install();
     try {
       jasmine.clock().mockDate(new Date('2026-01-06T20:00:00+08:00'));
-      expect(render(plan)).toContain('資料只到2026/01/05，2026/01/06的還沒更新，或那天休市。確認後再照著做。');
+      expect(render(plan)).toContain('資料只到2026/01/05，2026/01/06的還沒更新，或那天臨時休市（例如颱風）。確認後再照著做。');
       TestBed.resetTestingModule();
       jasmine.clock().mockDate(new Date('2026-01-05T20:00:00+08:00'));
       expect(render(plan)).not.toContain('還沒更新');

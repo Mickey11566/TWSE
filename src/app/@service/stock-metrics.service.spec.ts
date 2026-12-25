@@ -54,4 +54,22 @@ describe('StockMetricsService - 法人日報', () => {
     const date = reply((d) => `${Number(d.slice(0, 4)) - 1911}年${d.slice(4, 6)}月${d.slice(6)}日 三大法人買賣超日報`);
     expect((await result)!.date.replaceAll('-', '')).toBe(date);
   });
+
+  it('連假直接跳到最後一個交易日，春節最後一天也找得到', () => {
+    const firstAsked = (time: string) => {
+      jasmine.clock().mockDate(new Date(`${time}+08:00`));
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+      TestBed.inject(StockMetricsService).getLatestInstitutionalData().subscribe();
+      return TestBed.inject(HttpTestingController).expectOne((r) => r.url.includes('/fund/T86')).request.params.get('date');
+    };
+    jasmine.clock().install();
+    try {
+      expect(firstAsked('2026-12-27T21:00:00')).toBe('20261224');
+      expect(firstAsked('2027-02-10T21:00:00')).toBe('20270201');
+      expect(firstAsked('2026-12-28T08:00:00')).toBe('20261228'); // 交易日先問當天的，還沒公布再往前
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
 });

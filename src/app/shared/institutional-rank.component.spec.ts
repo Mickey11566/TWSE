@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { EARLY_NOTE, FOREIGN_NOTE } from '../@service/chip-label';
 import { INST_DATA_BASE } from '../@service/stock-info.service';
-import { InstitutionalRankComponent, isStock, mergeSplitRows } from './institutional-rank.component';
+import { InstitutionalRankComponent, isStock, mergeSplitRows, tradingDaysSince } from './institutional-rank.component';
 import type { Category, InstMeta } from '../models/institutional-rank.model';
 
 describe('法人籌碼排行', () => {
@@ -24,6 +24,13 @@ describe('法人籌碼排行', () => {
 
   it('排除 ETF 時，0050 這類 4 碼 ETF 也要排除', () => {
     expect(['2330', '0050', '00632R'].map(isStock)).toEqual([true, false, false]);
+  });
+
+  it('停更幾天只算交易日：週末、國定假日、春節都不算', () => {
+    const at = (text: string) => new Date(`${text}T12:00:00+08:00`);
+    expect(tradingDaysSince('2026-12-24', at('2026-12-28'))).toBe(0); // 中間只有行憲紀念日和週末
+    expect(tradingDaysSince('2027-02-01', at('2027-02-11'))).toBe(0); // 春節
+    expect(tradingDaysSince('2026-12-24', at('2026-12-30'))).toBe(2); // 28、29 日沒更新
   });
 
   /** 畫面上的文字；meta 給 null 代表抓不到 */

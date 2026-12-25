@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { freshnessNote, isChipStale } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
+import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { PRICE_WARNING } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
@@ -98,6 +99,11 @@ export class PlanComponent {
     const plan = this.data();
     return plan ? freshnessNote(plan.dataDate, this.now()) : null;
   });
+
+  /** 這份操作單是給哪天用的，例如「12/28（一）」 */
+  actionDay({ dataDate }: PlanData): string {
+    return shortDate(nextTradingDay(dataDate));
+  }
 
   /** 籌碼資料太久沒更新 */
   readonly isChipStale = computed(() => {

@@ -25,7 +25,7 @@
           }
         </p>
 
-        <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日要做的事<span class="ml-2 text-xs font-normal text-muted">依 {{ d.dataDate }} 收盤計算</span></h3>
+        <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日 {{ actionDay(d) }}要做的事<span class="ml-2 text-xs font-normal text-muted max-sm:ml-0 max-sm:block">依 {{ d.dataDate }} 收盤計算</span></h3>
         @if (isIdle()) {
           <p class="mt-1.5 text-sm text-body">不用動作。</p>
         } @else {

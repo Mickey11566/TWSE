@@ -12,6 +12,7 @@ import {
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, mergeChips, updateChips } from './chips.mjs';
+import { updateHolidays } from './holidays.mjs';
 import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates } from './official-quotes.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
@@ -279,6 +280,7 @@ async function saveOrKeepLive(file, listKey, create) {
   }
 }
 
+await updateHolidays(Number(today.slice(0, 4)), getJson).catch((e) => console.warn(`::warning::休市日沒更新，用原本的：${e.message}`));
 try {
   await build();
 } catch (e) {

@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { catchError, map, Observable, of, switchMap } from 'rxjs';
+import { isTradingDay, previousTradingDay, taipeiDate } from './trading-days';
 import type {
   CumulativeEps,
   DailyInstitutionalData,
@@ -8,6 +9,9 @@ import type {
   TwseEpsRow,
   TwseInstitutionalResponse,
 } from '../models/stock-metrics.model';
+
+/** 法人日報最多往回找幾個交易日：今天的還沒公布、颱風假、證交所給錯報表時會用到 */
+const LOOKBACK_DAYS = 4;
 
 @Injectable({ providedIn: 'root' })
 export class StockMetricsService {
@@ -33,33 +37,29 @@ export class StockMetricsService {
     );
   }
 
-  /** 取得最近有資料的證交所三大法人買賣超日報，最多回溯 7 個日曆日。 */
+  /** 取得最近有資料的證交所三大法人買賣超日報；週末和國定假日直接跳過 */
   getLatestInstitutionalData(): Observable<DailyInstitutionalData | null> {
-    return this.fetchInstitutionalData(this.getTaipeiDate(), 0);
+    const today = taipeiDate();
+    return this.fetchInstitutionalData(isTradingDay(today) ? today : previousTradingDay(today), LOOKBACK_DAYS);
   }
 
-  private fetchInstitutionalData(date: Date, dayOffset: number): Observable<DailyInstitutionalData | null> {
-    const dateCode = this.formatApiDate(date);
+  /** @param date YYYY/MM/DD */
+  private fetchInstitutionalData(date: string, lookback: number): Observable<DailyInstitutionalData | null> {
     const params = new HttpParams()
-      .set('date', dateCode)
+      .set('date', date.replaceAll('/', ''))
       .set('selectType', 'ALL')
       .set('response', 'json');
 
     return this.http.get<TwseInstitutionalResponse>(this.institutionalUrl, { params }).pipe(
       map((response) => this.parseInstitutionalResponse(response, date)),
       catchError(() => of(null)),
-      switchMap((result) => {
-        if (result || dayOffset >= 7) return of(result);
-        const previousDate = new Date(date);
-        previousDate.setDate(previousDate.getDate() - 1);
-        return this.fetchInstitutionalData(previousDate, dayOffset + 1);
-      }),
+      switchMap((result) => (result || !lookback ? of(result) : this.fetchInstitutionalData(previousTradingDay(date), lookback - 1))),
     );
   }
 
   private parseInstitutionalResponse(
     response: TwseInstitutionalResponse,
-    date: Date,
+    date: string,
   ): DailyInstitutionalData | null {
     const rows = response?.data;
     if (!Array.isArray(rows) || rows.length === 0) return null;
@@ -90,7 +90,7 @@ export class StockMetricsService {
       byCode.set(code, { foreignNetShares, trustNetShares, dealerNetShares, totalNetShares });
     }
 
-    return byCode.size ? { date: this.formatDisplayDate(date), isPreliminary: !this.includesBlockTrades(response.notes), byCode } : null;
+    return byCode.size ? { date: date.replaceAll('/', '-'), isPreliminary: !this.includesBlockTrades(response.notes), byCode } : null;
   }
 
   /** 說明會寫「含一般、零股、盤後定價、鉅額，不含…」或「…不含鉅額…」 */
@@ -132,29 +132,9 @@ export class StockMetricsService {
     return negative ? -parsed : parsed;
   }
 
-  private getTaipeiDate(): Date {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Taipei',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(new Date());
-    const year = Number(parts.find((part) => part.type === 'year')?.value);
-    const month = Number(parts.find((part) => part.type === 'month')?.value);
-    const day = Number(parts.find((part) => part.type === 'day')?.value);
-    return new Date(year, month - 1, day, 12);
-  }
-
-  private formatApiDate(date: Date): string {
-    return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
-  }
-
   /** 證交所報表標題的寫法：115年12月24日 */
-  private formatRocDate(date: Date): string {
-    return `${date.getFullYear() - 1911}年${String(date.getMonth() + 1).padStart(2, '0')}月${String(date.getDate()).padStart(2, '0')}日`;
-  }
-
-  private formatDisplayDate(date: Date): string {
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  private formatRocDate(date: string): string {
+    const [year, month, day] = date.split('/');
+    return `${Number(year) - 1911}年${month}月${day}日`;
   }
 }

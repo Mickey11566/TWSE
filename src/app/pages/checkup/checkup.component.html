@@ -89,7 +89,7 @@
             <p><span class="rounded px-2.5 py-1 text-sm font-bold text-white" [class]="verdicts[r.verdict].tone">{{ verdicts[r.verdict].label }}</span></p>
             <p class="mt-2 text-base font-bold">{{ reason(r) }}</p>
             @if (r.missedDate) { <p class="mt-1 text-xs text-muted">{{ r.missedDate }} 也出現過賣出訊號，之後情況變了（例如漲回出場價以上），所以重新算。</p> }
-            <p class="mt-1 text-xs text-muted">用 {{ r.dataDate }} 的收盤價算；照規則算出來的，不是投資建議。</p>
+            <p class="mt-1 text-xs text-muted">用 {{ r.dataDate }} 的收盤價算，下個交易日是 {{ nextDay(r) }}。照規則算出來的，不是投資建議。</p>
             @if (freshness(r); as note) {
               <p role="status" class="mt-1 text-xs" [class]="note.isWarning ? 'rounded-lg border border-red-300 bg-red-50 px-3 py-2 font-bold text-red-800' : 'text-muted'">{{ note.text }}</p>
             }

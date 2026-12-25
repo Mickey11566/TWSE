@@ -181,6 +181,10 @@ describe('CheckupComponent', () => {
     expect(await renderResult({ dataDate: '2020/01/02' })).toContain('資料只到2020/01/02');
   });
 
+  it('寫出下個交易日是哪天', async () => {
+    expect(await renderResult({ dataDate: '2026/12/24' })).toContain('用2026/12/24的收盤價算，下個交易日是12/28（一）');
+  });
+
   it('判斷基準：每一項都有「怎麼判斷」和「為什麼」，也說明準不準、不適合用在哪', async () => {
     await render();
     const guide = text('app-checkup-guide');
