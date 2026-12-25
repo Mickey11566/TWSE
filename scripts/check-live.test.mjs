@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findProblems } from './check-live.mjs';
+import { findProblems, lateProblem } from './check-live.mjs';
 
 /** 每個市場 600 檔；count 檔改成 patch 的樣子 */
 const stocks = (count = 0, patch = {}) =>
@@ -62,4 +62,14 @@ test('主力缺天數、籌碼和營收太舊', () => {
 test('某一週的籌碼整批是空的', () => {
   const problems = findProblems(data({ chips: chips(['2026/12/11', '2026/12/18'], ['2026/12/11']) }));
   assert.deepEqual(problems, ['上市電子股的融資有 1 週是空的：2026/12/11']);
+});
+
+test('前一個平日晚上沒有準時啟動更新要說；週末往前看星期五，今晚還沒過完不算', () => {
+  const at = (text) => Date.parse(`${text}:00+08:00`);
+  const run = (text) => [{ created_at: new Date(at(text)).toISOString() }];
+  assert.equal(lateProblem('法人', run('2026-12-25T18:00'), at('2026-12-26T07:30')), null); // 星期六早上看星期五晚上
+  assert.equal(lateProblem('法人', run('2026-12-25T18:00'), at('2026-12-28T08:00')), null); // 星期一早上也是看星期五
+  assert.equal(lateProblem('法人', run('2026-12-24T22:20'), at('2026-12-25T21:00')), null); // 今晚還沒過完，看昨晚
+  assert.match(lateProblem('法人', run('2026-12-25T10:06'), at('2026-12-26T07:30')), /法人在 2026\/12\/25 晚上沒有準時更新/); // 白天手動跑的不算
+  assert.match(lateProblem('法人', [], at('2026-12-26T07:30')), /沒有準時更新/);
 });

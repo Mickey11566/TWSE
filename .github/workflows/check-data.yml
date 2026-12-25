@@ -23,3 +23,5 @@ jobs:
         with:
           node-version: '24'
       - run: node scripts/check-live.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # 只能讀，用來查昨晚有沒有準時更新

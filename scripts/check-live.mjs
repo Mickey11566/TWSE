@@ -7,6 +7,8 @@ import { findDifferences } from './official-inst.mjs';
 const SITE = 'https://twse-screener.pages.dev/';
 const INST = 'https://mickey11566.github.io/tw-institutional-stocker/data/';
 const BLOCK = 'https://mickey11566.github.io/tw-block-warrant/';
+/** twse-scheduler 每個平日晚上會啟動的更新；wocker 是私人專案，查不到 */
+const ON_TIME = { 法人: 'tw-institutional-stocker', 鉅額權證: 'tw-block-warrant' };
 
 const CHIP_MAX_DAYS = 16; // 籌碼每週更新，連假那週最多差 15 天
 /** 近 20 日增減超過 2 個百分點的股票比例：2026 年正常最多 16%，外資持股抓不到被當成 0 時至少 65% */
@@ -72,11 +74,46 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
   return problems;
 }
 
+/**
+ * 前一個平日晚上 17:00～24:00 有沒有準時啟動更新；沒有就回傳問題說明
+ * GitHub 自己的排程會晚 6～7 小時，早上看資料已經補齊，不特別檢查就不會發現
+ * @param runs 手動啟動（workflow_dispatch）的執行紀錄；GitHub 自己的排程不在裡面
+ */
+export function lateProblem(name, runs, now) {
+  const day = new Date(now + 8 * 3600_000); // 加 8 小時後用 UTC 讀，就是台灣時間
+  do day.setUTCDate(day.getUTCDate() - 1);
+  while (day.getUTCDay() % 6 === 0);
+  const date = day.toISOString().slice(0, 10);
+  const evening = Date.parse(`${date}T17:00:00+08:00`);
+  const isOnTime = runs.some((run) => Date.parse(run.created_at) >= evening && Date.parse(run.created_at) < evening + 7 * 3600_000);
+  return isOnTime ? null : `${name}在 ${slash(date)} 晚上沒有準時更新，資料會晚 6～7 小時。twse-scheduler 可能壞了，照 README「準時觸發每日更新」檢查`;
+}
+
+/** 兩個專案都查；GitHub 連不上時只提醒，因為不是資料錯 */
+async function findLate(now = Date.now()) {
+  const problems = [];
+  for (const [name, repo] of Object.entries(ON_TIME)) {
+    try {
+      const { workflow_runs: runs } = await load(`https://api.github.com/repos/Mickey11566/${repo}/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=30`);
+      problems.push(lateProblem(name, runs, now));
+    } catch (e) {
+      console.log(`::warning::查不到${name}昨晚有沒有準時更新：${e.message}`);
+    }
+  }
+  return problems.filter(Boolean);
+}
+
+/** GitHub 的查詢次數很少，在 GitHub 上執行時附上它給的臨時金鑰，次數才夠 */
+const headersFor = (url) => ({
+  'User-Agent': 'Mozilla/5.0',
+  ...(process.env.GITHUB_TOKEN && url.startsWith('https://api.github.com/') && { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }),
+});
+
 /** 逾時或格式不對時再試；檔案裡可能有 NaN，先換成 null */
 async function load(url, attempts = 3) {
   for (let i = 1; ; i++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30_000) });
+      const res = await fetch(url, { headers: headersFor(url), signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(`${res.status}`);
       const text = await res.text();
       return /\.(html|csv)$/.test(url) ? text : JSON.parse(text.replace(/([:[,]\s*)(?:NaN|-?Infinity)(?=\s*[,}\]])/g, '$1null'));
@@ -109,6 +146,7 @@ async function main() {
   const problems = [
     ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
+    ...(await findLate()),
   ];
   for (const text of problems) console.log(`::error::${text}`);
   if (problems.length) process.exitCode = 1;
