@@ -1,7 +1,9 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import { CheckupService } from './checkup.service';
+import { StockInfoService } from './stock-info.service';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 import type { CheckupInput, CheckupResult } from '../models/checkup.model';
 import type { StockHistory } from '../models/triple-signal.model';
@@ -26,6 +28,7 @@ describe('CheckupService', () => {
       providers: [
         provideHttpClient(withXhr()),
         provideHttpClientTesting(),
+        { provide: StockInfoService, useValue: { latest$: of([{ code: '5371', date: '2026-08-21' }, { code: '6488', date: new Date().toISOString().slice(0, 10) }]) } },
         // 5274 是上櫃，其他是上市
         { provide: TechnicalAnalysisService, useValue: { getStockHistory: async (code: string, suffix: string) => (symbols.push(code + suffix), (suffix === '.TWO') === (code === '5274') ? history : null) } },
       ],
@@ -75,5 +78,8 @@ describe('CheckupService', () => {
     const { result } = await check('2330', 'TWSE', true);
     expect([(result as CheckupResult).verdict, (result as CheckupResult).belowDays, hasData(result)]).toEqual(['HOLD', null, [false, false]]);
     expect((await check('5274', 'TWSE')).result).toContain('抓不到這檔的股價');
+    // 法人資料很久以前就停了的，是下市；最近還有的，只是一時抓不到
+    expect((await check('5371', 'TPEX')).result).toContain('2026/08/21 以後就沒有交易資料，可能已經下市');
+    expect((await check('6488', 'TPEX')).result).toContain('抓不到這檔的股價');
   });
 });

@@ -18,6 +18,7 @@ const RECENT_DAYS = 5; // 列出最近幾天的結論
 const MIN_HISTORY = 240; // 研究時只測過上市滿一年的股票
 const THIN_AMOUNT = 10_000_000; // 日均成交額低於這個數字，研究時沒測過
 const MARKET_LATE_DAYS = 10; // 大盤弱那天沒賣，幾個交易日內還是該賣；再久就沒差，照出場價處理
+const IDLE_DAYS = 3; // 連續幾個交易日沒有成交，就提醒可能停止交易
 const MIN_HALT_DAYS = 8; // 減資、分割前會停止交易，隔這麼多天以上才當作是
 const BIG_ORDER_PERCENT = 1; // 股數超過日均量幾 %，自己賣就會把價格壓低
 
@@ -103,9 +104,11 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
   const isJumped = Math.abs(jumpRatio(history, entry) - 1) > 0.11; // Yahoo 偶爾有一天價格錯得離譜，一上一下會抵銷，不算
   const chipDate = chips?.flow[input.code] ? chips.weeks.at(-1)! : null;
   const range = `${comma(round(lows[entry]))}～${comma(round(highs[entry]))}`;
+  const lastTraded = volumes.map((v) => v > 0).lastIndexOf(true); // 停止交易的股票，Yahoo 會每天照抄最後的價格
   const notes: [boolean, string][] = [
     [!input.date, `沒填買進日期，先從最近一次出現過 ${comma(input.price)} 元的 ${fullDates[entry]} 開始算。日期會影響最高價和出場價，知道的話請填上。`],
     [isTooOld, `只抓得到 ${fullDates[0]} 以後的股價，從那天開始算。`],
+    [volumes.length - 1 - lastTraded >= IDLE_DAYS, `${fullDates[lastTraded] ?? fullDates[0]} 以後就沒有成交，可能停止交易或太冷門。下面用的是那時候的價格，現在不一定賣得掉，請看券商或公司的公告。`],
     [isJumped, '買進後減資或分割過，股價一次跳了很多。均價和股數請用券商庫存頁現在的數字。'],
     [isOutOfRange && !isTooOld, `${fullDates[entry]} 的股價在 ${range} 之間，和均價差很多。分批買的沒關係；只買過一次的話，請確認日期和均價。`],
     [!!plan && plan.dataDate > dataDate, `這檔的股價只到 ${dataDate}，但 ${plan?.dataDate} 已經收盤，晚一點再檢查一次。`],

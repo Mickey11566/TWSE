@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { checkHolding } from './checkup';
+import { StockInfoService } from './stock-info.service';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 import type { CheckupData, CheckupInput, CheckupResult } from '../models/checkup.model';
 import type { ChipHistory, PlanData, RevenueHistory } from '../models/plan.model';
@@ -9,6 +10,8 @@ import type { StockHistory } from '../models/triple-signal.model';
 
 /** 大盤、籌碼、營收多久重抓一次；網頁一直開著，也會換成當天晚上更新的資料 */
 const CACHE_MS = 10 * 60 * 1000;
+/** 法人資料每天都會列出有成交的股票；停在這麼多天以前，股價又抓不到，多半是下市了 */
+const GONE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** 籌碼、營收分成三份檔案，檔名的後半段：上櫃、上市其他產業、上市電子股；小的先找 */
 const OTC = '-otc';
@@ -23,12 +26,23 @@ const isRevenue = (d: RevenueHistory) => Array.isArray(d?.months) && !!d.revenue
 export class CheckupService {
   private readonly http = inject(HttpClient);
   private readonly analysis = inject(TechnicalAnalysisService);
+  private readonly stocks$ = inject(StockInfoService).latest$;
   private readonly files = new Map<string, { time: number; data: Promise<unknown> }>();
 
   /** @returns 健檢結果；沒辦法檢查時回傳原因 */
   async check(input: CheckupInput): Promise<CheckupResult | string> {
     const [history, plan, records] = await Promise.all([this.loadHistory(input), this.load<PlanData>('plan.json', isPlan), this.loadRecords(input)]);
-    return history ? checkHolding(input, history, { plan, ...records }) : '抓不到這檔的股價，可能是剛上市不到 30 天，或網路不穩。請稍後再試。';
+    return history ? checkHolding(input, history, { plan, ...records }) : this.whyNoPrice(input.code);
+  }
+
+  /** 抓不到股價的原因 */
+  private async whyNoPrice(code: string): Promise<string> {
+    const stocks = await firstValueFrom(this.stocks$.pipe(catchError(() => of([]))));
+    const date = stocks.find((s) => s.code === code)?.date;
+    if (date && Date.now() - Date.parse(date) > GONE_MS) {
+      return `這檔 ${date.replaceAll('-', '/')} 以後就沒有交易資料，可能已經下市或換了代號，請看券商或公司的公告。`;
+    }
+    return '抓不到這檔的股價，可能是剛上市不到 30 天，或網路不穩。請稍後再試。';
   }
 
   private async loadHistory({ code, market }: CheckupInput): Promise<StockHistory | null> {

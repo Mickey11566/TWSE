@@ -235,6 +235,10 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     expect(check(cold, { shares: 10 }).notes.join()).toContain('平均一天只成交約 100 萬元');
     const fresh = Object.fromEntries(Object.entries(bars).map(([k, v]) => [k, Array.isArray(v) ? v.slice(-100) : v])) as unknown as StockHistory;
     expect(check(fresh).notes.join()).toContain('上市不到一年');
+    // 停止交易的股票，Yahoo 每天照抄最後的價格、成交量是 0
+    const stopped = (days: number) => ({ ...bars, volumes: bars.volumes.map((v, i, all) => (i >= all.length - days ? 0 : v)) });
+    expect(check(stopped(4)).notes.join()).toContain(`${bars.fullDates.at(-5)} 以後就沒有成交，可能停止交易`);
+    expect(check(stopped(2)).notes.join()).not.toContain('以後就沒有成交');
   });
 
   it('讀不到大盤和籌碼時照樣能檢查，並說明哪幾項沒看', () => {
