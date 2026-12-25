@@ -167,6 +167,9 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     const copied = history([101, 101]);
     copied.volumes[copied.volumes.length - 1] = 0;
     expect(check(copied).dataDate).toBe(DATES[PAST]);
+    // 本來就常常沒成交的股票，那天是真的沒有人買賣，照樣算
+    copied.volumes[copied.volumes.length - 5] = 0;
+    expect(check(copied).dataDate).toBe(DATES[PAST + 1]);
     // 最後一根還在盤中：不看它，今天買的也還不能檢查
     const live = history([101, 80], { isUnfinished: true });
     expect([check(live).verdict, check(live).dataDate]).toEqual(['HOLD', DATES[PAST]]);
@@ -239,6 +242,7 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     const stopped = (days: number) => ({ ...bars, volumes: bars.volumes.map((v, i, all) => (i >= all.length - days ? 0 : v)) });
     expect(check(stopped(4)).notes.join()).toContain(`${bars.fullDates.at(-5)} 以後就沒有成交，可能停止交易`);
     expect(check(stopped(2)).notes.join()).not.toContain('以後就沒有成交');
+    expect(check(stopped(30)).notes.join()).not.toMatch(/Infinity|平均一天/); // 都沒有成交，平均成交量沒有意義
   });
 
   it('讀不到大盤和籌碼時照樣能檢查，並說明哪幾項沒看', () => {

@@ -33,10 +33,14 @@ export function profitAt(input: Pick<CheckupInput, 'price' | 'shares'>, price: n
   return { amount: Math.round(income - cost), percent: round((income / cost - 1) * 100, 1) };
 }
 
-/** 最後一根 K 棒還不能用的先不看：盤中的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好 */
+/**
+ * 最後一根 K 棒還不能用的先不看：盤中的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好
+ * 但本來就常常沒有成交的股票（冷門、停止交易），那天真的沒有人買賣，照樣算
+ */
 function finishedBars(history: StockHistory): StockHistory {
   const { closes, volumes, fullDates } = history;
-  const isCopied = !volumes.at(-1) && closes.at(-1) === closes.at(-2);
+  const isUsuallyTraded = volumes.slice(-21, -1).every((v) => v > 0);
+  const isCopied = isUsuallyTraded && !volumes.at(-1) && closes.at(-1) === closes.at(-2);
   if (!isCopied && !history.isUnfinished && !isTradingNow(fullDates.at(-1), Date.now() - SETTLE_MS)) return history;
   return Object.fromEntries(Object.entries(history).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, -1) : value])) as unknown as StockHistory;
 }
@@ -105,10 +109,11 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
   const chipDate = chips?.flow[input.code] ? chips.weeks.at(-1)! : null;
   const range = `${comma(round(lows[entry]))}～${comma(round(highs[entry]))}`;
   const lastTraded = volumes.map((v) => v > 0).lastIndexOf(true); // 停止交易的股票，Yahoo 會每天照抄最後的價格
+  const isStopped = volumes.length - 1 - lastTraded >= IDLE_DAYS;
   const notes: [boolean, string][] = [
     [!input.date, `沒填買進日期，先從最近一次出現過 ${comma(input.price)} 元的 ${fullDates[entry]} 開始算。日期會影響最高價和出場價，知道的話請填上。`],
     [isTooOld, `只抓得到 ${fullDates[0]} 以後的股價，從那天開始算。`],
-    [volumes.length - 1 - lastTraded >= IDLE_DAYS, `${fullDates[lastTraded] ?? fullDates[0]} 以後就沒有成交，可能停止交易或太冷門。下面用的是那時候的價格，現在不一定賣得掉，請看券商或公司的公告。`],
+    [isStopped, `${fullDates[lastTraded] ?? fullDates[0]} 以後就沒有成交，可能停止交易或太冷門。上面用的是那時候的價格，現在不一定賣得掉，請看券商或公司的公告。`],
     [isJumped, '買進後減資或分割過，股價一次跳了很多。均價和股數請用券商庫存頁現在的數字。'],
     [isOutOfRange && !isTooOld, `${fullDates[entry]} 的股價在 ${range} 之間，和均價差很多。分批買的沒關係；只買過一次的話，請確認日期和均價。`],
     [!!plan && plan.dataDate > dataDate, `這檔的股價只到 ${dataDate}，但 ${plan?.dataDate} 已經收盤，晚一點再檢查一次。`],
@@ -118,8 +123,8 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
     [!!chipDate && isChipStale(chipDate, dataDate), `籌碼資料只到 ${chipDate}，超過兩週沒更新，籌碼那一項可能不準。`],
     [!revenue?.revenue[input.code], '讀不到這檔的營收資料，警訊只看股價。'],
     [closes.length < MIN_HISTORY, '上市不到一年，這套規則沒有測過這麼新的股票。'],
-    [amount < THIN_AMOUNT, `平均一天只成交約 ${comma(Math.round(amount / 10_000))} 萬元，不好賣，規則也沒有測過這麼冷門的股票。`],
-    [orderPercent > BIG_ORDER_PERCENT, `你的股數是平均一天成交量的 ${round(orderPercent, 1)}%，一次賣會把價格壓低，分幾次賣比較好。`],
+    [!isStopped && amount < THIN_AMOUNT, `平均一天只成交約 ${comma(Math.round(amount / 10_000))} 萬元，不好賣，規則也沒有測過這麼冷門的股票。`],
+    [!isStopped && orderPercent > BIG_ORDER_PERCENT, `你的股數是平均一天成交量的 ${round(orderPercent, 1)}%，一次賣會把價格壓低，分幾次賣比較好。`],
   ];
   return notes.filter(([isShown]) => isShown).map(([, text]) => text);
 }
