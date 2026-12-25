@@ -96,10 +96,10 @@ const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_
 
 const getChart = (code) => getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`);
 
-let missingQuotes = new Map(); // Yahoo 漏掉的日子：日期 → 代號 → 證交所行情
+let officialQuotes = new Map(); // 要用證交所行情的日子（Yahoo 漏掉的、最新一天）：日期 → 代號 → 行情
 let closedDays = []; // Yahoo 多列的休市日
 
-/** 看 0050 和台積電，就知道 Yahoo 漏掉或多出哪幾天；抓不到就照 Yahoo 的 */
+/** 看 0050 和台積電，就知道 Yahoo 漏掉或多出哪幾天；最新一天不管有沒有漏，都用證交所的。抓不到就照 Yahoo 的 */
 async function checkYahooDates() {
   try {
     const charts = await Promise.all(['0050', '2330'].map(getChart));
@@ -109,15 +109,15 @@ async function checkYahooDates() {
     const tradingDays = await loadTradingDays([shiftMonth(month, -1), month], getJson).catch(() => []);
     const dates = [...new Set(charts.flatMap((chart) => missingDates(chart, tradingDays)))].sort();
     if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
-    missingQuotes = await loadQuotes(dates, getJson);
+    officialQuotes = await loadQuotes([...new Set([...dates, ...tradingDays.slice(-1)])].sort(), getJson);
   } catch (e) {
-    console.warn(`::warning::證交所行情抓不到，Yahoo 漏掉的日子補不了：${e.message}`);
+    console.warn(`::warning::證交所行情抓不到，都照 Yahoo 的：${e.message}`);
   }
 }
 
 /** 抓一檔的股價；剛上市、資料不足時回傳 null */
 async function loadHistory(code) {
-  const history = parseYahooChart(fillMissing(await getChart(code), code, missingQuotes), closedDays);
+  const history = parseYahooChart(fillMissing(await getChart(code), code, officialQuotes), closedDays);
   if (history?.fullDates.at(-1) === unfinishedDay) {
     for (const v of Object.values(history)) if (Array.isArray(v)) v.pop();
   }

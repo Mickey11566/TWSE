@@ -125,3 +125,17 @@ test('官方也沒有這檔、或本來就有股價的，都不動', () => {
   const quotes = new Map([['2026/12/22', new Map([['0050', { open: 1, high: 1, low: 1, close: 1, volume: 1 }]])], ['2026/12/21', new Map()]]);
   assert.deepEqual(fillMissing(chart(), '0050', quotes), chart());
 });
+
+test('最新一天就算 Yahoo 有股價也換成證交所的；以前的只補照抄前一天的假資料', () => {
+  const daily = (close, volume) => ({
+    chart: { result: [{ timestamp: DATES.map(at), indicators: { quote: [{ open: [...close], high: [...close], low: [...close], close, volume }], adjclose: [{ adjclose: [...close] }] } }] },
+  });
+  const official = (close, volume) => new Map([['2330', { open: close - 1, high: close + 1, low: close - 2, close, volume, previousClose: 100 }]]);
+  const quotes = new Map([['2026/12/22', official(103, 5000)], ['2026/12/23', official(106, 5000)]]);
+  const after = (json) => { const { quote, adjclose } = fillMissing(json, '2330', quotes).chart.result[0].indicators; return [quote[0].close, quote[0].open, quote[0].volume, adjclose[0].adjclose]; };
+
+  // 12/22 是真的（有成交量）不動；12/23 還停在盤中的 105，換成收盤的 106。成交量差不多就留著
+  assert.deepEqual(after(daily([100, 102, 105], [4000, 4900, 4950])), [[100, 102, 106], [100, 102, 105], [4000, 4900, 4950], [100, 102, 106]]);
+  // 12/22 是照抄的假資料，補成 103；12/23 的成交量少很多，也換掉
+  assert.deepEqual(after(daily([100, 100, 105], [4000, 0, 2000])), [[100, 103, 106], [100, 102, 105], [4000, 5000, 5000], [100, 103, 106]]);
+});

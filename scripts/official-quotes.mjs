@@ -128,7 +128,8 @@ function insertDates(times, lists, dates) {
 }
 
 /**
- * 把漏掉的日子補進 Yahoo 的資料（直接修改傳進來的物件）
+ * 把 quotes 裡的日子補進 Yahoo 的資料（直接修改傳進來的物件）：漏掉的、照抄前一天的才補，正常的不動；
+ * 最新一天一律換成證交所的，因為傍晚部署時 Yahoo 可能還沒更新好
  * Yahoo 的舊股價會因為後來的配股、減資一起縮放，所以證交所的股價要先換算成同樣的比例，不然會多出假的漲跌
  */
 export function fillMissing(json, code, quotes) {
@@ -139,16 +140,19 @@ export function fillMissing(json, code, quotes) {
   insertDates(chart.timestamp, [...Object.values(bars), adjusted], quotes.keys());
   /** 某一天的還原係數（還原價 ÷ 原始價）；沒有這一天就回傳 undefined */
   const rate = (i) => (bars.close[i] > 0 && adjusted?.[i] > 0 ? adjusted[i] / bars.close[i] : undefined);
+  /** 有開盤，Yahoo 卻給假的：沒有成交量、收盤價照抄前一天（2021/08/17 有六成的股票這樣） */
+  const isCopied = (i) => !(bars.volume?.[i] > 0) && bars.close[i] === bars.close[i - 1];
   const last = chart.timestamp.length - 1;
   chart.timestamp.forEach((time, i) => {
-    const quote = bars.close[i] > 0 ? undefined : quotes.get(twDate(time))?.get(code);
-    if (!quote) return;
+    const quote = quotes.get(twDate(time))?.get(code);
+    if (!quote || (i < last && bars.close[i] > 0 && !isCopied(i))) return;
     // 比例和還原係數都跟前一天一樣；那天除權息的話，還原係數跟後一天一樣。最新一天沒有縮放，都是 1
     const isSameAsBefore = i < last && quote.previousClose > 0 && bars.close[i - 1] > 0;
     const scale = isSameAsBefore ? bars.close[i - 1] / quote.previousClose : 1;
     const factor = i === last ? 1 : ((isSameAsBefore ? rate(i - 1) : undefined) ?? rate(i + 1) ?? rate(i - 1) ?? 1);
     for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;
-    if (bars.volume) bars.volume[i] = quote.volume;
+    // 成交量兩邊平常差 1% 左右（零股），留 Yahoo 的，隔天重算才會一樣；少很多就是 Yahoo 還沒更新好
+    if (bars.volume && !(bars.volume[i] > quote.volume * 0.9)) bars.volume[i] = quote.volume;
     if (adjusted) adjusted[i] = bars.close[i] * factor;
   });
   return json;
