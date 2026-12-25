@@ -163,6 +163,10 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     const bars = history([101, 102]);
     expect(check(bars, { date: '2025/01/04' }).entryDate).toBe('2025/01/06');
     expect(checkHolding(input({ date: '2027/01/01' }), bars, market(bars))).toContain('等收盤後再檢查');
+    // 最後一根沒有成交量、價格照抄前一天：Yahoo 還沒更新好，看到前一天為止
+    const copied = history([101, 101]);
+    copied.volumes[copied.volumes.length - 1] = 0;
+    expect(check(copied).dataDate).toBe(DATES[PAST]);
     // 最後一根還在盤中：不看它，今天買的也還不能檢查
     const live = history([101, 80], { isUnfinished: true });
     expect([check(live).verdict, check(live).dataDate]).toEqual(['HOLD', DATES[PAST]]);

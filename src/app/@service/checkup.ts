@@ -32,9 +32,11 @@ export function profitAt(input: Pick<CheckupInput, 'price' | 'shares'>, price: n
   return { amount: Math.round(income - cost), percent: round((income / cost - 1) * 100, 1) };
 }
 
-/** 盤中的最後一根 K 棒還會變，先不看 */
+/** 最後一根 K 棒還不能用的先不看：盤中的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好 */
 function finishedBars(history: StockHistory): StockHistory {
-  if (!history.isUnfinished && !isTradingNow(history.fullDates.at(-1), Date.now() - SETTLE_MS)) return history;
+  const { closes, volumes, fullDates } = history;
+  const isCopied = !volumes.at(-1) && closes.at(-1) === closes.at(-2);
+  if (!isCopied && !history.isUnfinished && !isTradingNow(fullDates.at(-1), Date.now() - SETTLE_MS)) return history;
   return Object.fromEntries(Object.entries(history).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, -1) : value])) as unknown as StockHistory;
 }
 
