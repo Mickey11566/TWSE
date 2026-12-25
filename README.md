@@ -203,7 +203,7 @@ GitHub 的排程常延遲或漏跑，所以由 `cloudflare/scheduler/` 每 10 �
 | 法人、鉅額權證的最終版 | 20:10；法人那次會等上市外資持股公布，失敗就再試，最晚 23:50 |
 | 上櫃外資持股的最終版 | 22:10 |
 
-**每天早上的自動檢查**（`.github/workflows/check-data.yml` → `scripts/check-live.mjs`）：週二到週六早上 6 點多看前一晚的資料，有問題會失敗，GitHub 會寄信。檢查的是：每個來源的日期有沒有落後、法人是不是最終版、外資持股有沒有整批變成 0、標籤有沒有整批大賣、主力有沒有缺天數、籌碼和營收有沒有太舊、有沒有某一週整批空白。想馬上檢查就執行 `node scripts/check-live.mjs`。
+**每天早上的自動檢查**（`.github/workflows/check-data.yml` → `scripts/check-live.mjs`）：週二到週六早上 6 點多看前一晚的資料，有問題會失敗，GitHub 會寄信。檢查的是：每個來源的日期有沒有落後、法人是不是最終版、外資持股有沒有整批變成 0、標籤有沒有整批大賣、主力有沒有缺天數、籌碼和營收有沒有太舊、有沒有某一週整批空白；另外把法人專案存的買賣超和外資持股（上市、上櫃共四份）逐檔和官方報表比對。想馬上檢查就執行 `node scripts/check-live.mjs`。
 
 1. 建立 GitHub 金鑰（Fine-grained token）：https://github.com/settings/personal-access-tokens/new
    - Repository access：只選 `wocker`、`tw-institutional-stocker`、`tw-block-warrant`

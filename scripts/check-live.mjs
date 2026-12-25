@@ -2,6 +2,7 @@
 // 執行：node scripts/check-live.mjs
 import { pathToFileURL } from 'node:url';
 import { latestMonth } from '../src/app/@service/revenue-history.ts';
+import { findDifferences } from './official-inst.mjs';
 
 const SITE = 'https://twse-screener.pages.dev/';
 const INST = 'https://mickey11566.github.io/tw-institutional-stocker/data/';
@@ -75,10 +76,10 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
 async function load(url, attempts = 3) {
   for (let i = 1; ; i++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(`${res.status}`);
       const text = await res.text();
-      return url.endsWith('.html') ? text : JSON.parse(text.replace(/([:[,]\s*)(?:NaN|-?Infinity)(?=\s*[,}\]])/g, '$1null'));
+      return /\.(html|csv)$/.test(url) ? text : JSON.parse(text.replace(/([:[,]\s*)(?:NaN|-?Infinity)(?=\s*[,}\]])/g, '$1null'));
     } catch (e) {
       if (i === attempts) throw new Error(`${url} 讀不到：${e.message}`);
       await new Promise((r) => setTimeout(r, 5000 * i));
@@ -105,7 +106,10 @@ async function main() {
     load(`${BLOCK}signals.json`),
     ...['chips', 'revenue'].map(loadRecords),
   ]);
-  const problems = findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue });
+  const problems = [
+    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue }),
+    ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
+  ];
   for (const text of problems) console.log(`::error::${text}`);
   if (problems.length) process.exitCode = 1;
   else console.log(`資料都正常，最近的交易日是 ${plan.dataDate}`);
