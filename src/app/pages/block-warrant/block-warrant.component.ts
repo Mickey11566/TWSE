@@ -10,6 +10,7 @@ import { BLOCK_LEGENDS } from '../../shared/legend';
 import { LegendComponent } from '../../shared/legend.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
+import { StaleNoteComponent } from '../../shared/stale-note.component';
 import type {
   BlockRecord,
   BlockSignals,
@@ -24,7 +25,7 @@ const DIRECTIONS = { buy: '買', sell: '賣', neutral: '中性' };
 @Component({
   selector: 'app-block-warrant',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, BackToTopComponent, LegendComponent, PageHeaderComponent, ReportSectionComponent],
+  imports: [DecimalPipe, FormsModule, BackToTopComponent, LegendComponent, PageHeaderComponent, ReportSectionComponent, StaleNoteComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './block-warrant.component.html',
 })

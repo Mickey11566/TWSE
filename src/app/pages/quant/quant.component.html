@@ -19,6 +19,7 @@
         >{{ tab.label }}</a>
       }
     </nav>
+    <app-stale-note [date]="date()" />
 
     @let s = state();
     @switch (s.status) {

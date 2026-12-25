@@ -523,9 +523,7 @@
                 }
                 · 期間 {{ periodLabel }}
               </p>
-              @if (staleNote(); as text) {
-                <p role="status" class="w-full rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800">{{ text }}</p>
-              }
+              @if (!tradesRecalculatedAt()) { <app-stale-note class="w-full" [date]="dailyDataDate() ?? ''" /> }
             </div>
 
             <!-- 回測進度 -->

@@ -18,15 +18,6 @@ describe('ScreenerComponent', () => {
     expect(app).toBeTruthy();
   });
 
-  it('每日更新沒跟上時提醒；剛用即時股價重算過就不提醒', () => {
-    const app = TestBed.createComponent(ScreenerComponent).componentInstance;
-    expect(app.staleNote()).toBe('');
-    app.dailyDataDate.set('2020/01/02');
-    expect(app.staleNote()).toContain('資料只到 2020/01/02');
-    app.tradesRecalculatedAt.set('12/24 10:00');
-    expect(app.staleNote()).toBe('');
-  });
-
   it('要動作的寫出是哪一天；用即時股價重算過的不寫日期', () => {
     const app = TestBed.createComponent(ScreenerComponent).componentInstance;
     const trade = { code: '2330', name: '台積電', side: 'LONG', signalDate: '2026/12/24' } as TradeRecord;

@@ -7,6 +7,7 @@
 
   <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     @if (data(); as d) {
+      <app-stale-note [date]="d.date" />
       @if (d.inst_final === false) {
         <p class="rounded-xl border border-amber-200 bg-amber-50 px-4.5 py-3 text-xs leading-relaxed text-amber-900">
           <b>鉅額方向可能不準。</b>法人買賣超還是初版，沒含鉅額交易。晚上 8:30 後重新整理，就會換成最終版。

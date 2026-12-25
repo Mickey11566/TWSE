@@ -7,13 +7,13 @@ import { TechnicalAnalysisService } from '../../@service/technical-analysis.serv
 import { HISTORY_PERIOD, isCommonStock, YEAR_FILTER } from '../../@service/triple-signal';
 import { TwseService } from '../../@service/twse.service';
 import { BACKTEST_CONFIGS, isClosed, summarizeTrades } from '../../@service/backtest';
-import { freshnessNote } from '../../@service/data-freshness';
 import { StockInfoService, yahooUrl } from '../../@service/stock-info.service';
 import { findStock, suggestStocks } from '../../@service/stock-search';
 import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
+import { StaleNoteComponent } from '../../shared/stale-note.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
 import { StrategyCompareComponent } from './strategy-compare.component';
 import { StrategyGuideComponent } from './strategy-guide.component';
@@ -42,7 +42,7 @@ const OUTSIDE_NOTES: Record<string, string> = {
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
+  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, StaleNoteComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './screener.component.scss',
@@ -111,12 +111,6 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   readonly yahooUrl = yahooUrl;
   /** 每日排程算好的結果，股價到哪一天；null = 沒有每日結果 */
   dailyDataDate = signal<string | null>(null);
-  /** 每日更新沒跟上時的提醒；剛用即時股價重算過就不用 */
-  staleNote = computed(() => {
-    const date = this.dailyDataDate();
-    const note = date && !this.tradesRecalculatedAt() ? freshnessNote(date) : null;
-    return note?.isWarning ? note.text : '';
-  });
   /** 三條件和其他指標策略、0050、SURGE PRO 的成績對照 */
   strategyCompare = signal<StrategyCompareData | null>(null);
   readonly portfolioSlots = PORTFOLIO_SLOTS;
