@@ -139,3 +139,10 @@ test('最新一天就算 Yahoo 有股價也換成證交所的；以前的只補�
   // 12/22 是照抄的假資料，補成 103；12/23 的成交量少很多，也換掉
   assert.deepEqual(after(daily([100, 100, 105], [4000, 0, 2000])), [[100, 103, 106], [100, 102, 105], [4000, 5000, 5000], [100, 103, 106]]);
 });
+
+test('休市或還沒公布的日子：再問一次還是沒有就跳過，不會多出空的一天', async () => {
+  const empty = { stat: '很抱歉，沒有符合條件的資料!' };
+  const replies = [reply(['2330', '台積電', '1,000', '100', '105', '98', '101', UP, '1.00']), empty, empty];
+  const quotes = await loadQuotes(['2026/12/24', '2026/12/25'], async () => replies.shift(), 0);
+  assert.deepEqual([[...quotes.keys()], replies.length], [['2026/12/24'], 0]);
+});

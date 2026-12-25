@@ -109,7 +109,9 @@ async function checkYahooDates() {
     const tradingDays = await loadTradingDays([shiftMonth(month, -1), month], getJson).catch(() => []);
     const dates = [...new Set(charts.flatMap((chart) => missingDates(chart, tradingDays)))].sort();
     if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
-    officialQuotes = await loadQuotes([...new Set([...dates, ...tradingDays.slice(-1)])].sort(), getJson);
+    // 交易日清單傍晚不一定列出今天了，所以收盤後直接問今天的；休市的話證交所會說沒資料
+    const latest = [...tradingDays.slice(-1), ...(unfinishedDay ? [] : [today])];
+    officialQuotes = await loadQuotes([...new Set([...dates, ...latest])].sort(), getJson);
   } catch (e) {
     console.warn(`::warning::證交所行情抓不到，都照 Yahoo 的：${e.message}`);
   }

@@ -97,7 +97,7 @@ export function parseQuotes(json) {
   );
 }
 
-/** 依序抓幾天的行情：日期 → 代號 → 開高低收量；某一天抓不到就跳過，不影響其他天 */
+/** 依序抓幾天的行情：日期 → 代號 → 開高低收量；抓不到、休市、還沒公布的那天就跳過，不影響其他天 */
 export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
   const quotes = new Map();
   for (const date of dates) {
@@ -105,7 +105,8 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
       try {
         const report = await getJson(`${MI_INDEX}?date=${date.replaceAll('/', '')}&type=ALLBUT0999&response=json`);
         checkReportDate(report, date);
-        quotes.set(date, parseQuotes(report));
+        const rows = parseQuotes(report);
+        if (rows.size) quotes.set(date, rows);
       } catch (e) {
         console.warn(`::warning::${date} 的證交所行情抓不到：${e.message}`);
       }
