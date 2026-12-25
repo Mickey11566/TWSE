@@ -9,8 +9,8 @@ export interface FreshnessNote {
 /** 出場原因：STOP 比買進價低太多、TRAILING 從最高點回落太多、MARKET 大盤在季線下太久而且還在賠錢 */
 export type PlanExitReason = 'STOP' | 'TRAILING' | 'MARKET';
 
-/** 已出場的原因；REBOUND 是急跌反彈單抱滿天數 */
-export type PlanTradeReason = PlanExitReason | 'REBOUND';
+/** 已出場的原因；REBOUND 是急跌反彈單抱滿天數，DELISTED 是下市，用最後的價格結清 */
+export type PlanTradeReason = PlanExitReason | 'REBOUND' | 'DELISTED';
 
 /** 籌碼狀態：偏強、普通、偏弱 */
 export type ChipState = 'STRONG' | 'NORMAL' | 'WEAK';
@@ -154,6 +154,34 @@ export interface PlanStats {
   maxDrawdownPercent: number; // 最大回撤，用每天的淨值算（負數）
 }
 
+/** 帳本裡的一筆持股 */
+export interface PlanPosition {
+  code: string;
+  entryDate: string;
+  amount: number; // 買進金額，以一開始的總資金為 1
+  seen: string; // 最後一次有股價是哪一天，用來分辨下市和一時抓不到
+  isRebound: boolean;
+}
+
+/** 以前的資料被修正，出場價和之前公布的不同 */
+export interface StopChange {
+  code: string;
+  name: string;
+  date: string; // 哪一天公布的
+  before: number;
+  after: number;
+}
+
+/** 操作單的帳本（scripts/plan-book.mjs）：下一天從這裡接著算，已經公布的買賣才不會被改寫 */
+export interface PlanBook {
+  key: string; // 規則的版本；規則改過就從頭模擬
+  date: string;
+  cash: number;
+  decidedEquity: number; // 規則定案日的總資金
+  positions: PlanPosition[];
+  changed: StopChange[]; // 平常是空的
+}
+
 /** 每日排程算好的操作單（scripts/plan.mjs 產生） */
 export interface PlanData {
   generatedAt: string;
@@ -178,4 +206,5 @@ export interface PlanData {
   };
   marketStats: PlanStats; // 同期 0050 買進持有（含息）
   live: { days: number; percent: number; marketPercent: number }; // 規則定案後的交易日數、累積報酬、同期 0050
+  book?: PlanBook; // 舊資料沒有
 }

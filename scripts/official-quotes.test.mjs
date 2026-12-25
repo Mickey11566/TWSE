@@ -1,7 +1,8 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkReportDate, closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, parseQuotes } from './official-quotes.mjs';
+import { readFile } from 'node:fs/promises';
+import { checkReportDate, closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, newestDate, parseQuotes, readSeed } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -19,6 +20,21 @@ const chart = () => ({
 const FIELDS = ['證券代號', '證券名稱', '成交股數', '開盤價', '最高價', '最低價', '收盤價', '漲跌(+/-)', '漲跌價差'];
 const [UP, DOWN, EX] = ['<p style= color:red>+</p>', '<p style= color:green>-</p>', '<p>X</p>'];
 const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [] }, { fields: FIELDS, data }] });
+
+test('最新一個有股價的日子：沒有收盤價的、休市、還沒收盤的都不算', () => {
+  assert.equal(newestDate(chart(), []), '2026/12/22');
+  assert.equal(newestDate(chart(), ['2026/12/22', null]), undefined);
+});
+
+test('存好的官方行情：每一筆的價格都合理，補得進 Yahoo 的資料', async () => {
+  const seed = readSeed(JSON.parse(await readFile(new URL('./quotes-seed.json', import.meta.url), 'utf8')));
+  for (const day of ['2021/04/06', '2025/08/01']) assert.ok(seed.get(day).size > 400, day); // 這兩天 Yahoo 每一檔都沒有
+  assert.deepEqual(seed.get('2026/12/21').get('0050').close > 0, true);
+  for (const [day, rows] of seed) {
+    assert.match(day, /^\d{4}\/\d{2}\/\d{2}$/);
+    for (const [code, q] of rows) assert.ok(q.low > 0 && q.low <= q.close && q.close <= q.high && q.low <= q.open && q.open <= q.high, `${day} ${code}`);
+  }
+});
 
 test('找出有日期、卻沒有收盤價的日子', () => {
   assert.deepEqual(missingDates(chart()), ['2026/12/21', '2026/12/23']);
@@ -64,11 +80,12 @@ test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新�
   assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(4))), [83.7, 81, 93]);
 });
 
-test('證交所回了別天的報表：再抓一次，還是不對就跳過那天，不影響其他天', async () => {
+test('證交所回了別天的報表：再抓一次；還是不對就丟出錯誤，不能當作那天沒開盤', async () => {
   const dated = (title) => ({ ...reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93']), title });
-  const replies = [dated('114年12月18日 每日收盤行情'), dated('115年12月21日 每日收盤行情'), dated('114年12月18日'), dated('114年12月18日'), dated('115年12月23日')];
-  const quotes = await loadQuotes(['2026/12/21', '2026/12/22', '2026/12/23'], async () => replies.shift(), 0);
+  const load = (dates, ...titles) => loadQuotes(dates, async () => dated(titles.shift()), 0);
+  const quotes = await load(['2026/12/21', '2026/12/23'], '114年12月18日 每日收盤行情', '115年12月21日 每日收盤行情', '115年12月23日');
   assert.deepEqual([...quotes.keys()], ['2026/12/21', '2026/12/23']);
+  await assert.rejects(load(['2026/12/22'], '114年12月18日', '114年12月18日'), /2026\/12\/22 的證交所行情抓不到：要 2026\/12\/22 的報表，拿到的是 2025\/12\/18/);
 });
 
 test('有一列的數字跑到隔壁欄：再抓一次，抓到對的為止', async () => {

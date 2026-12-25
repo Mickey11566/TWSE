@@ -3,11 +3,13 @@
 // 大盤急跌時，另外用閒錢買跌最深的幾檔，抱幾天就賣（反彈單）；規則的數字在 src/app/@service/plan-rules.ts
 // 成交時間：賣單都在開盤；一般買單在收盤（台股常常盤中弱、隔夜強，收盤買比較便宜），反彈單在開盤買
 // 每天收盤後怎麼處理持股在 holding-rule.ts，持股健檢也用同一份
+// 模擬持股從上一次公布的接著算，不會因為舊資料變動而改寫，做法在 plan-book.mjs
 import { dailyChips } from '../src/app/@service/chip-history.ts';
-import { belowAverageDays, closeDay, holdingWarnings, startHolding, stopBasis, weakPeriods } from '../src/app/@service/holding-rule.ts';
+import { belowAverageDays, holdingWarnings, startHolding, stopBasis, weakPeriods } from '../src/app/@service/holding-rule.ts';
 import { PLAN_RULES as RULES, planWeight, trailingPercentOf } from '../src/app/@service/plan-rules.ts';
 import { dailyRevenueGrowth } from '../src/app/@service/revenue-history.ts';
-import { calcSMA, rollingMax } from '../src/app/@service/triple-signal.ts';
+import { calcSMA, rollingMax, TIE } from '../src/app/@service/triple-signal.ts';
+import { BUY_COST, openBook, SELL_COST, updateHolding, writeBook } from './plan-book.mjs';
 import { fixedRandom } from './strategy-compare.mjs';
 
 const RUNS = 100;
@@ -15,8 +17,6 @@ const SKIP_RATE = 0.15;
 const CANDIDATE_LIMIT = 20;
 const LOSER_LIMIT = 6;
 const EXCLUDED = new Set(RULES.excluded.map((s) => s.code));
-const BUY_COST = 1 + (RULES.feePercent + RULES.slippagePercent) / 100;
-const SELL_COST = 1 - (RULES.feePercent + RULES.taxPercent + RULES.slippagePercent) / 100;
 
 const round = (value, digits = 2) => Number(value.toFixed(digits));
 const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : 0);
@@ -31,7 +31,7 @@ function prepare({ code, name, history }, chips, revenue) {
   const amount = calcSMA(history.closes.map((c, i) => c * volumes[i]), 20);
   /** 資料夠久、量夠大，實際上買得到 */
   const isLiquid = (i) => i >= RULES.yearHighDays && volumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
-  const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100);
+  const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100) * (1 - TIE);
   const index = new Map(fullDates.map((date, i) => [date, i]));
   const warningsAt = holdingWarnings(history, dailyRevenueGrowth(revenue, code, fullDates));
   const hasWarning = closes.map((_, i) => warningsAt(i).length > 0);
@@ -58,7 +58,7 @@ function rankLosers(stocks, date) {
     const i = stock.index.get(date);
     if (i === undefined || !stock.isLiquid(i)) return [];
     const changePercent = (stock.closes[i] / stock.closes[i - stockDays] - 1) * 100;
-    return changePercent < -stockDropPercent ? [{ stock, changePercent }] : [];
+    return changePercent < -stockDropPercent - TIE * 100 ? [{ stock, changePercent }] : [];
   });
   return list.sort((a, b) => a.changePercent - b.changePercent || a.stock.code.localeCompare(b.stock.code));
 }
@@ -86,18 +86,16 @@ function reboundCost(equity, cash) {
 }
 
 /**
- * 從空手開始，每天照規則操作
+ * 每天照規則操作
  * @param days 每個交易日的 { date, belowDays, candidates, losers }，由舊到新
  *   belowDays：大盤連續在季線下幾天，0 代表在季線上；losers：急跌時的反彈候選，平常是空的
  * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
+ * @param start 從哪個狀態開始；沒給就是空手
  */
-function simulate(days, isSkipped = () => false) {
-  let cash = 1;
-  let equity = 1;
-  let orders = [];
-  let reboundOrders = [];
-  const holding = new Map();
-  const rebounds = new Map();
+function simulate(days, isSkipped = () => false, start = {}) {
+  let { cash = 1, equity = 1, orders = [], reboundOrders = [] } = start;
+  const holding = new Map(start.holding);
+  const rebounds = new Map(start.rebounds);
   const closed = [];
   const curve = [];
   for (const { date, belowDays, candidates, losers } of days) {
@@ -148,12 +146,7 @@ function simulate(days, isSkipped = () => false) {
     equity = cash;
     for (const h of holding.values()) {
       const i = h.stock.index.get(date);
-      if (i !== undefined) {
-        h.close = h.stock.closes[i];
-        h.chip = h.stock.chips[i];
-        h.hasWarning = h.stock.hasWarning[i];
-        closeDay(h, { open: h.stock.opens[i], close: h.close, chipState: h.chip.state, hasWarning: h.hasWarning, isMarketExit: belowDays === RULES.marketExitDays });
-      }
+      if (i !== undefined) updateHolding(h, i, belowDays);
       equity += h.shares * h.close;
     }
     for (const h of rebounds.values()) {
@@ -282,8 +275,9 @@ const toTrade = (h) => ({
  * @param restricted 正在被處置的股票：代號 → 處置到哪一天
  * @param chips 籌碼歷史（chips.mjs）；沒有的話全部當成「普通」
  * @param revenue 每月營收（revenue.mjs）；沒有的話不判斷營收轉弱
+ * @param previous 上一次公布的操作單，從它的帳本接著算；沒有就從頭模擬
  */
-export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null) {
+export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null, previous = null) {
   const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map((s) => prepare(s, chips, revenue));
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
@@ -300,7 +294,8 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   );
   const dates = days.map((d) => d.date);
 
-  const main = simulate(days);
+  const book = openBook(previous, prepared, days);
+  const main = book ? simulate(book.days, undefined, book.start) : simulate(days);
   // 每次隨機漏掉 15% 的股票，跑很多次取中間成績，避免只是剛好買到某幾檔；excluded 是完全不買的股票
   const manyRuns = (excluded) => {
     const runs = Array.from({ length: RUNS }, (_, run) => {
@@ -331,7 +326,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     };
   });
 
-  const closed = main.closed.map(toTrade).sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
+  const closed = [...main.closed.map(toTrade), ...(book?.closed ?? [])].sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
   const lastDay = market.closes.length - 1;
   const reboundTrades = closed.filter((t) => t.exitReason === 'REBOUND').map((t) => t.returnPercent);
   const rebound = {
@@ -359,8 +354,10 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const scale = market.closes.at(-1) / marketCloses.at(-1);
   // 定案日以前是回測（看過那段歷史才選的規則），以後的成績才看得出準不準
   const decided = Math.max(0, dates.findLastIndex((d) => d <= RULES.decidedOn));
-  const growth = (list) => round((list.at(-1) / list[decided] - 1) * 100, 1);
+  const passed = dates.length - main.curve.length; // 帳本裡已經走過的天數
+  const decidedEquity = decided < passed ? previous.book.decidedEquity : main.curve[decided - passed];
   const marketCurve = marketCloses.slice(-dates.length);
+  const growth = (now, before) => round((now / before - 1) * 100, 1);
   return {
     startDate: dates[0],
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,
@@ -382,6 +379,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
       best: best ? { code: best.code, name: best.name, returnPercent: best.returnPercent, annualWithout: manyRuns(best.code)('annualPercent', 0.5) } : null,
     },
     marketStats: curveStats(dates, marketCurve),
-    live: { days: dates.length - 1 - decided, percent: growth(main.curve), marketPercent: growth(marketCurve) },
+    live: { days: dates.length - 1 - decided, percent: growth(main.equity, decidedEquity), marketPercent: growth(marketCurve.at(-1), marketCurve[decided]) },
+    book: { ...writeBook(main, dates.at(-1), decidedEquity), changed: book?.changed ?? [] },
   };
 }

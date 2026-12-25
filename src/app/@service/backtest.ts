@@ -27,6 +27,7 @@ import type {
   TradeSide,
 } from '../models/backtest.model';
 import type { StockHistory } from '../models/triple-signal.model';
+import { TIE } from './triple-signal.ts';
 
 const LOCKED_PERCENT = 9.5; // 收盤漲超過這個 % 當作鎖漲停，買不到
 const COST = { feePercent: 0.1425, taxPercent: 0.3, slippagePercent: 0.1 };
@@ -115,10 +116,10 @@ export function runBacktest(
     const trailingAt = (i: number) =>
       best * (1 - (sign * (config.trailingPercent - (bars.warned?.[i] ? config.warningTightenPercent : 0))) / 100);
     let trailing = best * (1 - (sign * config.trailingPercent) / 100);
-    const isTrailing = () => sign * (trailing - stopLoss) > 0;
+    const isTrailing = () => sign * (trailing - stopLoss) > stopLoss * TIE; // 兩個價格剛好一樣時算停損
     const stop = () => (isTrailing() ? trailing : stopLoss);
-    // 剛好跌到出場價也要算；Yahoo 的還原價有極小的誤差，所以放寬百萬分之一
-    const isHit = (price: number) => sign * (price - stop()) <= entry * 1e-6;
+    /** 碰到出場價了（剛好等於也算） */
+    const isHit = (price: number) => sign * (price - stop()) <= stop() * TIE;
 
     let exitIndex = -1;
     let exitPrice: number | null = null;

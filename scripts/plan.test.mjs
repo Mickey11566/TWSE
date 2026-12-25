@@ -357,3 +357,22 @@ test('收盤鎖漲停買不到，改買下一檔；只有盤中碰到漲停、�
   const opened = firstBuy((h, last) => (h.highs[last] = h.closes[last - 1] * 1.1));
   assert.ok(codes(opened.holdings).includes('101'));
 });
+
+test('剛好等於門檻的日子，不會因為 Yahoo 還原價的微小浮動，這次算、下次不算', () => {
+  /** 最後一天的還原係數差千萬分之六 */
+  const shaken = (closes, noise) => {
+    const s = stock(1, {}, closes);
+    s.history.adjusts = s.history.adjusts.map((a, i) => (i === DAYS - 1 ? a * (1 + noise) : a));
+    return s;
+  };
+  const both = (run) => [run(6e-7), run(-6e-7)];
+  // 剛好離一年高點 5%：算在 5% 以內
+  const near = [...new Array(DAYS - 40).fill(90), ...new Array(39).fill(100), 95];
+  near.splice(DAYS - 30, 29, ...new Array(29).fill(94)); // 月線要在 95 以下
+  assert.deepEqual(both((noise) => codes(buildPlan([shaken(near, noise)], upMarket).candidates)), [['1'], ['1']]);
+  // 從最高 200 剛好跌到 170：回落 15%，算跌破
+  const flat = rising.map((c, i) => (i < 241 ? c : i < DAYS - 1 ? 200 : 170));
+  flat[241] = 130;
+  for (let i = 242; i < 300; i++) flat[i] = Math.min(200, 130 * 1.01 ** (i - 241)); // 慢慢漲，才不會變成「漲太多」的警訊
+  assert.deepEqual(both((noise) => buildPlan([shaken(flat, noise)], upMarket).holdings.map((h) => [h.stopPrice, h.waitedDays])), [[[170, 0]], [[170, 0]]]);
+});

@@ -38,6 +38,12 @@ test('某個來源落後、讀不到日期，或全部落後大盤，都會說�
   assert.equal(findProblems(data({ market: '2026/12/28' })).length, 6);
 });
 
+test('以前的資料被修正，讓持股的出場價和公布過的不同', () => {
+  const changed = [{ code: '4961', name: '天鈺', date: '2026/12/24', before: 162.36, after: 160.72 }];
+  assert.match(findProblems(data({ plan: { dataDate: '2026/12/24', book: { changed } } }))[0], /4961 天鈺 的出場價從 2026\/12\/24 公布的 162.36 變成 160.72/);
+  assert.deepEqual(findProblems(data({ plan: { dataDate: '2026/12/24', book: { changed: [] } } })), []);
+});
+
 test('還是初版', () => {
   const problems = findProblems(data({ meta: { date: '2026-12-24', final: false, foreign_date: '2026-12-23' }, signals: { date: '2026-12-24', inst_final: false } }));
   assert.deepEqual(problems.map((p) => p.slice(0, 4)), ['法人資料', '鉅額權證']);

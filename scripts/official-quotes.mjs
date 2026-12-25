@@ -3,11 +3,18 @@
 const MI_INDEX = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX';
 const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK';
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
-/** 以前的交易日裡，Yahoo 每一檔都沒列的；2026/12/24 用證交所 2021 年以後的清單核對過，只有這天 */
-const KNOWN_MISSING = ['2021/04/06'];
 
 const number = (text) => Number(String(text).replaceAll(',', ''));
 const chartOf = (json) => json?.chart?.result?.[0];
+/** quotes-seed.json：以前 Yahoo 漏掉、或照抄前一天的（股票, 日期），用證交所的行情存起來，不用每次部署都問 → 日期 → 代號 → 行情 */
+export const readSeed = (json) =>
+  new Map(
+    Object.entries(json).map(([date, rows]) => [
+      date,
+      new Map(Object.entries(rows).map(([code, [open, high, low, close, volume, previousClose]]) => [code, { open, high, low, close, volume, previousClose }])),
+    ]),
+  );
+
 /** 時間戳 → 台灣日期 YYYY/MM/DD */
 const twDate = (seconds) => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 10).replaceAll('-', '/');
 
@@ -25,13 +32,20 @@ export async function loadTradingDays(months, getJson, waitMs = WAIT_MS) {
   return days;
 }
 
-/** Yahoo 漏掉的日子：有列日期卻沒有收盤價的，加上 tradingDays 裡連日期都沒列的 */
+/** Yahoo 漏掉的日子：有列日期卻沒有收盤價的，加上 tradingDays 裡連日期都沒列的。更早的已經存在 quotes-seed.json */
 export function missingDates(json, tradingDays = []) {
   const chart = chartOf(json);
   const closes = chart?.indicators?.quote?.[0]?.close ?? [];
   const dates = (chart?.timestamp ?? []).map(twDate);
-  const absent = [...KNOWN_MISSING, ...tradingDays].filter((date) => date > dates[0] && !dates.includes(date));
+  const absent = tradingDays.filter((date) => date > dates[0] && !dates.includes(date));
   return [...dates.filter((_, i) => !(closes[i] > 0)), ...absent];
+}
+
+/** Yahoo 最新一個有股價的日子；skip 是不算的日子（休市、今天還沒收盤） */
+export function newestDate(json, skip) {
+  const chart = chartOf(json);
+  const closes = chart?.indicators?.quote?.[0]?.close ?? [];
+  return (chart?.timestamp ?? []).map(twDate).findLast((date, i) => closes[i] > 0 && !skip.includes(date));
 }
 
 /**
@@ -97,21 +111,27 @@ export function parseQuotes(json) {
   );
 }
 
-/** 依序抓幾天的行情：日期 → 代號 → 開高低收量；抓不到、休市、還沒公布的那天就跳過，不影響其他天 */
+/**
+ * 依序抓幾天的行情：日期 → 代號 → 開高低收量；證交所說沒有資料的（休市、還沒公布）就跳過
+ * 連不上、或一直給錯的報表就丟出錯誤：少了一天，均線、最高價、出場價都會算錯，寧可先不更新
+ */
 export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
   const quotes = new Map();
   for (const date of dates) {
+    let error = null;
     for (let tries = 0; tries < 2 && !quotes.has(date); tries++) {
       try {
+        error = null;
         const report = await getJson(`${MI_INDEX}?date=${date.replaceAll('/', '')}&type=ALLBUT0999&response=json`);
         checkReportDate(report, date);
         const rows = parseQuotes(report);
         if (rows.size) quotes.set(date, rows);
       } catch (e) {
-        console.warn(`::warning::${date} 的證交所行情抓不到：${e.message}`);
+        error = e;
       }
       await new Promise((r) => setTimeout(r, waitMs));
     }
+    if (error) throw new Error(`${date} 的證交所行情抓不到：${error.message}`);
   }
   return quotes;
 }

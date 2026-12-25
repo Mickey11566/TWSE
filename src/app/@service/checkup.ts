@@ -6,7 +6,7 @@
  */
 import { dailyChips } from './chip-history';
 import { isChipStale } from './data-freshness';
-import { closeDay, holdingWarnings, startHolding, stopBasis } from './holding-rule';
+import { closeDay, holdingWarnings, isAtOrBelow, isLosing, startHolding, stopBasis } from './holding-rule';
 import { PLAN_RULES as RULES, trailingPercentOf } from './plan-rules';
 import { dailyRevenueGrowth } from './revenue-history';
 import { isTradingNow } from './triple-signal';
@@ -150,7 +150,7 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
   for (let i = entry; i <= last; i++) {
     const close = closes[i] * adjusts[i];
     // 該賣卻還抱著，後來漲回出場價之上：重新算續抱
-    if (stopSignal !== null && close > h.stop) {
+    if (stopSignal !== null && !isAtOrBelow(close, h.stop)) {
       h.breach = null;
       h.exitReason = null;
       missedSignal = stopSignal;
@@ -161,10 +161,10 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     if (h.exitReason) stopSignal ??= i;
 
     const weak = weakPeriodAt(fullDates[i]);
-    const isLosing = close < h.price;
-    if (weak?.from === fullDates[i] && isLosing) marketSignal = i;
+    const isLoss = isLosing(close, h.price);
+    if (weak?.from === fullDates[i] && isLoss) marketSignal = i;
     if (stopSignal !== null) marketSignal = null; // 已經跌破出場價該賣了，看那個就好
-    if (marketSignal !== null && (!weak || !isLosing || i - marketSignal > MARKET_LATE_DAYS)) {
+    if (marketSignal !== null && (!weak || !isLoss || i - marketSignal > MARKET_LATE_DAYS)) {
       missedSignal = marketSignal;
       marketSignal = null;
     }

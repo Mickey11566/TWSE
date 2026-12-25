@@ -345,6 +345,7 @@
                       {{ h.stopPrice | number }}
                       @if (h.exitReason) { <span class="ml-1 rounded bg-[#1d6b47] px-1.5 py-0.5 font-sans text-2xs font-bold text-white">要賣了</span> }
                       @if (isWaiting(h)) { <span class="ml-1 rounded bg-[#8a5a00] px-1.5 py-0.5 font-sans text-2xs font-bold text-white">等收紅</span> }
+                      @if (changedStops().get(h.code); as c) { <p class="mt-0.5 font-sans text-2xs font-bold text-amber-900">{{ c.date }} 公布 {{ c.before | number }}，資料修正過</p> }
                     </td>
                     <td class="px-3 py-1.5 text-left text-xs">
                       @if (h.chip; as chip) {

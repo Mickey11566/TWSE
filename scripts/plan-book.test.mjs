@@ -1,0 +1,113 @@
+// 執行：npm run test:scripts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
+import { buildPlan } from './plan.mjs';
+import { hasBook, isGone } from './plan-book.mjs';
+
+const DAYS = 330;
+const fullDates = [];
+for (let day = Date.UTC(2024, 0, 1); fullDates.length < DAYS; day += 86_400_000) {
+  const date = new Date(day);
+  if (date.getUTCDay() % 6) fullDates.push(date.toISOString().slice(0, 10).replaceAll('-', '/'));
+}
+/** 每天漲 0.1%，所以一直貼近一年高點；fallAt 那天跌到 rate 倍，之後每天漲 1%（紅K） */
+const closesOf = (fallAt = DAYS, rate = 1) =>
+  Array.from({ length: DAYS }, (_, i) => (i < fallAt ? 100 * 1.001 ** i : 100 * 1.001 ** (fallAt - 1) * rate * 1.01 ** (i - fallAt)));
+const history = (closes, volatility = 3) => ({
+  closes,
+  opens: closes.map((c, i) => (closes[i - 1] ?? c) * 1.001),
+  highs: closes.map((c, i) => Math.max(c, (closes[i - 1] ?? c) * 1.001)),
+  lows: closes.map((c, i) => Math.min(c, (closes[i - 1] ?? c) * 1.001)),
+  volumes: closes.map(() => 1_000_000),
+  adjusts: closes.map(() => 1),
+  volatility: closes.map(() => volatility),
+  fullDates,
+});
+const market = history(closesOf());
+/** 15 檔，代號越小越優先；其中 105 在第 300 天大跌，會被賣掉、換成下一檔 */
+const stocks = Array.from({ length: 15 }, (_, i) => ({
+  code: String(101 + i),
+  name: `測試${101 + i}`,
+  history: history(closesOf(i === 4 ? 300 : DAYS, 0.8), 2 + i),
+}));
+
+/** 只看得到第 count 天以前的資料 */
+const cut = (h, count) => Object.fromEntries(Object.entries(h).map(([key, list]) => [key, list.slice(0, count)]));
+const planOn = (count, previous, list = stocks) =>
+  JSON.parse(JSON.stringify(buildPlan(list.map((s) => ({ ...s, history: cut(s.history, count) })), cut(market, count), undefined, null, null, previous)));
+/** 從第 from 天起，每天接著前一天公布的算到第 to 天 */
+const follow = (from, to, list = stocks) => {
+  let plan = planOn(from);
+  for (let count = from + 1; count <= to; count++) plan = planOn(count, plan, list);
+  return plan;
+};
+const withoutBook = ({ book, ...plan }) => plan;
+const codes = (list) => list.map((s) => s.code);
+
+test('資料沒有變動時：接著帳本算和從頭模擬完全一樣，買賣都有發生', () => {
+  const plan = follow(296, 312);
+  assert.deepEqual(withoutBook(plan), withoutBook(planOn(312)));
+  assert.deepEqual(plan.closed.map((t) => [t.code, t.exitReason]), [['105', 'STOP']]);
+  assert.deepEqual([codes(plan.holdings).includes('105'), codes(plan.holdings).includes('113'), plan.book.changed], [false, true, []]);
+});
+
+test('同一天重算一次：持股不變，明天要做的事用最新的資料', () => {
+  const first = planOn(300);
+  const again = planOn(300, first);
+  assert.deepEqual(again, first);
+});
+
+test('以前買過、已經賣掉的股票下市：持股和歷史紀錄都不變', () => {
+  const before = follow(296, 312);
+  const left = stocks.filter((s) => s.code !== '105');
+  const after = planOn(313, before, left);
+  assert.deepEqual([codes(after.holdings), after.closed], [codes(before.holdings), before.closed]);
+  assert.deepEqual(after.holdings.map((h) => h.entryDate), before.holdings.map((h) => h.entryDate));
+  // 從頭重算的話，一開始就會買到別檔，113 的買進日期也會不同
+  assert.notDeepEqual(planOn(313, null, left).closed, before.closed);
+});
+
+test('舊股價被修正：昨天公布的持股還在，不會變成早就賣掉', () => {
+  const before = planOn(320);
+  const fixed = stocks.map((s) => (s.code === '101' ? { ...s, history: history(closesOf(310, 0.8), 2) } : s)); // 第 310 天其實大跌過
+  const after = planOn(321, before, fixed);
+  assert.ok(codes(after.holdings).includes('101'));
+  assert.deepEqual(after.closed, before.closed);
+  // 標出是哪一檔、出場價從多少變多少；從頭模擬的話，這檔早就不見了
+  const [published] = before.holdings;
+  assert.deepEqual(after.book.changed.map((c) => [c.code, c.date, c.before]), [['101', fullDates[319], published.stopPrice]]);
+  assert.notEqual(after.book.changed[0].after, published.stopPrice);
+  assert.equal(codes(planOn(321, null, fixed).holdings).includes('101'), false);
+  assert.deepEqual(planOn(321, after, fixed).book.changed, after.book.changed); // 同一天再部署一次，提醒還在
+});
+
+test('手上的股票下市：用最後的價格結清，錢拿回來', () => {
+  const before = planOn(320);
+  const gone = before.holdings[0];
+  const after = planOn(321, before, stocks.filter((s) => s.code !== gone.code));
+  const [sold, ...others] = after.closed;
+  assert.deepEqual([sold.code, sold.exitReason, sold.exitPrice, sold.returnPercent], [gone.code, 'DELISTED', gone.lastPrice, gone.returnPercent]);
+  assert.deepEqual(others, before.closed);
+  assert.ok(after.cashPercent > before.cashPercent);
+  assert.equal(after.holdings.length, before.holdings.length - 1);
+});
+
+test('只是一時抓不到，不能當成下市', () => {
+  assert.equal(isGone({ seen: fullDates.at(-2) }, fullDates), false);
+  assert.equal(isGone({ seen: fullDates.at(-7) }, fullDates), true);
+});
+
+test('規則改過：帳本不能接著用，從頭模擬', () => {
+  const plan = planOn(300);
+  assert.equal(hasBook(plan), true);
+  const original = PLAN_RULES.slots;
+  try {
+    PLAN_RULES.slots = 6;
+    assert.equal(hasBook(plan), false);
+    assert.equal(planOn(301, plan).holdings.length, 6);
+  } finally {
+    PLAN_RULES.slots = original;
+  }
+  assert.deepEqual([hasBook(null), hasBook({ holdings: [] })], [false, false]); // 以前的檔案沒有帳本
+});

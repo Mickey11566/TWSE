@@ -44,6 +44,7 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
     .map(([name, date]) => `${name}只到 ${date || '（讀不到日期）'}，最近的交易日是 ${day}`);
   const check = (isBad, text) => isBad && problems.push(text);
 
+  for (const c of plan.book?.changed ?? []) problems.push(`操作單 ${c.code} ${c.name} 的出場價從 ${c.date} 公布的 ${c.before} 變成 ${c.after}，以前的資料被修正過，請確認哪個對`);
   check(!meta.final, `法人資料還是初版（外資持股到 ${meta.foreign_date}）`);
   check(!signals.inst_final, '鉅額權證用的法人買賣超還是初版，不含鉅額交易');
 

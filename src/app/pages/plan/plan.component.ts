@@ -48,7 +48,7 @@ const comma = (value: number) => value.toLocaleString('en-US');
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
 const WORST = { months: 14, period: '2018/06～2019/08', losingYears: 2, years: 19, worst12Months: '-12%', losingStreak: 10, worstDay: '-8.1%', worstDrawdown: '-23%', worstTrade: '-28%' };
 
-const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿' };
+const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿', DELISTED: '下市' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
 
 /** 操作單：照規則每天要買什麼、賣什麼，以及一份從空手開始的模擬持股 */
@@ -121,6 +121,9 @@ export class PlanComponent {
   readonly reboundSells = computed(() => this.data()?.rebound?.holdings.filter((h) => h.isLeaving) ?? []);
   readonly reboundBuys = computed(() => this.data()?.rebound?.candidates.filter((c) => c.action === 'BUY') ?? []);
   readonly isIdle = computed(() => [this.sells(), this.waits(), this.buys(), this.reboundSells(), this.reboundBuys()].every((list) => !list.length));
+
+  /** 以前的資料被修正，出場價和之前公布的不同；平常是空的 */
+  readonly changedStops = computed(() => new Map((this.data()?.book?.changed ?? []).map((c) => [c.code, c])));
 
   readonly closedPageSize = 20;
   readonly closedLimit = signal(this.closedPageSize);

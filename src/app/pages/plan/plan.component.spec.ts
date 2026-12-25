@@ -63,6 +63,18 @@ describe('PlanComponent', () => {
     expect(text).not.toContain('不用動作。');
   });
 
+  it('以前的資料被修正，出場價和公布過的不同：在那一檔寫原本公布多少；已出場的寫得出下市', () => {
+    const book = { key: 'k', date: '2026/01/05', cash: 0.4, decidedEquity: 1, positions: [] };
+    const changed = [{ code: '1000', name: '改過的', date: '2026/01/02', before: 91.5, after: 90 }];
+    const sold = { code: '5000', name: '下市的', entryDate: '2025/10/01', entryPrice: 50, exitDate: '2026/01/02', exitPrice: 55, returnPercent: 9.2, exitReason: 'DELISTED' as const };
+    const text = render({ ...plan, holdings: [holding('改過的', null)], closed: [sold], book: { ...book, changed } });
+    expect(text).toContain('902026/01/02公布91.5，資料修正過');
+    expect(text).toContain('下市的');
+    expect(text).toMatch(/\+9\.2%.*下市/);
+    TestBed.resetTestingModule();
+    expect(render({ ...plan, book: { ...book, changed: [] } })).not.toContain('資料修正過');
+  });
+
   it('有警訊的持股和候選股都標出是哪一種，並說明四種警訊', () => {
     const text = render({
       ...plan,

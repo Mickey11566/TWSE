@@ -25,6 +25,12 @@ export const TRIPLE_SIGNAL_CONFIG = {
   minVolumeLots: 500, // 最低成交量（張），設 0 關閉
 };
 
+/**
+ * 比較還原股價時容許的誤差：Yahoo 的還原價每次抓會差千萬分之幾，剛好等於門檻的日子（例如 200 跌到 170，正好回落 15%）
+ * 會時算時不算，後面的買賣就整串不同。剛好等於的固定當作：5% 以內算有、跌到出場價算有、「超過幾 %」不算
+ */
+export const TIE = 1e-5;
+
 /** 進場濾網：收盤要靠近一年來的最高點（作多）或最低點（作空），幾 % 以內才算 */
 export const YEAR_FILTER = { days: 240, nearPercent: { LONG: 5, SHORT: 10 } };
 
@@ -184,8 +190,8 @@ export function priceWarnings(
     const low = Math.min(lows[i], closes[i]);
     return closes[i] - low < (Math.max(highs[i], closes[i]) - low) * climax.closePosition;
   };
-  const climaxDay = lastHit(closes.length, (i) => i >= climax.highDays && isHuge(i, climax.volumeTimes) && tops[i] >= highest[i] && isLowerHalf(i));
-  const plungeDay = lastHit(closes.length, (i) => i > 20 && isHuge(i, plunge.volumeTimes) && (prices[i] / prices[i - 1] - 1) * 100 < -plunge.dropPercent);
+  const climaxDay = lastHit(closes.length, (i) => i >= climax.highDays && isHuge(i, climax.volumeTimes) && tops[i] >= highest[i] * (1 - TIE) && isLowerHalf(i));
+  const plungeDay = lastHit(closes.length, (i) => i > 20 && isHuge(i, plunge.volumeTimes) && (prices[i] / prices[i - 1] - 1) * 100 < -plunge.dropPercent - TIE * 100);
 
   return (i) => {
     const warnings: PriceWarning[] = [];
@@ -359,8 +365,8 @@ function tripleSignalAt(
   // 進場濾網：靠近一年高點（作多）或低點（作空）
   const fromYearHigh = (1 - adjustedCloses[i] / yearHigh[i]) * 100;
   const fromYearLow = (adjustedCloses[i] / yearLow[i] - 1) * 100;
-  const isNearYearHigh = fromYearHigh < YEAR_FILTER.nearPercent.LONG;
-  const isNearYearLow = fromYearLow < YEAR_FILTER.nearPercent.SHORT;
+  const isNearYearHigh = fromYearHigh < YEAR_FILTER.nearPercent.LONG + TIE * 100;
+  const isNearYearLow = fromYearLow < YEAR_FILTER.nearPercent.SHORT + TIE * 100;
 
   // 成交量門檻（1 張 = 1000 股）
   const volumeLots = Math.floor(volumeShares / 1000);

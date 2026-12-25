@@ -4,7 +4,7 @@
  * 數字在 plan-rules.ts；Node 會直接執行這個檔，所以不要 import Angular
  */
 import { PLAN_RULES as RULES, trailingPercentOf } from './plan-rules.ts';
-import { calcSMA, priceWarnings } from './triple-signal.ts';
+import { calcSMA, priceWarnings, TIE } from './triple-signal.ts';
 import type { ChipState, HoldingDay, HoldingState, PlanHolding, PlanWarning, WeakPeriod } from '../models/plan.model';
 import type { StockHistory } from '../models/triple-signal.model';
 
@@ -12,6 +12,11 @@ import type { StockHistory } from '../models/triple-signal.model';
 const lossPrice = (price: number) => price * (1 - RULES.stopLossPercent / 100);
 /** 移動停利價：從最高收盤價回落幾 % 就賣，看當天的籌碼狀態和有沒有警訊 */
 const trailingPrice = (high: number, state: ChipState, hasWarning: boolean) => high * (1 - trailingPercentOf(state, hasWarning) / 100);
+
+/** 跌到這個價格了（剛好等於也算） */
+export const isAtOrBelow = (close: number, price: number) => close <= price * (1 + TIE);
+/** 比買進價低；剛好等於不算賠 */
+export const isLosing = (close: number, price: number) => close < price * (1 - TIE);
 
 /** 剛買進；股價都用還原股價（含股利） */
 export function startHolding(price: number): HoldingState {
@@ -25,13 +30,13 @@ export function closeDay(h: HoldingState, { open, close, chipState, hasWarning, 
     h.breach.waited++;
     const isRed = close > open;
     if (isRed || h.breach.waited >= RULES.exitWaitDays) h.exitReason = h.breach.reason;
-  } else if (!h.breach && close <= h.stop) {
-    h.breach = { reason: close <= lossPrice(h.price) ? 'STOP' : 'TRAILING', waited: 0 };
+  } else if (!h.breach && isAtOrBelow(close, h.stop)) {
+    h.breach = { reason: isAtOrBelow(close, lossPrice(h.price)) ? 'STOP' : 'TRAILING', waited: 0 };
   }
   h.high = Math.max(h.high, close);
   h.stop = Math.max(h.stop, trailingPrice(h.high, chipState, hasWarning)); // 只升不降
   // 大盤在季線下滿一定天數，還在賠錢的不等了
-  if (isMarketExit && close < h.price) h.exitReason ??= 'MARKET';
+  if (isMarketExit && isLosing(close, h.price)) h.exitReason ??= 'MARKET';
 }
 
 /** 出場價是怎麼來的：買進價、最高收盤價，或之前停利較緊時提高過 */
