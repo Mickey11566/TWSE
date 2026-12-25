@@ -3,8 +3,9 @@ name: Check live data
 # 每天早上檢查昨晚的資料有沒有更新、合不合理。有問題會失敗，GitHub 會寄信；不會改任何東西
 on:
   schedule:
-    # 台灣週二到週六 06:07（檢查前一晚）。GitHub 排程可能晚幾小時
-    - cron: '7 22 * * 1-5'
+    # 台灣週二到週六 01:07（檢查前一晚；最晚的資料 22:20 就到齊）。
+    # GitHub 排程實測都晚 6～7 小時，所以實際上是早上 7、8 點跑
+    - cron: '7 17 * * 1-5'
   workflow_dispatch:
 
 permissions:
