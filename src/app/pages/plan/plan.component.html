@@ -64,6 +64,7 @@
                 <app-stock-link [code]="c.code" [name]="c.name" />
                 <span class="ml-1 text-xs text-muted">參考價 <b class="font-mono text-body">{{ c.lastPrice | number }}</b>，投入總資金的 {{ c.buyPercent ?? c.weightPercent }}%@if (c.buyPercent < c.weightPercent - 0.1) {（現金不夠，原本建議 {{ c.weightPercent }}%）}</span>
                 @if (c.restrictedUntil) { <p class="mt-1 text-xs font-bold text-amber-900">處置中到 {{ c.restrictedUntil }}，很難買到。跳過，改買排名下一檔「先等」的。</p> }
+                @if (isExDay(d, c)) { <p class="mt-1 text-xs text-muted">那天除權息，股價會少掉股利的部分，比參考價低是正常的。</p> }
               </li>
             }
             @for (h of waits(); track h.code) {
@@ -83,6 +84,11 @@
               <li>參考價是資料基準日的收盤價，不用等到這個價格；過去約八成的成交價差在 3% 以內。收盤鎖漲停買不到，就買下一檔「先等」的。</li>
               <li>比例看股票穩不穩，越穩買越多；算法在下面「今天的排名」。</li>
             </ul>
+          }
+        }
+        @for (h of d.holdings; track h.code) {
+          @if (isExDay(d, h)) {
+            <p class="mt-2 text-xs text-body"><app-stock-link [code]="h.code" [name]="h.name" /> 那天除權息：股價會少掉股利的部分，出場價晚上也會跟著調低，不是下跌。</p>
           }
         }
       </section>
@@ -353,6 +359,7 @@
                         <p class="mt-0.5 text-2xs text-muted">{{ chipDetail(chip) }}</p>
                       }
                       @for (w of h.warnings; track w.type) { <p class="mt-0.5 text-2xs font-bold text-amber-900">{{ warningText(w) }}</p> }
+                      @if (h.exDate) { <p class="mt-0.5 text-2xs text-muted">{{ h.exDate.slice(5) }} 除權息</p> }
                     </td>
                     <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
                     <td class="px-3 text-right font-mono">{{ h.entryPrice | number }}</td>

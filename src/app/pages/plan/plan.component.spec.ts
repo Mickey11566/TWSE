@@ -53,6 +53,18 @@ describe('PlanComponent', () => {
     expect(text).toContain('不買大賺的剩+20.0%');
   });
 
+  it('下個交易日除權息的持股和買單，先說清楚不是下跌；還沒到的只標日期', () => {
+    const text = render({
+      ...plan,
+      holdings: [{ ...holding('明天除息的', null), exDate: '2026/01/06' }, { ...holding('下週除息的', null), code: '1001', exDate: '2026/01/13' }],
+      candidates: [{ ...candidate('2000', '要買的', 'BUY'), exDate: '2026/01/06' }],
+    });
+    expect(text).toContain('明天除息的1000那天除權息：股價會少掉股利的部分');
+    expect(text).toContain('比參考價低是正常的');
+    expect(text).not.toContain('下週除息的1001那天除權息');
+    expect(text).toContain('01/13除權息');
+  });
+
   it('跌破出場價還在等收紅的：寫先不賣和等了幾天，不算要賣', () => {
     const waiting: PlanHolding = { ...holding('等收紅的', null), waitedDays: 1 };
     const text = render({ ...plan, holdings: [waiting], candidates: [] });

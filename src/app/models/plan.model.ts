@@ -85,6 +85,7 @@ export interface PlanHolding {
   exitReason: PlanExitReason | null; // 有值代表下個交易日開盤要賣
   waitedDays?: number | null; // 已經跌破出場價、在等收紅，等了幾個交易日（跌破當天是 0）；沒跌破或要賣了是 null
   warnings?: PlanWarning[]; // 今天有哪些警訊，停利縮緊中；舊資料沒有
+  exDate?: string | null; // 下一次除權息是哪天；還沒公布是 null，舊資料沒有
   chip?: PlanChip; // 舊資料沒有
 }
 
@@ -101,6 +102,7 @@ export interface PlanCandidate {
   restrictedUntil: string | null; // 處置到哪一天（撮合變慢、要先付錢，很難買）；沒被處置是 null
   chip?: PlanChip; // 舊資料沒有
   warnings?: PlanWarning[]; // 舊資料沒有
+  exDate?: string | null; // 下一次除權息是哪天；舊資料沒有
 }
 
 /** 已出場的交易 */

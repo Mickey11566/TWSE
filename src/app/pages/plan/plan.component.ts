@@ -105,6 +105,11 @@ export class PlanComponent {
     return shortDate(nextTradingDay(dataDate));
   }
 
+  /** 下個交易日剛好是這檔的除權息日 */
+  isExDay({ dataDate }: PlanData, { exDate }: Pick<PlanHolding, 'exDate'>): boolean {
+    return exDate === nextTradingDay(dataDate);
+  }
+
   /** 籌碼資料太久沒更新 */
   readonly isChipStale = computed(() => {
     const plan = this.data();
