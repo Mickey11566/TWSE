@@ -184,7 +184,7 @@ export interface StopChange {
 export interface PlanBook {
   key: string; // 規則的版本；規則改過就從頭模擬
   date: string;
-  since?: string; // 帳本從哪天開始記；舊資料沒有
+  since?: string | null; // 帳本從哪天開始記；null 是不知道，舊資料沒有
   cash: number;
   decidedEquity: number; // 規則定案日的總資金
   positions: PlanPosition[];

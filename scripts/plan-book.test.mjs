@@ -1,9 +1,10 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
+import { PLAN_RULES, PLAN_SIZING } from '../src/app/@service/plan-rules.ts';
+import { PRICE_WARNING } from '../src/app/@service/triple-signal.ts';
 import { buildPlan } from './plan.mjs';
-import { hasBook, isGone, neededCodes } from './plan-book.mjs';
+import { BUY_COST, hasBook, isGone, neededCodes } from './plan-book.mjs';
 
 const DAYS = 330;
 const fullDates = [];
@@ -71,7 +72,7 @@ test('帳本記得從哪天開始：接著算不會變，從頭模擬就是當�
   const first = planOn(300);
   assert.deepEqual([first.book.since, planOn(301, first).book.since, planOn(301).book.since], [fullDates[299], fullDates[299], fullDates[300]]);
   const { since, ...old } = first.book; // 以前的帳本沒有這個欄位
-  assert.equal(planOn(301, { ...first, book: old }).book.since, fullDates[299]);
+  assert.equal(planOn(301, { ...first, book: old }).book.since, null);
 });
 
 test('一定要有股價的：手上的、昨晚公布要買的；停止交易買不到的、同一天重算的不用等', () => {
@@ -124,6 +125,47 @@ test('舊股價被修正：昨天公布的持股還在，不會變成早就賣�
   assert.deepEqual(planOn(321, after, fixed).book.changed, after.book.changed); // 同一天再部署一次，提醒還在
 });
 
+test('出場價差 0.2% 以內是四捨五入，不算被修正；公布要賣、重算卻不用賣的算', () => {
+  const before = planOn(320);
+  const published = (patch) => ({ ...before, holdings: before.holdings.map((h, i) => (i ? h : { ...h, ...patch(h) })) });
+  const changed = (plan) => planOn(321, plan).book.changed.map((c) => c.code);
+  assert.deepEqual(changed(published((h) => ({ stopPrice: h.stopPrice * 1.001 }))), []);
+  assert.deepEqual(changed(published((h) => ({ stopPrice: h.stopPrice * 1.01 }))), ['101']);
+  const leaving = published(() => ({ exitReason: 'STOP' }));
+  assert.deepEqual(changed(leaving), ['101']);
+  assert.ok(!codes(planOn(321, leaving).holdings).includes('101')); // 公布過要賣，就照公布的賣
+});
+
+test('同一天重算：舊資料被修正過也不標，要不要賣用最新的資料決定', () => {
+  const before = planOn(320);
+  const fixed = stocks.map((s) => (s.code === '101' ? { ...s, history: history(closesOf(310, 0.8), 2) } : s));
+  const again = planOn(320, before, fixed);
+  assert.deepEqual(again.book.changed, []);
+  assert.notEqual(again.holdings.find((h) => h.code === '101').stopPrice, before.holdings[0].stopPrice);
+});
+
+test('大盤剛跌到季線下，同一天重算也不叫人買', () => {
+  const weak = history(closesOf(319, 0.8)); // 最後一天大跌
+  const on = (previous) => JSON.parse(JSON.stringify(buildPlan(stocks.map((s) => ({ ...s, history: cut(s.history, 320) })), cut(weak, 320), undefined, null, null, previous)));
+  const first = on();
+  assert.deepEqual([first.market.isUp, first.candidates.filter((c) => c.action === 'BUY')], [false, []]);
+  assert.deepEqual(on(first), first);
+});
+
+test('帳本那天剛好除息：昨天公布的出場價換算後一樣，不算被修正', () => {
+  const day = 318; // 這天除息 3%，前面的還原係數變小
+  const paid = stocks.map((s) => (s.code === '101' ? { ...s, history: { ...s.history, adjusts: s.history.adjusts.map((_, i) => (i < day ? 0.97 : 1)) } } : s));
+  const before = planOn(day + 1, null, paid);
+  assert.ok(codes(before.holdings).includes('101'));
+  assert.deepEqual(planOn(day + 2, before, paid).book.changed, []);
+});
+
+test('停止交易的股票，帳本記的是最後一次有股價的日子，不是今天', () => {
+  const halted = stocks.map((s) => (s.code === '101' ? { ...s, history: cut(s.history, 317) } : s));
+  const plan = JSON.parse(JSON.stringify(buildPlan(halted.map((s) => ({ ...s, history: cut(s.history, 320) })), cut(market, 320))));
+  assert.deepEqual(['101', '102'].map((code) => plan.book.positions.find((p) => p.code === code).seen), [fullDates[316], fullDates[319]]);
+});
+
 test('持股今天配股：昨天公布的出場價是配股前的水準，換算後一樣，不算被修正', () => {
   const before = planOn(320);
   const { volumes, ...rest } = stocks[0].history;
@@ -146,12 +188,14 @@ test('手上的股票下市：用最後的價格結清，錢拿回來', () => {
   const [sold, ...others] = after.closed;
   assert.deepEqual([sold.code, sold.exitReason, sold.exitPrice, sold.returnPercent], [gone.code, 'DELISTED', gone.lastPrice, gone.returnPercent]);
   assert.deepEqual(others, before.closed);
-  assert.ok(after.cashPercent > before.cashPercent);
+  const { amount } = before.book.positions.find((p) => p.code === gone.code);
+  assert.ok(Math.abs(after.book.cash - (before.book.cash + amount * BUY_COST * (1 + gone.returnPercent / 100))) < 1e-9); // 報酬是和買進的全部成本比，手續費也要算
   assert.equal(after.holdings.length, before.holdings.length - 1);
 });
 
 test('只是一時抓不到，不能當成下市', () => {
   assert.equal(isGone({ seen: fullDates.at(-2) }, fullDates), false);
+  assert.equal(isGone({ seen: fullDates.at(-6) }, fullDates), false); // 剛好 5 個交易日還要等
   assert.equal(isGone({ seen: fullDates.at(-7) }, fullDates), true);
 });
 
@@ -167,4 +211,13 @@ test('規則改過：帳本不能接著用，從頭模擬', () => {
     PLAN_RULES.slots = original;
   }
   assert.deepEqual([hasBook(null), hasBook({ holdings: [] })], [false, false]); // 以前的檔案沒有帳本
+  for (const [rules, key] of [[PLAN_SIZING, 'max'], [PRICE_WARNING, 'farPercent']]) { // 部位大小、警訊的數字也算規則
+    const value = rules[key];
+    try {
+      rules[key] = value * 2;
+      assert.equal(hasBook(plan), false, key);
+    } finally {
+      rules[key] = value;
+    }
+  }
 });

@@ -6,8 +6,10 @@ import {
   isCommonStock,
   isTradingNow,
   isUnsettled,
+  mergeSameDay,
   parseYahooChart,
   priceWarnings,
+  rollingMax,
   yahooHistoryQuery,
 } from './triple-signal';
 import type { StockHistory } from '../models/triple-signal.model';
@@ -159,6 +161,17 @@ describe('股價警訊', () => {
     expect([types(climax(110, 3000), 70), types(climax(100.5, 5000), 70)]).toEqual([[], []]);
   });
 
+  it('60 天新高：連今天看 60 個交易日，更早的高點不算；一年高點是今天和前 240 天', () => {
+    const withOldHigh = (day: number) =>
+      history((h) => {
+        h.highs[70] = 110;
+        h.volumes[70] = 5000;
+        h.highs[day] = 120;
+      });
+    expect([types(withOldHigh(11), 70), types(withOldHigh(10), 70)]).toEqual([[], ['CLIMAX']]);
+    expect([rollingMax([5, 1, 1, 1], 3).at(-1), rollingMax([5, 1, 1, 1, 1], 3).at(-1)]).toEqual([5, 1]);
+  });
+
   it('爆量見頂：收盤剛好在正中間不算下半部；股價換算過、有小數誤差也一樣', () => {
     const middle = (scale: number) =>
       history((h) => {
@@ -231,6 +244,25 @@ describe('股價資料', () => {
     expect(h.startIndex).toBeGreaterThan(300);
     expect(h.fullDates[h.startIndex] >= '2021/12/23').toBeTrue();
     expect(h.fullDates[h.startIndex - 1] < '2021/12/23').toBeTrue();
+  });
+
+  it('Yahoo 把今天列成兩列：合成一天，開盤用前面的、收盤用後面的，高低和成交量取最大範圍', () => {
+    const json = chart(steady(40));
+    const [{ timestamp, indicators }] = json.chart.result;
+    const [quote] = indicators.quote as Record<string, (number | null)[]>[];
+    const add = (list: (number | null)[], value: number | null) => list.push(value);
+    timestamp.push(timestamp.at(-1)! + 4.5 * 3600); // 同一天 13:30
+    add(quote['close'], 103);
+    add(quote['open'], null);
+    add(quote['high'], 104);
+    add(quote['low'], 98);
+    add(quote['volume'], 700);
+    if (indicators.adjclose[0].adjclose.length < 41) add(indicators.adjclose[0].adjclose, 103);
+    const h = parseYahooChart(mergeSameDay(json))!;
+    expect([h.fullDates.length, h.fullDates.at(-1)]).toEqual([40, '2026/12/23']);
+    expect([h.opens, h.highs, h.lows, h.closes, h.volumes].map((list) => list.at(-1))).toEqual([100, 104, 98, 103, 1000]);
+    expect(mergeSameDay(chart(steady(40)))).toEqual(chart(steady(40))); // 平常不動
+    expect(mergeSameDay(null)).toBeNull();
   });
 
   it('減資造成的跳空會抹平，正常漲跌不動', () => {

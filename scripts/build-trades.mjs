@@ -362,7 +362,8 @@ async function build() {
     // 接著帳本算時，手上的和昨晚要買的一定要有股價（下市的除外）；從頭模擬時少任何一檔，買賣都會不同（年化差到 3 個百分點）。先不重算，下次部署再試
     const isTraded = (code) => [...officialQuotes].some(([date, quotes]) => date > live.dataDate && quotes.has(code));
     const must = hasBook(live) ? neededCodes(live, dataDate, isTraded) : lost;
-    const isDelisted = (code) => held.has(code) && !listed.has(code) && isGone(held.get(code), market.fullDates); // 還在上市名單裡的只是抓不到，不能當成下市
+    const companies = new Set([...stocks, ...others].map((s) => s.code));
+    const isDelisted = (code) => held.has(code) && !companies.has(code) && isGone(held.get(code), market.fullDates); // 還在上市名單裡的只是抓不到，不能當成下市
     const needed = failed.map(({ item }) => item).filter(({ code }) => must.has(code) && !isDelisted(code));
     if (needed.length) throw new Error(`${needed.map((s) => `${s.code} ${s.name}`).join('、')} 抓不到股價`);
     // 從上市名單消失，又很久沒有成交的，就是下市了

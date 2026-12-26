@@ -42,7 +42,7 @@ export function updateHolding(h, i, belowDays) {
 /**
  * 把今天的結果記下來；金額都以一開始的總資金為 1
  * @param decidedEquity 規則定案日的總資金，用來算定案後的成績
- * @param since 帳本從哪天開始記的；從頭模擬就是當天，早上的檢查會看，因為以前公布過的買賣可能不同了
+ * @param since 帳本從哪天開始記的；從頭模擬就是當天，早上的檢查會看，因為以前公布過的買賣可能不同了。以前的帳本沒記，是 null
  */
 export function writeBook({ cash, holding, rebounds }, date, decidedEquity, since = date) {
   const toPositions = (list, isRebound) =>

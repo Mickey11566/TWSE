@@ -16,6 +16,8 @@ test('讀得懂證交所和櫃買中心的日期、欄位；只配現金和股�
     { date: '2026/12/23', code: '2474', previous: 193.5, reference: 190.17, afterDividend: 190.17, isCash: true },
     { date: '2026/12/22', code: '1727', previous: 62.4, reference: 60.99, afterDividend: 62.4, isCash: false },
   ]);
+  const kinds = ['息', '除息', '權', '權息', '除權息'];
+  assert.deepEqual(parseActions(report(EX_FIELDS, kinds.map((kind) => CASH.with(6, kind)))).map((a) => a.isCash), [true, true, false, false, false]); // 同時配股配息的，股數有變
   const [cut] = parseActions({ tables: [report(['恢復買賣日期', '股票代號', '名稱', '最後交易日之收盤價格', '減資恢復買賣開始日參考價格', '漲停價格', '跌停價格'], [['1151130', '8291 ', '尚茂', '25.50', '52.04', '57.20', '46.85']])] });
   assert.deepEqual(cut, { date: '2026/11/30', code: '8291', previous: 25.5, reference: 52.04, afterDividend: 52.04, isCash: false });
 });
@@ -24,6 +26,7 @@ test('沒有資料、欄位不見、數字跑到隔壁欄：都當作抓取失�
   assert.throws(() => parseActions({ stat: '很抱歉，沒有符合條件的資料!' }), /沒有資料/);
   assert.throws(() => parseActions(report(EX_FIELDS.with(4, '別的'), [CASH])), /reference/);
   assert.throws(() => parseActions(report(EX_FIELDS, [CASH.toSpliced(3, 0, 'x').slice(0, 11)])), /對不起來/);
+  for (const wrong of [CASH.with(7, '180.00'), CASH.with(8, '195.00')]) assert.throws(() => parseActions(report(EX_FIELDS, [wrong])), /對不起來/); // 參考價超過漲停、低於跌停
 });
 
 const SAVED = { through: { TWSE: '2026/10/08', TPEX: '2026/10/08' }, cash: { '2026/10/07': { 6108: 0.96063 } }, rights: {}, resized: {}, upcoming: {} };
@@ -87,6 +90,10 @@ test('颱風假那天的除權息，記在下一個交易日，用那天的收�
   assert.deepEqual(next.result.rights, { '2026/12/24': { 1727: [62.4, 64, 60.99, 62.4] } });
 });
 
+test('交易日清單缺了一段：不能把那段的除權息全部記到清單的下一天，丟出錯誤', async () => {
+  await assert.rejects(run({ TWT49U: report(EX_FIELDS, [CASH.with(0, '115年11月20日')]) }), /交易日清單沒有 2026\/11\/20 到 2026\/12\/21 之間的日子/);
+});
+
 test('恢復交易後隔了兩週才有人成交：之後的更新還是補得到', async () => {
   const saved = { ...SAVED, through: { TWSE: '2026/12/23', TPEX: '2026/12/23' } };
   const reports = { TWT49U: report(EX_FIELDS, [CASH]), TWTAUU: report(CUT_FIELDS, [CUT.with(0, '115/12/01')]), TWTB8U: report(CUT_FIELDS, [CUT.with(0, '114/08/25')]) };
@@ -94,6 +101,14 @@ test('恢復交易後隔了兩週才有人成交：之後的更新還是補得�
   const closesOf = async (date) => new Map(date === '2026/12/24' ? [['2323', 10.9]] : []);
   const { resized } = await updateActions(saved, 'TWSE', '2026/12/24', { getJson, tradingDays: ['2026/11/30', '2026/12/01', '2026/12/22', '2026/12/23', '2026/12/24'], closesOf, waitMs: 0 });
   assert.deepEqual(resized, { '2026/12/24': { 2323: [11, 10.9, 10.88] } });
+});
+
+test('收錄過的減資再看一次：日期不變，不會又記到後來的日子', async () => {
+  const saved = { ...SAVED, through: { TWSE: '2026/12/23', TPEX: '2026/12/23' }, resized: { '2026/12/01': { 2323: [11, 10.9, 10.88] } } };
+  const reports = { TWT49U: report(EX_FIELDS, [CASH]), TWTAUU: report(CUT_FIELDS, [CUT.with(0, '115/12/01')]), TWTB8U: report(CUT_FIELDS, [CUT.with(0, '114/08/25')]) };
+  const getJson = async (url) => Object.entries(reports).find(([name]) => url.includes(name))[1];
+  const { resized } = await updateActions(saved, 'TWSE', '2026/12/24', { getJson, tradingDays: ['2026/11/30', '2026/12/01', '2026/12/22', '2026/12/23', '2026/12/24'], closesOf: async () => new Map([['2323', 12]]), waitMs: 0 });
+  assert.deepEqual(resized, saved.resized);
 });
 
 test('恢復交易以後都還沒有人成交：先不收錄，下次再看', async () => {
@@ -126,6 +141,8 @@ test('上櫃行情：別天的、太少的都不用', async () => {
   const rows = Array.from({ length: 600 }, (_, i) => [String(3000 + i), '測試', '1,234.50', '+1', '1,230.00', '1,240.00', '1,225.00']);
   const table = (data, date = '115/12/24') => async () => ({ tables: [{ date, fields: ['代號', '名稱', '收盤 ', '漲跌', '開盤 ', '最高 ', '最低'], data }] });
   assert.deepEqual((await loadOtcBars('2026/12/24', table(rows))).get('3498'), { open: 1230, high: 1240, low: 1225, close: 1234.5 });
+  const ex = rows.map((row) => (row[0] === '3498' ? row.with(3, '除息 ') : row)); // 除息那天漲跌寫「除息」
+  assert.equal((await loadOtcBars('2026/12/24', table(ex))).get('3498').previousClose, null);
   await assert.rejects(loadOtcBars('2026/12/24', table(rows, '115/12/23')), /拿到的是 2026\/12\/23/);
   await assert.rejects(loadOtcBars('2026/12/24', table(rows.slice(0, 9))), /只有 9 檔/);
 });

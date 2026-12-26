@@ -1,6 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { closeDay, isAtOrBelow, isLosing, startHolding } from '../src/app/@service/holding-rule.ts';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import { buildPlan } from './plan.mjs';
 import { shiftMonth } from './revenue.mjs';
@@ -97,6 +98,31 @@ test('太冷門、離一年高點太遠、成交量太少的不買', () => {
   const far = rising.map((c, i) => (i > 300 ? rising[300] * 0.94 : c));
   const plan = buildPlan([stock(1, {}, rising.map((c) => c / 10)), stock(2, {}, far), stock(3, { volume: 400_000 }), stock(4)], upMarket);
   assert.deepEqual(codes(plan.candidates), ['4']);
+});
+
+test('張數看當時實際成交的，不是配股後換算的；剛好 500 張算有', () => {
+  const traded = (code, volume, rawVolume) => ({ ...stock(code), history: { ...stock(code, { volume }).history, rawVolumes: rising.map(() => rawVolume) } });
+  const plan = buildPlan([traded(1, 600_000, 400_000), traded(2, 400_000, 600_000), traded(3, 500_000, 500_000), traded(4, 500_000, 499_000)], upMarket);
+  assert.deepEqual(codes(plan.candidates).sort(), ['2', '3']);
+});
+
+test('剛好等於買進價不算賠；剛好等於出場價算跌破', () => {
+  assert.deepEqual([99.9, 100, 100.1].map((close) => isLosing(close, 100)), [true, false, false]);
+  assert.deepEqual([99.9, 100, 100.1].map((close) => isAtOrBelow(close, 100)), [true, true, false]);
+});
+
+test('大盤弱要賣的那天，如果本來就等到收紅要停損，原因還是寫停損', () => {
+  const day = { chipState: 'NORMAL', hasWarning: false };
+  const exitOn = (isMarketExit) => {
+    const h = startHolding(100);
+    closeDay(h, { ...day, open: 95, close: 89, isMarketExit: false }); // 跌破
+    closeDay(h, { ...day, open: 87, close: 88, isMarketExit }); // 收紅
+    return h.exitReason;
+  };
+  assert.deepEqual([exitOn(false), exitOn(true)], ['STOP', 'STOP']);
+  const calm = startHolding(100);
+  closeDay(calm, { ...day, open: 95, close: 95, isMarketExit: true });
+  assert.equal(calm.exitReason, 'MARKET');
 });
 
 test('電信三雄起伏太小，不買也不列入排名', () => {
@@ -324,7 +350,7 @@ test('反彈單抱滿規定的天數，隔天開盤賣；賣掉的當天不買�
 test('大盤跌不夠深、個股跌不夠多、量太少：都不買反彈單', () => {
   const calm = crash(0, [0.7], { marketRate: 0.93 }).rebound;
   assert.deepEqual([calm.isActive, calm.candidates], [false, []]);
-  assert.deepEqual(crash(0, [0.82]).rebound.candidates, []);
+  assert.deepEqual(codes(crash(0, [0.805, 0.795]).rebound.candidates), ['202']); // 跌 19.5% 不夠，20.5% 才算
   const thin = (h, at) => (h.volumes = h.volumes.map((v, i) => (i === at ? 400_000 : v)));
   assert.deepEqual(crash(0, [0.7], { change: thin }).rebound.candidates, []);
 });
@@ -344,6 +370,27 @@ test('錢都在一般持股上：沒有現金就不買反彈單', () => {
   const { rebound, holdings } = crash(0, [0.7], { others: calm });
   assert.equal(holdings.length, 8);
   assert.deepEqual(rebound.candidates.map((c) => [c.action, c.buyPercent]), [['WAIT', 0]]);
+});
+
+test('剩下的錢不到 5% 的一半就不買反彈單，夠一半就買剩下的', () => {
+  /** 前一天空手，今天買滿 7 檔各 12.5%，第 8 檔看波動買多少；剩下的現金留給反彈單 */
+  const leftFor = (volatility) => {
+    const others = Array.from({ length: 8 }, (_, i) => stock(101 + i, { volatility: i === 7 ? volatility : 1, volume: 1_000_000 + i * 1000 }));
+    const [first] = withRule('simulateFrom', fullDates.at(-2), () => crash(0, [0.7], { others })).rebound.candidates;
+    return [first.action, first.buyPercent];
+  };
+  assert.deepEqual(leftFor(2.65), ['BUY', 3.1]);
+  assert.deepEqual(leftFor(2.38), ['WAIT', 0]); // 只剩 2%
+});
+
+test('抱滿的反彈單明天賣掉，拿回的錢可以再買下一檔反彈單', () => {
+  holdReboundFor3Days(() => {
+    const others = Array.from({ length: 7 }, (_, i) => stock(101 + i, { volatility: i === 6 ? 2.5 : 1, volume: 1_000_000 + i * 1000 })); // 共 85%，剩下的剛好 3 檔反彈單
+    const plan = withRule('simulateFrom', fullDates.at(-6), () => crash(3, [0.7, 0.72, 0.74, 0.76], { others }));
+    assert.ok(plan.cashPercent < 1);
+    assert.deepEqual(plan.rebound.candidates.map((c) => c.action), ['HOLDING', 'HOLDING', 'HOLDING', 'BUY']);
+    assert.ok(plan.rebound.candidates[3].buyPercent > 4.5);
+  });
 });
 
 /** 模擬從倒數第二天開始，所以最後一天是第一次買進；change 可以改第一檔最後一天的股價 */

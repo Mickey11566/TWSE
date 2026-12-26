@@ -416,6 +416,6 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     marketStats: curveStats(dates, marketCurve),
     months,
     live: { days: dates.length - 1 - decided, percent: growth(main.equity, decidedEquity), marketPercent: growth(marketCurve.at(-1), marketCurve[decided]) },
-    book: { ...writeBook(main, dates.at(-1), decidedEquity, book ? (previous.book.since ?? previous.book.date) : undefined), changed: book?.changed ?? [] },
+    book: { ...writeBook(main, dates.at(-1), decidedEquity, book ? (previous.book.since ?? null) : undefined), changed: book?.changed ?? [] },
   };
 }

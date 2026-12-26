@@ -184,6 +184,12 @@ test('Yahoo 因為後來的配股、減資縮放過舊股價：補進去的要�
   assert.deepEqual(fill(null).at(-1), 0.95); // 那天除息：係數跟後一天一樣
 });
 
+test('除息那天 Yahoo 只是照抄前一天（沒有成交量）：不能拿它算縮放比例，直接用官方的', () => {
+  const json = { chart: { result: [{ timestamp: DATES.map(at), indicators: { quote: [{ open: [100, 100, 96], high: [100, 100, 96], low: [100, 100, 96], close: [100, 100, 96], volume: [9, 0, 9] }], adjclose: [{ adjclose: [97, 97, 96] }] } }] } };
+  const official = new Map([['2026/12/22', new Map([['1', { open: 96, high: 97, low: 94, close: 95, volume: 7, previousClose: null }]])]]);
+  assert.deepEqual(applyQuotes(json, '1', official).chart.result[0].indicators.quote[0].close, [100, 95, 96]);
+});
+
 test('官方沒有這檔（那天沒成交）就不動', () => {
   const quotes = new Map([['2026/12/22', new Map([['2330', { open: 1, high: 1, low: 1, close: 1, volume: 1 }]])], ['2026/12/21', new Map()]]);
   assert.deepEqual(applyQuotes(chart(), '0050', quotes), chart());
