@@ -6,7 +6,7 @@
     subtitle="上市電子股的訊號與回測，另有全台股雙金叉掃描器"
   >
     @if (tradesRecalculatedAt(); as time) {
-      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body">即時重算 {{ time }}</span>
+      <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body">重算 {{ time }}</span>
     } @else if (dailyDataDate()) {
       <span class="rounded border border-[#e2d5d3] bg-[#faf6f5] px-2.5 py-1 font-medium text-body" title="入選紀錄用到哪一天的收盤價">資料基準日 {{ dailyDataDate() }}</span>
     }
@@ -129,11 +129,11 @@
         <div class="flex items-center justify-between">
           <span
             class="text-xs font-semibold text-[#8f2d1e] uppercase tracking-wide"
-            >多頭強烈共振</span
+            >RSI、MACD 都轉強</span
           >
           <span
             class="rounded bg-[#8f2d1e] px-2 py-0.5 text-2xs font-semibold text-white"
-            >買進訊號</span
+            >不是買點</span
           >
         </div>
         <p class="mt-2 text-xs font-medium text-muted">雙黃金交叉標的</p>
@@ -152,7 +152,7 @@
         <p class="mt-2 text-xs text-muted">
           {{
             activeTab() === "WATCHLIST" ? "觀察名單中符合" : "本次市場掃描發現"
-          }}
+          }}。{{ goldenCrossNote }}
         </p>
       </article>
 
@@ -482,7 +482,7 @@
               [class.text-muted]="!filterByMa5Bias()"
               [class.border-[#e0d4d2]]="!filterByMa5Bias()"
               class="tap rounded-md border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer"
-              title="排除短線過熱或偏離過大的股票，僅保留股價不偏離 MA5 超過 5% 的安全起漲標的"
+              title="只留股價離 5 日線（MA5）5% 以內的；偏離太多的容易追高或還在跌"
             >
               <span>股價偏離 MA5 ≦ 5%</span>
               <span class="text-2xs ml-1 opacity-90">
@@ -519,13 +519,13 @@
                 (click)="runFullBacktest()"
                 [disabled]="fullBacktestProgress() !== null || isScanning || isLoadingTwse"
                 class="rounded-md border border-[#e0d4d2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4a1c1c] enabled:hover:border-[#4a1c1c] disabled:opacity-40"
-                title="平常不用按，每個交易日會自動更新。想看盤中的結果時再用（約 20 秒）"
+                title="平常不用按，每個交易日晚上會自動更新。收盤後（下午 2 點以後）想提早看今天的結果時再用（約 20 秒）"
               >
-                用即時股價重算
+                用最新收盤價重算
               </button>
               <p class="w-full text-xs text-muted">
                 @if (tradesRecalculatedAt(); as time) {
-                  <b class="text-[#4a1c1c]">{{ time }} 用即時股價重算</b>，下次每日更新會換掉
+                  <b class="text-[#4a1c1c]">{{ time }} 用最新收盤價重算</b>，下次每日更新會換掉
                 } @else if (dailyDataDate()) {
                   <b class="text-[#4a1c1c]">股價到 {{ dailyDataDate() }}</b>，每個交易日自動更新
                 } @else {
@@ -952,15 +952,9 @@
                     {{ isLoadingEps || isLoadingInstitutional ? "更新中…" : "更新資料" }}
                   </button>
                   <span
-                    [class.bg-emerald-100]="metrics.potentialLabel === '潛力股候選'"
-                    [class.text-emerald-800]="metrics.potentialLabel === '潛力股候選'"
-                    [class.bg-amber-100]="metrics.potentialLabel === '偏多觀察'"
-                    [class.text-amber-900]="metrics.potentialLabel === '偏多觀察'"
-                    [class.bg-[#f0e7e5]]="metrics.potentialLabel === '訊號不足' || metrics.potentialLabel === '資料不足'"
-                    [class.text-muted]="metrics.potentialLabel === '訊號不足' || metrics.potentialLabel === '資料不足'"
-                    class="rounded-full px-3 py-1 text-xs font-bold"
+                    class="rounded-full bg-[#f0e7e5] px-3 py-1 text-xs font-bold text-body"
                   >
-                    {{ metrics.potentialLabel }} · {{ metrics.potentialScore }}/{{ metrics.evaluatedSignalCount }}
+                    {{ metrics.potentialLabel }}
                   </span>
                 </div>
 
@@ -1031,7 +1025,7 @@
                   }
                 </div>
                 <p class="text-2xs leading-relaxed text-muted">
-                  潛力評估是觀察用的分數，四項各一分：今年 EPS 為正、年化本益比 ≤ 20、法人買超、技術雙金叉。本益比用今年累計 EPS 換算成一年，不是分析師的預估。僅供參考。
+                  四項：今年 EPS 為正、年化本益比 ≤ 20、法人買超、RSI 和 MACD 都轉強。符合幾項只是整理資料，沒有測過準不準，不是買進建議。本益比用今年累計 EPS 換算成一年，不是分析師的預估。
                 </p>
               </section>
             }
@@ -1052,12 +1046,12 @@
                   <span
                     class="rounded bg-[#8f2d1e] px-2 py-0.5 text-2xs font-semibold text-white"
                   >
-                    雙金叉多頭共振
+                    RSI、MACD 都轉強
                   </span>
                 }
               </div>
               <p class="text-xs font-medium text-body leading-relaxed">
-                {{ stock.signalReason }}
+                {{ stock.signalReason }}@if (stock.isDoubleGoldenCross) { {{ goldenCrossNote }} }
               </p>
               <div class="grid grid-cols-2 gap-2 pt-1 text-2xs">
                 <div class="rounded bg-white p-2 border border-[#ebdcd5]">
@@ -1159,7 +1153,7 @@
                   <span
                     class="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-2xs font-semibold text-emerald-800"
                   >
-                    偏離 ≦ 5%{{ isDetailShort() ? "" : " (安全起漲)" }}
+                    離 5 日線 5% 以內
                   </span>
                 } @else if (stock.ma5Bias > 5) {
                   <span

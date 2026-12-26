@@ -54,8 +54,9 @@ export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string
 /**
  * 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null
  * @param closedDays Yahoo 多列的休市日（YYYY/MM/DD），不算交易日；找法在 scripts/official-quotes.mjs
+ * @param listedOn 近一年多才上市櫃的，從這天開始算；之前是興櫃的價格，漲跌和成交量都不能直接比
  */
-export function parseYahooChart(res: any, closedDays: string[] = []): StockHistory | null {
+export function parseYahooChart(res: any, closedDays: string[] = [], listedOn = ''): StockHistory | null {
   const result = res?.chart?.result?.[0];
   const q = result?.indicators?.quote?.[0];
   const adjusted = result?.indicators?.adjclose?.[0]?.adjclose; // 還原股價（含息）
@@ -72,11 +73,14 @@ export function parseYahooChart(res: any, closedDays: string[] = []): StockHisto
         high: (q.high?.[i] ?? close) as number,
         low: (q.low?.[i] ?? close) as number,
         volume: (q.volume?.[i] ?? 0) as number,
-        rawVolume: (q.rawVolume?.[i] ?? q.volume?.[i] ?? 0) as number, // corporate-actions.ts 算好的
+        hasOpen: q.open?.[i] > 0,
+        rawVolume: (q.rawVolume?.[i] ?? q.volume?.[i] ?? 0) as number, // 這三個是 corporate-actions.ts 算好的
+        priceRate: (q.priceRate?.[i] ?? 1) as number,
+        shareCount: (q.shareCount?.[i] ?? 1) as number,
         adjust: close && adjusted?.[i] ? (adjusted[i] as number) / close : 1,
       };
     })
-    .filter((b) => Number.isFinite(b.close) && !closedDays.includes(b.date));
+    .filter((b) => Number.isFinite(b.close) && !closedDays.includes(b.date) && b.date >= listedOn);
   if (bars.length < 30) return null;
 
   const last = bars[bars.length - 1];
@@ -96,6 +100,8 @@ export function parseYahooChart(res: any, closedDays: string[] = []): StockHisto
     ...daily,
     opens: bars.map((b) => b.open),
     rawVolumes: bars.map((b) => b.rawVolume),
+    priceRates: bars.map((b) => b.priceRate),
+    shareCounts: bars.map((b) => b.shareCount),
     dates: bars.map((b) => b.date.slice(5).split('/').map(Number).join('/')),
     warned: bars.map((_, i) => warningsAt(i).length > 0),
     volatility: calcVolatility(bars, daily.adjusts),
@@ -105,6 +111,7 @@ export function parseYahooChart(res: any, closedDays: string[] = []): StockHisto
     latestChangePercent: prev.close > 0 ? Number(((latestChange / prev.close) * 100).toFixed(2)) : 0,
     latestDate: last.date,
     lastTradeTime: result.meta?.regularMarketTime,
+    isOpenMissing: !last.hasOpen,
   };
 }
 
@@ -168,6 +175,19 @@ export function isUnsettled({ fullDates, lastTradeTime }: Pick<StockHistory, 'fu
   const date = fullDates.at(-1);
   const isEarlyTrade = !!lastTradeTime && isTradingNow(date, lastTradeTime * 1000);
   return isTradingNow(date, now - SETTLE_MS * (isEarlyTrade ? 2 : 1));
+}
+
+/**
+ * 最後一根 K 棒還不能用的先不看：盤中、剛收盤的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好
+ * 但本來就常常沒有成交的股票（冷門、停止交易），那天真的沒有人買賣，照樣算
+ */
+export function finishedBars(history: StockHistory): StockHistory {
+  const { closes, volumes, fullDates } = history;
+  const isUsuallyTraded = volumes.slice(-21, -1).every((v) => v > 0);
+  const isCopied = isUsuallyTraded && !volumes.at(-1) && closes.at(-1) === closes.at(-2);
+  if (!isCopied && !history.isUnfinished && !isUnsettled(history)) return history;
+  const lists = Object.fromEntries(Object.entries(history).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, -1) : value])) as unknown as StockHistory;
+  return { ...lists, latestDate: fullDates.at(-2), isUnfinished: false, isOpenMissing: false };
 }
 
 /** 股價警訊的數字；台股雷達和操作單共用，附近的數字成績差不多，不用再微調 */

@@ -15,7 +15,7 @@ const stocks = new Map([
 const today = new Date().toLocaleDateString('sv-SE').replaceAll('-', '/');
 
 const result = (more: Partial<CheckupResult> = {}): CheckupResult => ({
-  dataDate: today, entryDate: '2026/08/04', isDateGuessed: false, verdict: 'HOLD', exitReason: null, signalDate: null, missedDate: null, waitedDays: 0, breachDate: null, breachPrice: null,
+  dataDate: today, entryDate: '2026/08/04', isDateGuessed: false, verdict: 'HOLD', exitReason: null, signalDate: null, missedDate: null, isMissedLate: false, waitedDays: 0, breachDate: null, breachPrice: null, shareChange: null, worseDate: null, priceNow: 100,
   lastPrice: 120, highPrice: 130, lossPrice: 90, stopPrice: 110.5, stopBasis: 'TRAILING', bufferPercent: 7.9,
   profit: { amount: 19_327, percent: 19.3 }, hasDividend: false, stopProfit: { amount: 9_869, percent: 9.9 },
   chip: { state: 'NORMAL', flowPercent: 1.2, marginPercent: 8, trailingPercent: 15 }, hasChipData: true, hasRevenueData: true, warnings: [], belowDays: 0,
@@ -142,7 +142,7 @@ describe('CheckupComponent', () => {
 
   const reasonOf = async (verdict: CheckupVerdict, more: Partial<CheckupResult>) => renderResult({ verdict, lastPrice: 88, stopPrice: 90, stopBasis: 'STOP', ...more });
   it('等收紅：說的是哪天跌到出場價；收盤漲回上面時，不會寫成「還在下面」或「沒事」', async () => {
-    const waiting = { verdict: 'WAIT', exitReason: 'STOP', stopBasis: 'STOP', lossPrice: 3510, stopPrice: 3510, highPrice: 3900, breachDate: '2026/12/23', breachPrice: 3510 } as const;
+    const waiting = { verdict: 'WAIT', exitReason: 'STOP', stopBasis: 'STOP', lossPrice: 3510, stopPrice: 3510, highPrice: 3900, priceNow: 3900, breachDate: '2026/12/23', breachPrice: 3510 } as const;
     const back = await renderResult({ ...waiting, waitedDays: 1, lastPrice: 3515 }, { price: 3900 });
     expect(back).toContain('2026/12/23收盤跌到出場價3,510，在等收紅再賣：等了1天，最多5天。最新收盤3,515回到出場價上面，但還沒收紅，照規則一樣要賣');
     expect(back).toContain('出場停損：比均價低10%是3,510，2026/12/23碰到過；最新收盤3,515回到上面了');
@@ -159,6 +159,40 @@ describe('CheckupComponent', () => {
     expect(card).toContain('留意停利');
     expect(card).toContain('下個交易日收盤還在50以下：準備賣，等收紅');
     expect(card).not.toContain('-2.5%');
+  });
+
+  it('配股過：寫出怎麼換算，判斷錯了可以按一下改；改過的記在瀏覽器裡', async () => {
+    const shareChange = { date: '2026/09/02', count: 3, basis: 'BEFORE', price: 2058.33, shares: 3000 } as const;
+    const card = await renderResult({ shareChange, priceNow: 2058.33, lossPrice: 1852.5, lastPrice: 2100, highPrice: 2200, stopPrice: 1870 }, { price: 6175 });
+    expect(card).toContain('2026/09/02配股、減資或分割過，買進時的1股是現在的3股。你輸入的6,175元、1,000股是原本的數字，已經換算成約2,058.33元、3,000股來算。');
+    expect(card).not.toContain('已經扣掉配息');
+    outcomes['1519'] = result({ shareChange: { ...shareChange, basis: 'AFTER', price: 6175, shares: 1000 } });
+    [...element().querySelectorAll('button')].find((b) => b.textContent!.includes('券商已經換算過了'))!.click();
+    await settle();
+    expect(checked.at(-1)!.basis).toEqual({ kind: 'AFTER', date: '2026/09/02' });
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)[0].basis).toEqual({ kind: 'AFTER', date: '2026/09/02' });
+    expect(text('article')).toContain('看起來已經是換算過的，直接拿來算。這是原本的數字，幫我換算');
+  });
+
+  it('沒填日期、更早買的話結論會更糟：在結論下面就說', async () => {
+    const card = await renderResult({ isDateGuessed: true, entryDate: '2026/12/24', worseDate: { date: '2026/05/11', verdict: 'OVERDUE' } });
+    expect(card).toContain('沒填日期，先當作2026/12/24買的。如果是2026/05/11或更早買的，結論會變成「早就該賣，下個交易日開盤賣」，請按「修改」填上第一次買進的日期。');
+  });
+
+  it('大盤弱的賣出訊號過了期限：說是過期，不說狀況變了', async () => {
+    expect(await renderResult({ missedDate: '2026/11/11', isMissedLate: true })).toContain('2026/11/11也出現過賣出訊號，是大盤弱那一條。過了10個交易日還沒賣，就改照出場價處理。');
+    expect(await renderResult({ missedDate: '2026/11/11' })).toContain('之後情況變了');
+  });
+
+  it('等到收紅、收盤已經回到出場價上面的：說規則是照賣，不寫「漲回就續抱」', async () => {
+    const card = await renderResult({ verdict: 'SELL', exitReason: 'TRAILING', signalDate: today, breachDate: '2026/12/22', breachPrice: 110.5, lastPrice: 115 });
+    expect(card).toContain('規則是照賣。沒賣的話，下個交易日收盤還在110.5上面，就重新算續抱');
+    expect(card).toContain('出場停利');
+  });
+
+  it('上櫃轉上市的，換成現在的市場再抓', async () => {
+    await render([{ ...holding('5274', '信驊'), market: 'TWSE' }]);
+    expect(checked[0].market).toBe('TPEX');
   });
 
   it('停損價比較高、但回落也超過了：停利那一項不能寫沒事', async () => {

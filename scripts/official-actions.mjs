@@ -37,6 +37,9 @@ const FIELDS = {
   highest: ['漲停價格', '漲停價'],
   lowest: ['跌停價格', '跌停價'],
 };
+/** 每一次除權的明細：配多少現金、多少股；總表只有合計，分不出來 */
+const DETAIL = (code, date) => `https://www.twse.com.tw/rwd/zh/exRight/TWT49UDetail?STK_NO=${code}&T1=${date.replaceAll('/', '')}&response=json`;
+const DETAIL_CASH = '(每股配發現金股利)除息';
 const KIND = '權/息';
 const AFTER_DIVIDEND = '減除股利參考價';
 const CASH = '息值'; // 只有櫃買中心的除權息表有
@@ -84,6 +87,21 @@ export function parseActions(json) {
     ...(cash >= 0 && { cash: number(row[cash]) }),
     isCash: kind >= 0 && /^除?息$/.test(row[kind].trim()),
   }));
+}
+
+/** 上市的某一次除權，每股配多少現金（元）；沒有配是 0。查不到就回傳 undefined，之後照 Yahoo 扣的算（會差 1% 以內） */
+export async function loadCash(code, date, getJson) {
+  try {
+    const { fields, data } = await getJson(DETAIL(code, date));
+    const [row] = data;
+    if (row[0].trim() !== code) throw new Error(`拿到的是 ${row[0]} 的`);
+    const cash = Number(/^[\d.]*/.exec(row[fields.indexOf(DETAIL_CASH)].trim())[0]); // 「3 元／股」；沒有配現金是空的
+    if (!Number.isFinite(cash)) throw new Error(`看不懂 ${row}`);
+    return cash;
+  } catch (e) {
+    console.warn(`${code} ${date} 的除權明細抓不到，先照 Yahoo 扣的算：${e.message}`);
+    return undefined;
+  }
 }
 
 /** 抓一份報表；連不上、假的「沒有資料」、數字對不起來時，隔一下再試，最多 3 次 */
@@ -144,8 +162,8 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   for (const { name, key, url, days } of REPORTS[market]) {
     const from = [shareSince, daysBefore(to, days)].sort()[0];
     const list = await loadReport({ name, url: url(from, to) }, getJson, waitMs);
-    for (const action of list.map((a) => ({ ...a, date: openDay(a.date) })).filter((a) => a.date > (a.isCash ? since : shareSince) && a.date <= to && isKept(a.code))) {
-      const { previous, reference, afterDividend, cash } = action;
+    for (const action of list.map((a) => ({ ...a, listedDate: a.date, date: openDay(a.date) })).filter((a) => a.date > (a.isCash ? since : shareSince) && a.date <= to && isKept(a.code))) {
+      const { previous, reference, afterDividend } = action;
       if (action.isCash) {
         add('cash', action, round(reference / previous));
         continue;
@@ -153,6 +171,9 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
       const isSaved = Object.entries(next[key]).some(([date, { [action.code]: saved }]) => date >= action.date && saved?.[0] === previous && saved[2] === reference);
       const trade = isSaved ? null : await firstTrade(action);
       if (!trade) continue;
+      const isListedRights = market === 'TWSE' && key === 'rights';
+      if (isListedRights) await new Promise((r) => setTimeout(r, waitMs));
+      const cash = isListedRights ? await loadCash(action.code, action.listedDate, getJson) : action.cash;
       const extra = [afterDividend > reference ? afterDividend : null, cash];
       add(key, trade, [previous, trade.close, reference, ...(cash === undefined ? extra.slice(0, extra[0] === null ? 0 : 1) : extra)]);
     }
@@ -161,14 +182,14 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   return next;
 }
 
-/** 上櫃某一天的收盤價：代號 → 收盤價 */
-export async function loadOtcCloses(date, getJson) {
+/** 上櫃某一天的行情：代號 → { open, high, low, close } */
+export async function loadOtcBars(date, getJson) {
   const report = await getJson(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date}&response=json`);
   checkReportDate(report, date);
   const { fields = [], data = [] } = report.tables?.[0] ?? {};
-  const [code, close] = [fields.indexOf('代號'), fields.findIndex((f) => f.startsWith('收盤'))];
-  if (code < 0 || close < 0 || data.length < MIN_OTC) throw new Error(`${date} 的上櫃行情只有 ${data.length} 檔`);
-  return new Map(data.map((row) => [row[code].trim(), number(row[close])]));
+  const [code, open, high, low, close] = ['代號', '開盤', '最高', '最低', '收盤'].map((name) => fields.findIndex((f) => f.startsWith(name)));
+  if ([code, open, high, low, close].some((at) => at < 0) || data.length < MIN_OTC) throw new Error(`${date} 的上櫃行情只有 ${data.length} 檔`);
+  return new Map(data.map((row) => [row[code].trim(), { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]) }]));
 }
 
 /** 還沒到的除權息：日期 → 代號；兩個市場任何一個抓不到就只有另一個的 */

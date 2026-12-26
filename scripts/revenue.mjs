@@ -11,10 +11,12 @@ const SOURCES = {
 };
 const publishDate = (month) => `${shiftMonth(month, 1)}/${PUBLISH_DAY}`;
 const MIN_COMPANIES = 500; // 少於這個數字代表檔案不完整
+const RESTATED = 0.005; // 去年同月和我們存的差這麼多以上，才算重編過
 
 /**
  * 格式：{ months: ['2026/11'], revenue: { 代號: [千元] }, since: { '2026/11': '2026/12/15' } }，月份由舊到新；null 代表沒資料
  * since 只記「11 日過後才拿到」的月份是哪天拿到的：模擬要照當時看得到的資料算，事後補到的不能改變過去的買賣
+ * base 只記公司重編過的去年同月：{ 代號: { '2026/11': 千元 } }
  */
 export const isRevenue = (data) => Array.isArray(data?.months) && data.months.length > 0 && typeof data.revenue === 'object';
 
@@ -24,17 +26,23 @@ export const newerRevenue = (a, b) => {
   return a.months.at(-1) >= b.months.at(-1) ? a : b;
 };
 
-/** 一列資料 → [代號, 千元]；確認是要的那個月 */
+/** 內建的重編紀錄，接上線上那份 */
+export const mergeBase = (seed, live) => {
+  const codes = new Set([...Object.keys(seed?.base ?? {}), ...Object.keys(live?.base ?? {})]);
+  return Object.fromEntries([...codes].map((code) => [code, { ...seed?.base?.[code], ...live?.base?.[code] }]));
+};
+
+/** 一列資料 → [代號, { now 當月, before 公司寫的去年當月 }]，單位千元；確認是要的那個月 */
 function toEntry(row, month) {
   // 觀測站寫 115/8，開放資料寫 11508
   const [, year, number] = /^(\d{3})\/?(\d{1,2})$/.exec(row['資料年月']) ?? [];
   if (`${Number(year) + 1911}/${String(number).padStart(2, '0')}` !== month) throw new Error(`營收不是 ${month} 的`);
-  return [row['公司代號'].trim(), Number(row['營業收入-當月營收'])];
+  return [row['公司代號'].trim(), { now: Number(row['營業收入-當月營收']), before: Number(row['營業收入-去年當月營收']) }];
 }
 
 function toMap(rows, month) {
   if (rows.length < MIN_COMPANIES) throw new Error(`${month} 營收只有 ${rows.length} 家，不完整`);
-  return new Map(rows.map((row) => toEntry(row, month)).filter(([, value]) => Number.isFinite(value)));
+  return new Map(rows.map((row) => toEntry(row, month)).filter(([, { now }]) => Number.isFinite(now)));
 }
 
 /** 觀測站的 CSV；每個欄位都有引號，備註可能有逗號，但在最後一欄，不影響前面 */
@@ -67,6 +75,7 @@ async function fetchMonth(month, { getText, getJson, market }) {
 export async function updateRevenue(store, { codes, today, getText, getJson, market = 'TWSE' }) {
   const months = [...store.months];
   const since = { ...store.since };
+  const base = structuredClone(store.base ?? {});
   const revenue = Object.fromEntries(
     [...new Set([...Object.keys(store.revenue), ...codes])].map((code) => [code, [...(store.revenue[code] ?? new Array(months.length).fill(null))]]),
   );
@@ -80,10 +89,18 @@ export async function updateRevenue(store, { codes, today, getText, getJson, mar
         if (today > publishDate(month)) since[month] = today;
       }
       const at = months.indexOf(month);
-      for (const [code, list] of Object.entries(revenue)) list[at] = values.get(code) ?? list[at] ?? null;
+      const yearAgo = months.indexOf(shiftMonth(month, -12));
+      for (const [code, list] of Object.entries(revenue)) {
+        const value = values.get(code);
+        list[at] = value?.now ?? list[at] ?? null;
+        if (!value) continue;
+        const isRestated = value.before > 0 && list[yearAgo] > 0 && Math.abs(value.before / list[yearAgo] - 1) > RESTATED;
+        if (isRestated) base[code] = { ...base[code], [month]: value.before };
+        else delete base[code]?.[month];
+      }
     }
   } catch (e) {
     console.warn(`::warning::${latest} 的營收抓不到，先用舊的：${e.message}`);
   }
-  return { months, revenue, since };
+  return { months, revenue, since, base };
 }

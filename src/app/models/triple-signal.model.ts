@@ -59,11 +59,14 @@ export interface StockHistory {
   fullDates: string[]; // YYYY/MM/DD，回測用
   volumes: number[]; // 每日成交量（股）；以前的會因為後來的配股、減資換算成現在的股數，前後才能比
   rawVolumes?: number[]; // 當時實際的成交股數，和張數門檻、法人買賣超比時用這個
+  priceRates?: number[]; // 當時的股價乘上這個，就是 closes 的水準（後來配股、減資、現金增資的影響）
+  shareCounts?: number[]; // 那天的 1 股是現在的幾股（配股、減資、分割；不含現金增資）
   adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
   warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊
   isUnfinished?: boolean; // 最後一天還在盤中，或剛收盤、價格還沒到齊（只有網頁即時重算會遇到）
   isUnverified?: boolean; // 官方的收盤價或除權息讀不到，只有 Yahoo 的股價，沒有核對過
+  isOpenMissing?: boolean; // 最新一天沒有開盤價，看不出有沒有收紅
   actions?: ActionDates; // 配股、減資、除權息的日子
   lastTradeTime?: number; // 最後一筆成交的時間（秒）；收盤價到了的話會在 13:30 以後
   startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標

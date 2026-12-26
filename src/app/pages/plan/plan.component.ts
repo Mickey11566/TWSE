@@ -134,6 +134,13 @@ export class PlanComponent {
     return { annual: text(stats.annualPercent), drawdown: text(stats.maxDrawdownPercent), marketAnnual: text(marketStats.annualPercent), marketDrawdown: text(marketStats.maxDrawdownPercent) };
   }
 
+  /** 一般持股的勝率：反彈單抱 5 天就賣、勝率特別高，合在一起會高估；沒做過反彈單就不用分開寫 */
+  readonly regularWinRate = computed(() => {
+    const closed = this.data()?.closed ?? [];
+    const regular = closed.filter((t) => t.exitReason !== 'REBOUND');
+    return regular.length && regular.length < closed.length ? (regular.filter((t) => t.returnPercent > 0).length / regular.length) * 100 : null;
+  });
+
   /** 每月報酬；舊資料沒有就不顯示 */
   readonly years = computed(() => yearRows(this.data()?.months ?? []));
   /** 賺最多的那一年，用來說明模擬成績為什麼特別高 */

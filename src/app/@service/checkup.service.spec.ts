@@ -30,7 +30,7 @@ describe('CheckupService', () => {
         provideHttpClientTesting(),
         { provide: StockInfoService, useValue: { latest$: of([{ code: '5371', date: '2026-08-21' }, { code: '6488', date: new Date().toISOString().slice(0, 10) }]) } },
         // 5274 是上櫃，其他是上市
-        { provide: TechnicalAnalysisService, useValue: { getStockHistory: async (code: string, suffix: string) => (symbols.push(code + suffix), (suffix === '.TWO') === (code === '5274') ? history : null) } },
+        { provide: TechnicalAnalysisService, useValue: { getStockHistory: async (code: string, suffix: string) => (symbols.push(code + suffix), (suffix === '.TWO') === (code === '5274') ? history : null), listingDate: async (code: string) => (code === '7801' ? '2026/12/21' : null) } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -81,5 +81,8 @@ describe('CheckupService', () => {
     // 法人資料很久以前就停了的，是下市；最近還有的，只是一時抓不到
     expect((await check('5371', 'TPEX')).result).toContain('2026/08/21 以後就沒有交易資料，可能已經下市');
     expect((await check('6488', 'TPEX')).result).toContain('抓不到這檔的股價');
+    // 剛上市櫃、股價不到 30 天的：說是哪天上市，先只看停損
+    expect((await check('7801', 'TPEX')).result).toContain('2026/12/21 才上市（櫃），股價還不到 30 天');
+    expect((await check('7801', 'TPEX')).result).toContain('收盤比均價低 10%（90 元）就準備賣');
   });
 });

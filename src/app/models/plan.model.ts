@@ -35,6 +35,8 @@ export interface ChipHistory {
 
 /** 營收歷史檔 data/revenue.json：每檔每月一筆，null 代表沒資料 */
 export interface RevenueHistory {
+  /** 去年同月重編過的：代號 → 月份 → 公司那個月公布的「去年當月營收」（千元）；沒重編的不列 */
+  base?: Record<string, Record<string, number>>;
   months: string[]; // YYYY/MM，由舊到新
   revenue: Record<string, (number | null)[]>; // 代號 → 千元
   since?: Record<string, string>; // 晚拿到的月份 → 哪天拿到的

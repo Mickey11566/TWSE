@@ -9,6 +9,7 @@ import {
   calcMACD,
   calcTripleSignal,
   findTripleSignalIndexes,
+  finishedBars,
   isUnsettled,
   parseYahooChart,
   yahooHistoryQuery,
@@ -112,7 +113,7 @@ export class TechnicalAnalysisService {
       const closes = isCloses(officialCloses) ? officialCloses : null;
       const market = suffix === '.TWO' ? 'TPEX' : 'TWSE';
       const chart = applyActions(applyCloses(res, code, market, closes, actions), code, market, actions);
-      const history = parseYahooChart(chart, closed?.days);
+      const history = parseYahooChart(chart, closed?.days, closes?.listed?.[code]);
       if (history) {
         const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions || !closes };
         if (!latest.isUnverified) this.historyCache.set(url, { ...latest, timestamp: Date.now() }); // 沒核對過的不留，下次再試
@@ -122,6 +123,11 @@ export class TechnicalAnalysisService {
       console.warn(`[TechnicalAnalysis] 抓不到 ${symbol} 的股價:`, err);
     }
     return null;
+  }
+
+  /** 這一年多才上市櫃的，是哪天；不是就回傳 null */
+  async listingDate(code: string): Promise<string | null> {
+    return (await this.loadFile<OfficialCloses>(`closes-${code.at(-1)}.json`))?.listed?.[code] ?? null;
   }
 
   /** 部署時由 scripts/build-trades.mjs 算好的檔案；讀不到是 null，下次再試。網頁一直開著，也會換成晚上更新的 */
@@ -145,8 +151,9 @@ export class TechnicalAnalysisService {
     suffix: '.TW' | '.TWO' = '.TW',
   ): Promise<TechnicalIndicators | null> {
     try {
-      const history = await this.getStockHistory(code, suffix);
-      if (!history) return null;
+      const allBars = await this.getStockHistory(code, suffix);
+      if (!allBars) return null;
+      const history = finishedBars(allBars); // 只看收盤價；盤中的還會變，收盤前不能當成訊號
       const closes = history.closes;
       if (closes.length < 35) return null;
       const last = closes.length - 1;
@@ -203,21 +210,21 @@ export class TechnicalAnalysisService {
       if (isDoubleGoldenCross) {
         signalRating = 'DOUBLE_GOLD';
         if (!isWithinMa5Bias && ma5Bias > 5.0) {
-          signalReason = `【雙金叉但正乖離過大】RSI 與 MACD 雙金叉，但股價高於 MA5 達 +${ma5Bias}% (>5%)，短線追高風險較大。`;
+          signalReason = `RSI、MACD 都轉強，但股價已經比 5 日線高 ${ma5Bias}%，容易買在高點。`;
         } else if (!isWithinMa5Bias && ma5Bias < -5.0) {
-          signalReason = `【雙金叉但跌深負乖離】RSI 與 MACD 雙金叉，但股價低於 MA5 達 ${ma5Bias}%，注意是否有破線風險。`;
+          signalReason = `RSI、MACD 都轉強，但股價比 5 日線低 ${-ma5Bias}%。`;
         } else {
-          signalReason = `【雙金叉最佳買點】RSI 與 MACD 雙金叉向上，且股價貼近 MA5 (乖離 ${ma5Bias > 0 ? '+' : ''}${ma5Bias}% ≦ 5%)，起漲動能明確。`;
+          signalReason = `RSI、MACD 都轉強，股價離 5 日線 ${ma5Bias > 0 ? '+' : ''}${ma5Bias}%。`;
         }
       } else if (isRsiGoldenCross && !isMacdGoldenCross) {
         signalRating = 'RSI_GOLD';
-        signalReason = '【RSI 短線金叉】短線買盤動能轉強，等待 MACD 翻多確認中線趨勢。';
+        signalReason = 'RSI 轉強，MACD 還沒有。';
       } else if (!isRsiGoldenCross && isMacdGoldenCross) {
         signalRating = 'MACD_GOLD';
-        signalReason = '【MACD 趨勢金叉】中期波段翻多，等待短線 RSI 蓄勢補量。';
+        signalReason = 'MACD 轉強，RSI 還沒有。';
       } else if (rsi6Now < rsi12Now && oscNow < 0) {
         signalRating = 'DEATH_CROSS';
-        signalReason = '【雙死叉偏空格局】RSI 與 MACD 均呈空頭排列，建議持續觀望。';
+        signalReason = 'RSI、MACD 都轉弱。';
       }
 
       // 5. 三條件選股（MACD 用加權收盤價 (H + L + 2C) / 4）
@@ -306,8 +313,9 @@ export class TechnicalAnalysisService {
 
   /** 對單檔股票跑作多與作空的回測；抓不到股價時回傳 null */
   async backtestStock(code: string, name: string): Promise<TradeRecord[] | null> {
-    const history = await this.getStockHistory(code);
-    if (!history) return null;
+    const allBars = await this.getStockHistory(code);
+    if (!allBars) return null;
+    const history = finishedBars(allBars); // 盤中不能決定明天要不要賣
     // 作多和作空分開算，不互相影響
     return (['LONG', 'SHORT'] as const).flatMap((side) =>
       backtestSide(code, name, history, findTripleSignalIndexes(history, side), side),

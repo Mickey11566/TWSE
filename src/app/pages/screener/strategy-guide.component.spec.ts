@@ -10,7 +10,7 @@ describe('StrategyGuideComponent', () => {
     fixture.componentRef.setInput('averagePercent', 6.4);
     fixture.detectChanges();
     const text = () => (fixture.nativeElement as HTMLElement).textContent!;
-    expect(text()).toContain('最高點 5% 以內');
+    expect(text()).toContain('收盤離近一年最高的收盤價 5% 以內');
     expect(text()).toContain('回落 15%');
     expect(text()).toContain('最多 12 檔');
     expect(text()).toContain('選股清單不含任何 ETF');

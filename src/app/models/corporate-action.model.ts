@@ -1,6 +1,6 @@
 /**
  * 股數有變的那天：[之前最後的收盤價, 當天收盤價, 官方參考價, 只扣股利的參考價, 每股配現金多少元]
- * 後兩個不一定有：第四個有現金增資才有；第五個只有櫃買中心的表有寫，沒有的看 Yahoo 扣了多少
+ * 後兩個不一定有：第四個有現金增資才有；第五個上櫃的都有，上市的從 2025/09 起才有，沒有的看 Yahoo 扣了多少
  */
 export type ShareChange = [previous: number, close: number, reference: number, afterDividend?: number | null, cash?: number];
 

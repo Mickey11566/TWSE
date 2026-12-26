@@ -6,6 +6,8 @@
  * 2. 現金增資前後，有幾天多換算了 1～2%（浩鼎 2026/10/14～10/21）
  * 3. 停止交易等分割的，還沒恢復交易就先換算（騰雲 2026/12，531 元變成 132.75 元）
  *
+ * 最近幾天連開高低也換成官方的：Yahoo 最新一天常在半夜暫時不見，沒有開盤價就看不出有沒有收紅
+ *
  * 每日排程有整天的官方行情，用的是 scripts/official-quotes.mjs，不是這個；Node 也會直接執行這個檔，所以不要 import Angular
  */
 import { isOnTick } from './corporate-actions.ts';
@@ -19,6 +21,8 @@ type Prices = (number | null)[];
 const SAME = 0.0005;
 /** 看前後幾天，才知道平常是幾倍 */
 const NEAR_DAYS = 5;
+/** 今天剛除權的，股價變動超過這個比例才當作配股、分割；比較小的可能是現金增資，手上的股數不會變 */
+const BIG_CHANGE = 0.1;
 
 const isSame = (a: number, b: number) => Math.abs(a / b - 1) < SAME;
 const median = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
@@ -57,6 +61,8 @@ export function applyCloses(json: any, code: string, market: keyof CorporateActi
   const shape = [quote['open'], quote['high'], quote['low']].filter(Boolean);
   const dates: string[] = chart.timestamp.map(taipeiDay);
   const priceOf = new Map(days.map((day, i) => [day, list[i]]));
+  /** 最近幾天的官方 [開, 高, 低]；沒有的用 Yahoo 的 */
+  const barOf = new Map((official.recentDays ?? []).map((day, i) => [day, official.recent?.[code]?.[i]]));
   /** 每天的官方收盤價；那天沒有成交是 null，官方檔案沒有那天是 undefined */
   const prices = dates.map((date) => priceOf.get(date));
   const hasPrice = prices.map(Boolean);
@@ -118,11 +124,16 @@ export function applyCloses(json: any, code: string, market: keyof CorporateActi
       const ratio = own && (isSame(own, usual) || onTick(own) >= onTick(usual)) ? own : usual;
       // 四捨五入到分，開盤和收盤一樣時才會剛好相等，不會被當成收紅
       for (const list of shape) if (list[i]) list[i] = (Math.round((list[i]! / ratio) * 100) / 100) * today;
+      barOf.get(dates[i])?.forEach((price, k) => (shape[k][i] = price * today));
       // 官方有收盤價就是有成交；Yahoo 沒有成交量的，先當作和上次一樣，不然除權、減資那天會被當成沒有成交，股價就不會換算
       volume[i] = volume[i] ? volume[i]! * (ratio / today) : lastVolume || volume.find((v) => v) || 1;
       lastVolume = volume[i]!;
       setClose(i, prices[i]! * today);
     }
+  }
+  if (today !== 1) {
+    quote['priceRate'] = dates.map((date) => (date <= lastDay ? today : 1));
+    quote['shareCount'] = dates.map((date) => (date <= lastDay && Math.abs(today - 1) > BIG_CHANGE ? 1 / today : 1));
   }
   return json;
 }

@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, firstValueFrom, map, of } from 'rxjs';
 import { checkHolding } from './checkup';
+import { PLAN_RULES } from './plan-rules';
 import { StockInfoService } from './stock-info.service';
 import { TechnicalAnalysisService } from './technical-analysis.service';
 import type { CheckupData, CheckupInput, CheckupResult } from '../models/checkup.model';
@@ -32,17 +33,22 @@ export class CheckupService {
   /** @returns 健檢結果；沒辦法檢查時回傳原因 */
   async check(input: CheckupInput): Promise<CheckupResult | string> {
     const [history, plan, records] = await Promise.all([this.loadHistory(input), this.load<PlanData>('plan.json', isPlan), this.loadRecords(input)]);
-    return history ? checkHolding(input, history, { plan, ...records }) : this.whyNoPrice(input.code);
+    return history ? checkHolding(input, history, { plan, ...records }) : this.whyNoPrice(input);
   }
 
   /** 抓不到股價的原因 */
-  private async whyNoPrice(code: string): Promise<string> {
+  private async whyNoPrice({ code, price }: CheckupInput): Promise<string> {
+    const listed = await this.analysis.listingDate(code);
+    if (listed) {
+      const stop = Number((price * (1 - PLAN_RULES.stopLossPercent / 100)).toFixed(2));
+      return `這檔 ${listed} 才上市（櫃），股價還不到 30 天，規則也沒有測過這麼新的股票。可以先只看停損：收盤比均價低 ${PLAN_RULES.stopLossPercent}%（${stop} 元）就準備賣。`;
+    }
     const stocks = await firstValueFrom(this.stocks$.pipe(catchError(() => of([]))));
     const date = stocks.find((s) => s.code === code)?.date;
     if (date && Date.now() - Date.parse(date) > GONE_MS) {
       return `這檔 ${date.replaceAll('-', '/')} 以後就沒有交易資料，可能已經下市或換了代號，請看券商或公司的公告。`;
     }
-    return '抓不到這檔的股價，可能是剛上市不到 30 天，或網路不穩。請稍後再試。';
+    return '抓不到這檔的股價，可能是網路不穩。請稍後再試。';
   }
 
   private async loadHistory({ code, market }: CheckupInput): Promise<StockHistory | null> {

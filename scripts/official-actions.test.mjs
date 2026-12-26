@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadOtcCloses, loadUpcoming, mergeActions, parseActions, updateActions } from './official-actions.mjs';
+import { loadCash, loadOtcBars, loadUpcoming, mergeActions, parseActions, updateActions } from './official-actions.mjs';
 
 const EX_FIELDS = ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息', '漲停價格', '跌停價格', '開盤競價基準', '減除股利參考價'];
 const CUT_FIELDS = ['恢復買賣日期', '股票代號', '名稱', '停止買賣前收盤價格', '恢復買賣參考價', '漲停價格', '跌停價格', '開盤競價基準'];
@@ -106,10 +106,20 @@ test('還沒到的除權息：只留以後的個股；抓不到就沒有提醒',
   assert.deepEqual(await loadUpcoming('2026/12/24', getJson), { '2026/12/30': ['1707'] });
 });
 
-test('上櫃收盤價：別天的、太少的都不用', async () => {
-  const rows = Array.from({ length: 600 }, (_, i) => [String(3000 + i), '測試', '1,234.50']);
-  const table = (data, date = '115/12/24') => async () => ({ tables: [{ date, fields: ['代號', '名稱', '收盤 '], data }] });
-  assert.equal((await loadOtcCloses('2026/12/24', table(rows))).get('3498'), 1234.5);
-  await assert.rejects(loadOtcCloses('2026/12/24', table(rows, '115/12/23')), /拿到的是 2026\/12\/23/);
-  await assert.rejects(loadOtcCloses('2026/12/24', table(rows.slice(0, 9))), /只有 9 檔/);
+test('除權那天也配現金的：每股多少元看明細；沒有配是 0，拿到別檔的或查不到就不知道', async () => {
+  const fields = ['股票代號', '股票名稱', '(每股配發現金股利)除息', '(增資配股) 除權'];
+  const reply = (...row) => async (url) => (assert.match(url, /STK_NO=3706&T1=20260909/), { stat: 'ok', fields, data: [row] });
+  assert.equal(await loadCash('3706', '2026/09/09', reply('3706  ', '神達', '3 元／股', '')), 3);
+  assert.equal(await loadCash('3706', '2026/09/09', reply('3706  ', '神達', '0.500021 元／股', '')), 0.500021);
+  assert.equal(await loadCash('3706', '2026/09/09', reply('3706  ', '神達', '', '')), 0);
+  assert.equal(await loadCash('3706', '2026/09/09', reply('2330  ', '台積電', '3 元／股', '')), undefined);
+  assert.equal(await loadCash('3706', '2026/09/09', async () => ({ stat: '很抱歉，沒有符合條件的資料!' })), undefined);
+});
+
+test('上櫃行情：別天的、太少的都不用', async () => {
+  const rows = Array.from({ length: 600 }, (_, i) => [String(3000 + i), '測試', '1,234.50', '+1', '1,230.00', '1,240.00', '1,225.00']);
+  const table = (data, date = '115/12/24') => async () => ({ tables: [{ date, fields: ['代號', '名稱', '收盤 ', '漲跌', '開盤 ', '最高 ', '最低'], data }] });
+  assert.deepEqual((await loadOtcBars('2026/12/24', table(rows))).get('3498'), { open: 1230, high: 1240, low: 1225, close: 1234.5 });
+  await assert.rejects(loadOtcBars('2026/12/24', table(rows, '115/12/23')), /拿到的是 2026\/12\/23/);
+  await assert.rejects(loadOtcBars('2026/12/24', table(rows.slice(0, 9))), /只有 9 檔/);
 });

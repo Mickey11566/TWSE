@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { checkReportDate, closedDates, applyQuotes, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, parseQuotes, readSeed, toRows } from './official-quotes.mjs';
+import { checkReportDate, closedDates, applyQuotes, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, parseBlocks, parseQuotes, readSeed, toRows } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -20,6 +20,10 @@ const chart = () => ({
 const FIELDS = ['證券代號', '證券名稱', '成交股數', '開盤價', '最高價', '最低價', '收盤價', '漲跌(+/-)', '漲跌價差'];
 const [UP, DOWN, EX] = ['<p style= color:red>+</p>', '<p style= color:green>-</p>', '<p>X</p>'];
 const reply = (...data) => ({ stat: 'OK', tables: [{ fields: ['指數'], data: [] }, { fields: FIELDS, data }] });
+/** 鉅額交易日報 */
+const blocks = (...data) => ({ stat: 'OK', fields: ['證券代號', '證券名稱', '交易別', '成交價', '成交股數', '成交金額'], data });
+const NO_BLOCK = blocks(['9999', '別檔', '配對交易', '1', '1', '1']);
+const isBlock = (url) => url.includes('BFIAUU');
 
 test('最新一個有股價的日子：沒有收盤價的、休市、還沒收盤的都不算', () => {
   assert.equal(newestDate(chart(), []), '2026/12/22');
@@ -73,7 +77,7 @@ test('讀證交所行情：去掉逗號，沒成交的跳過，休市是空的',
 
 test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新一天是 1', async () => {
   const urls = [];
-  const quotes = await loadQuotes(['2026/12/21', '2026/12/23'], async (url) => (urls.push(url), reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93'])), 0);
+  const quotes = await loadQuotes(['2026/12/21', '2026/12/23'], async (url) => (urls.push(url), isBlock(url) ? NO_BLOCK : reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93'])), 0);
   assert.match(urls[0], /date=20261221&/);
   const { quote, adjclose } = applyQuotes(chart(), '0050', quotes).chart.result[0].indicators;
   assert.deepEqual([quote[0].close, quote[0].open, quote[0].volume], [[93, 90, 93], [88, 91, 88], [1000, 100, 1000]]);
@@ -82,7 +86,7 @@ test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新�
 
 test('證交所回了別天的報表：再抓一次；還是不對就丟出錯誤，不能當作那天沒開盤', async () => {
   const dated = (title) => ({ ...reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93']), title });
-  const load = (dates, ...titles) => loadQuotes(dates, async () => dated(titles.shift()), 0);
+  const load = (dates, ...titles) => loadQuotes(dates, async (url) => (isBlock(url) ? NO_BLOCK : dated(titles.shift())), 0);
   const quotes = await load(['2026/12/21', '2026/12/23'], '114年12月18日 每日收盤行情', '115年12月21日 每日收盤行情', '115年12月23日');
   assert.deepEqual([...quotes.keys()], ['2026/12/21', '2026/12/23']);
   await assert.rejects(load(['2026/12/22'], '114年12月18日', '114年12月18日'), /2026\/12\/22 的證交所行情抓不到：要 2026\/12\/22 的報表，拿到的是 2025\/12\/18/);
@@ -93,8 +97,21 @@ test('有一列的數字跑到隔壁欄：再抓一次，抓到對的為止', as
   const shifted = ['2317', '鴻海', '', '1,000', '100', '105', '98', '101', UP]; // 前面多一格，收盤價變成最低價
   assert.throws(() => parseQuotes(reply(good, shifted)), /1 列的數字對不起來，例如 2317 鴻海/);
   const replies = [reply(good, shifted), reply(good)];
-  const quotes = await loadQuotes(['2026/12/21'], async () => replies.shift(), 0);
+  const quotes = await loadQuotes(['2026/12/21'], async (url) => (isBlock(url) ? NO_BLOCK : replies.shift()), 0);
   assert.equal(quotes.get('2026/12/21').get('2330').close, 101);
+});
+
+test('官方成交量要扣掉鉅額交易，不然一筆鉅額就會變成假的爆量', async () => {
+  const row = ['3712', '永崴投控', '6,084,084', '16.8', '17', '16.7', '16.9', UP, '0.10'];
+  const trades = blocks(['3712', '永崴投控', '配對交易', '16.75', '5,000,000', '1'], ['3712', '永崴投控', '配對交易', '16.75', '974,000', '1'], ['', '總計', '', '', '9,999', '1']);
+  assert.equal(parseBlocks(trades).get('3712'), 5_974_000);
+  const load = (blockReply) => loadQuotes(['2026/12/10'], async (url) => (isBlock(url) ? blockReply() : reply(row)), 0);
+  const volume = async (blockReply) => (await load(blockReply)).get('2026/12/10').get('3712').volume;
+  assert.equal(await volume(() => trades), 110_084);
+  // 抓不到、或回別天的：不知道就不用官方的量，留 Yahoo 的；Yahoo 也沒有就寫 1，代表那天有成交
+  for (const bad of [() => ({ stat: '很抱歉，沒有符合條件的資料!' }), () => ({ ...trades, title: '115年12月09日 鉅額交易' })]) assert.equal(await volume(bad), null);
+  const unknown = new Map(['2026/12/21', '2026/12/22'].map((day) => [day, new Map([['0050', { open: 90, high: 91, low: 89, close: 90, volume: null }]])]));
+  assert.deepEqual(applyQuotes(chart(), '0050', unknown).chart.result[0].indicators.quote[0].volume, [1, 100, null]);
 });
 
 test('核對報表上的日期：標題或表格裡有一個對就好，沒寫日期的不檢查', () => {

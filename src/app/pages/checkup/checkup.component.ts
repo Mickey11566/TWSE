@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { MARKET_LATE_DAYS } from '../../@service/checkup';
 import { CheckupService } from '../../@service/checkup.service';
 import { freshnessNote } from '../../@service/data-freshness';
 import { PLAN_RULES } from '../../@service/plan-rules';
@@ -16,7 +17,7 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { CHIP_NAMES, chipDetail, priceTone, signed, warningText } from '../../shared/plan-text';
 import { StockLinkComponent } from '../../shared/stock-link.component';
 import { CheckupGuideComponent } from './checkup-guide.component';
-import type { CheckItem, CheckStatus, CheckupEntry, CheckupInput, CheckupResult, CheckupVerdict } from '../../models/checkup.model';
+import type { CheckItem, CheckStatus, CheckupEntry, CheckupInput, CheckupResult, CheckupShareChange, CheckupVerdict } from '../../models/checkup.model';
 import type { FreshnessNote } from '../../models/plan.model';
 
 const STORAGE_KEY = 'stockie_checkup_v1';
@@ -90,6 +91,7 @@ export class CheckupComponent {
   private readonly stocks = toSignal(this.stocks$);
 
   readonly rules = PLAN_RULES;
+  readonly marketLateDays = MARKET_LATE_DAYS;
   readonly verdicts = VERDICTS;
   readonly shortVerdicts = SHORT_VERDICTS;
   readonly checkStatuses = CHECK_STATUSES;
@@ -182,9 +184,26 @@ export class CheckupComponent {
     this.save();
   }
 
+  /** 自動判斷錯了：均價其實是配股、減資、分割「之後」（或之前）的，換另一種重算 */
+  async switchBasis({ input }: CheckupEntry, { basis, date }: CheckupShareChange): Promise<void> {
+    const next: CheckupInput = { ...input, basis: { kind: basis === 'BEFORE' ? 'AFTER' : 'BEFORE', date } };
+    this.entries.update((list) => list.map((e) => (e.input === input ? { ...e, input: next } : e)));
+    this.save();
+    await this.run(next);
+  }
+
+  /** 上櫃轉上市的，存下來的市場已經不對，會一直抓不到股價 */
+  private async refreshMarkets(): Promise<void> {
+    const stocks = await firstValueFrom(this.stocks$);
+    const marketOf = ({ code, market }: CheckupInput) => stocks.get(code)?.market || market;
+    this.entries.update((list) => list.map((e) => (marketOf(e.input) === e.input.market ? e : { ...e, input: { ...e.input, market: marketOf(e.input) } })));
+    this.save();
+  }
+
   /** 全部用最新資料重新檢查 */
   async recheckAll(): Promise<void> {
     this.checkedAt.set(new Date());
+    if (this.entries().length) await this.refreshMarkets().catch(() => {}); // 名稱清單讀不到就照原本的
     const queue = this.entries().map((e) => e.input);
     const worker = async () => {
       for (let input = queue.shift(); input; input = queue.shift()) await this.run(input);
@@ -201,6 +220,14 @@ export class CheckupComponent {
     const update = typeof outcome === 'string' ? { result: null, error: outcome } : { result: outcome, error: '' };
     // 等資料時可能已經被改掉或移除，只更新還是同一筆的
     this.entries.update((list) => list.map((e) => (e.input === input ? { ...e, ...update } : e)));
+  }
+
+  /** 買進後配股、減資、分割過的，說明均價怎麼換算 */
+  shareNote({ price, shares }: CheckupInput, c: CheckupShareChange): string {
+    const what = `${c.date} 配股、減資或分割過，買進時的 1 股是現在的 ${comma(c.count)} 股。`;
+    return c.basis === 'BEFORE'
+      ? `${what}你輸入的 ${comma(price)} 元、${comma(shares)} 股是原本的數字，已經換算成約 ${comma(c.price)} 元、${comma(c.shares)} 股來算。`
+      : `${what}你輸入的 ${comma(price)} 元、${comma(shares)} 股看起來已經是換算過的，直接拿來算。`;
   }
 
   /** 為什麼是這個結論 */
@@ -239,13 +266,13 @@ export class CheckupComponent {
     const isBack = r.lastPrice > r.lossPrice ? `${r.breachDate} 碰到過；最新收盤 ${comma(r.lastPrice)} 回到上面了` : `收盤 ${comma(r.lastPrice)}，已經碰到`;
     const drop = Math.max(0, (1 - r.lastPrice / r.highPrice) * 100).toFixed(1);
     // 配息、減資後，停損價會跟著調整，和「均價 × 0.9」不一樣
-    const isAdjusted = Math.abs(r.lossPrice / (input.price * (1 - stopLossPercent / 100)) - 1) > 0.005;
+    const isAdjusted = Math.abs(r.lossPrice / (r.priceNow * (1 - stopLossPercent / 100)) - 1) > 0.005;
     const kept = r.stopBasis === 'KEPT' ? `，之前提高到 ${comma(r.stopPrice)}，只升不降` : '';
     return [
       {
         title: '停損',
         status: isLossHit ? 'BAD' : 'OK',
-        detail: `比均價低 ${stopLossPercent}% 是 ${comma(r.lossPrice)}${isAdjusted ? '（已經扣掉配息或減資的影響）' : ''}，${isLossHit ? isBack : `收盤 ${comma(r.lastPrice)}，還在上面`}`,
+        detail: `比均價低 ${stopLossPercent}% 是 ${comma(r.lossPrice)}${isAdjusted ? '（已經扣掉配息或現金增資的影響）' : ''}，${isLossHit ? isBack : `收盤 ${comma(r.lastPrice)}，還在上面`}`,
       },
       {
         title: '停利',
@@ -277,7 +304,9 @@ export class CheckupComponent {
     if (r.verdict === 'WAIT') {
       return ['哪天收盤高於開盤：隔天開盤賣', `再等 ${exitWaitDays - r.waitedDays} 個交易日還沒收紅：也是隔天開盤賣`];
     }
-    if (r.verdict !== 'HOLD') return [r.exitReason === 'MARKET' ? '這檔漲回均價以上，或 0050 站回季線：重新算續抱' : `收盤漲回 ${stop} 以上：重新算續抱`];
+    if (r.exitReason === 'MARKET') return ['這檔漲回均價以上，或 0050 站回季線：重新算續抱'];
+    // 等到收紅那天，收盤常常已經回到出場價上面；規則還是照賣，沒賣的才從隔天重新算
+    if (r.verdict !== 'HOLD') return [r.lastPrice > r.stopPrice ? `規則是照賣。沒賣的話，下個交易日收盤還在 ${stop} 上面，就重新算續抱` : `收盤漲回 ${stop} 以上：重新算續抱`];
     const raise = (reason: string, price: number | null) =>
       price === null ? [] : [`${reason}：出場價提高到 ${comma(price)}${price >= r.lastPrice ? '，比現在的收盤高，會變成準備賣' : ''}`];
     const isNearMarketExit = !!r.belowDays && r.belowDays < marketExitDays && r.lastPrice < r.lossPrice / (1 - this.rules.stopLossPercent / 100);

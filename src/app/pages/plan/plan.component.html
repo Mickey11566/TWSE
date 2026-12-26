@@ -82,7 +82,7 @@
             }
           </ul>
           @if (waits().length) {
-            <p class="mt-2 text-xs text-muted"><b>收紅</b>＝收盤價高於開盤價。哪天收紅，隔天開盤就賣；等滿 {{ rules.exitWaitDays }} 個交易日還沒收紅，也是隔天開盤賣。</p>
+            <p class="mt-2 text-xs text-muted"><b>收紅</b>＝收盤價高於開盤價。跌到出場價那天不算，從隔天開始看：哪天收紅，再隔天開盤就賣；等滿 {{ rules.exitWaitDays }} 個交易日還沒收紅，也是隔天開盤賣。</p>
           }
           @if (buys().length) {
             <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
@@ -171,6 +171,7 @@
             賺的平均 <b class="price-up">+{{ d.stats.averageWinPercent | number: "1.0-1" }}%</b>，賠的平均
             <b class="price-down">{{ d.stats.averageLossPercent | number: "1.0-1" }}%</b>
           </p>
+          @if (regularWinRate(); as rate) { <p class="mt-1 text-xs text-muted">含 {{ d.rebound?.stats?.trades }} 筆反彈單；只算一般持股是 {{ rate | number: "1.0-1" }}%</p> }
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-muted">模擬持股</p>
@@ -242,15 +243,15 @@
           </table>
         </div>
         <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
-          <li><b>法人</b>：外資加投信，近 {{ rules.chip.flowWeeks }} 週的買賣超占成交量幾 %。</li>
+          <li><b>法人</b>：外資加投信，近 {{ rules.chip.flowWeeks }} 週的買賣超，占最近 {{ rules.chip.volumeDays }} 個交易日成交量幾 %。</li>
           <li><b>融資使用率</b>：融資餘額 ÷ 融資上限。越高代表散戶借錢買的越多，下跌時容易被迫賣出。</li>
         </ul>
         <h3 class="mt-3 text-xs font-bold text-[#4a1c1c]">四種警訊：有任何一種，上面的回落幅度都再少 {{ rules.warning.tightenPercent }}%<span class="ml-1 font-normal text-muted">（同時有好幾種也只少一次）</span></h3>
         <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
           <li><b>營收轉弱</b>：近 {{ rules.warning.revenueMonths }} 個月營收合計，比去年同期少。@if (d.revenueMonth) { 目前用到 {{ d.revenueMonth }}，每月 11 日換新的一個月。 }</li>
           <li><b>漲太多</b>：收盤比季線高 {{ priceWarning.farPercent }}% 以上。</li>
-          <li><b>爆量見頂</b>：量超過前 20 天平均的 {{ priceWarning.climax.volumeTimes }} 倍、盤中創 {{ priceWarning.climax.highDays }} 天新高，收盤卻在當天的下半部。之後 {{ priceWarning.days }} 個交易日都算。</li>
-          <li><b>爆量長黑</b>：一天跌超過 {{ priceWarning.plunge.dropPercent }}%，量超過前 20 天平均的 {{ priceWarning.plunge.volumeTimes }} 倍。之後 {{ priceWarning.days }} 個交易日都算。</li>
+          <li><b>爆量見頂</b>：量超過前 20 天平均的 {{ priceWarning.climax.volumeTimes }} 倍、盤中創 {{ priceWarning.climax.highDays }} 天新高，收盤卻在當天的下半部。連同那天，共 {{ priceWarning.days }} 個交易日都算。</li>
+          <li><b>爆量長黑</b>：一天跌超過 {{ priceWarning.plunge.dropPercent }}%，量超過前 20 天平均的 {{ priceWarning.plunge.volumeTimes }} 倍。連同那天，共 {{ priceWarning.days }} 個交易日都算。</li>
         </ul>
       </section>
 
@@ -259,15 +260,16 @@
           <h2 class="text-base font-bold text-[#4a1c1c]">今天的排名</h2>
           <p class="mt-1 text-xs text-muted">
             @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
-            股票離一年高點 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
+            收盤離一年來最高的收盤價 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
           </p>
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
             <h3 class="font-bold text-[#4a1c1c]">建議資金怎麼算</h3>
             <ul class="mt-1 list-disc space-y-0.5 pl-4">
               <li><b>一份</b>＝總資金 ÷ {{ rules.slots }} 檔 ＝ {{ unitPercent | number: "1.1-1" }}%。總資金是現金加上手上股票的市值。</li>
               <li><b>買幾份</b>＝{{ sizing.baseVolatility }}% ÷ 這檔的波動，越穩買越多。最少 {{ sizing.min }} 份（{{ unitPercent * sizing.min | number: "1.1-1" }}%），最多 {{ sizing.max }} 份（{{ unitPercent * sizing.max | number: "1.1-1" }}%）。</li>
-              <li><b>波動</b>＝近 14 天平均每天的震幅 ÷ 股價。這樣每檔漲跌對總資金的影響會差不多。</li>
+              <li><b>波動</b>＝近 14 天平均每天的震幅（包含和前一天收盤之間的跳空）÷ 股價。這樣每檔漲跌對總資金的影響會差不多。</li>
               <li><b>籌碼偏強</b>的再乘 {{ rules.chip.strongSize }}，最多 {{ unitPercent * sizing.max * rules.chip.strongSize | number: "1.1-1" }}%。</li>
+              <li><b>錢不夠時</b>：剩下的錢不到建議金額的三成，就不買了。</li>
               @if (d.candidates[0]; as first) {
                 <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
               }
@@ -282,7 +284,7 @@
                 <tr>
                   <th class="px-4 py-2.5 text-left font-semibold">股票</th>
                   <th class="px-3 text-right font-semibold" title="投入總資金的幾 %">建議資金</th>
-                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占成交量、融資使用率">籌碼</th>
+                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占最近 60 個交易日的成交量、融資使用率">籌碼</th>
                   <th class="px-3 text-right font-semibold">模擬組合</th>
                   <th class="px-3 text-right font-semibold">收盤</th>
                   <th class="px-3 text-right font-semibold" title="平均每天的震幅占股價幾 %">波動</th>
@@ -326,7 +328,7 @@
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
             <h3 class="font-bold text-[#4a1c1c]">判斷基準</h3>
             <ul class="mt-1 list-disc space-y-0.5 pl-4">
-              <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，<b>先等到收紅那天</b>（收盤高於開盤），隔天開盤再賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
+              <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，<b>先等到收紅那天</b>（收盤高於開盤；跌破那天不算，從隔天開始看），再隔天開盤賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
               <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或從買進後最高收盤價回落 {{ rules.trailingPercent }}%。只升不降，除息時才會扣掉股利。</li>
               <li><b>回落幾 % 看籌碼</b>：偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，讓它繼續漲；偏弱縮到 {{ rules.chip.weakTrailingPercent }}%，早點保住獲利。有警訊再少 {{ rules.warning.tightenPercent }}%。</li>
               <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 26% 降到 18%～22%。</li>
@@ -342,7 +344,7 @@
                   <th class="px-4 py-2.5 text-left font-semibold">股票／買進日</th>
                   <th class="px-3 text-right font-semibold" title="含股利、已扣成本">報酬</th>
                   <th class="px-3 text-right font-semibold" title="收盤跌破這個價格，等收紅再賣">出場價</th>
-                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占成交量、融資使用率">籌碼</th>
+                  <th class="px-3 text-left font-semibold" title="法人近 13 週買賣超占最近 60 個交易日的成交量、融資使用率">籌碼</th>
                   <th class="px-3 text-right font-semibold">現價</th>
                   <th class="px-3 text-right font-semibold">買進價</th>
                   <th class="px-4 text-right font-semibold">占資金</th>
@@ -416,7 +418,7 @@
 
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <h2 class="border-b border-[#e8dedd] p-4 text-base font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，賣出日新的在上面</span></h2>
-        <p class="px-4 py-3 text-xs text-muted">有些股票後來減資或配股，買賣價已經換算成現在的水準，會和當天的報價不同；報酬不受影響。</p>
+        <p class="px-4 py-3 text-xs text-muted">有些股票後來減資、配股或現金增資，買賣價已經換算成現在的水準，會和當天的報價不同；報酬不受影響。</p>
         <div class="overflow-x-auto">
           <table class="w-full whitespace-nowrap text-sm">
             <thead class="bg-[#f8f4f3] text-xs text-muted">
@@ -454,14 +456,14 @@
             <h3 class="font-bold text-[#4a1c1c]">規則（上市電子股，不含 ETF 和電信三雄）</h3>
             <ol class="mt-1.5 list-decimal space-y-1 pl-4">
               <li><b>看大盤</b>：0050 收盤在季線之上，才買新股。</li>
-              <li><b>挑強勢</b>：離一年最高點 {{ rules.nearHighPercent }}% 以內、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
+              <li><b>挑強勢</b>：收盤離一年來最高的收盤價 {{ rules.nearHighPercent }}% 以內（盤中最高價不算）、站上月線，當天量 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上。</li>
               <li><b>排順序</b>：波動小、成交額小（還沒被炒熱）的優先，補滿 {{ rules.slots }} 檔。</li>
               <li><b>什麼時候買</b>：晚上看到名單，隔天收盤時買（13:25～13:30 下單）。</li>
               <li><b>停損</b>：收盤比買進價低 {{ rules.stopLossPercent }}%。</li>
               <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%；籌碼偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，偏弱縮到 {{ rules.chip.weakTrailingPercent }}%；有警訊再少 {{ rules.warning.tightenPercent }}%。</li>
-              <li><b>什麼時候賣</b>：碰到停損或停利後，等到收盤高於開盤那天，隔天開盤賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
-              <li><b>大盤弱時</b>：0050 連續在季線下滿 {{ rules.marketExitDays }} 個交易日那天，還在賠錢的股票隔天開盤就賣，不等收紅；賺錢的照出場價續抱。</li>
-              <li><b>急跌反彈單</b>：0050 {{ rules.rebound.marketDays }} 個交易日跌超過 {{ rules.rebound.marketDropPercent }}% 時，用閒錢買 {{ rules.rebound.stockDays }} 天跌超過 {{ rules.rebound.stockDropPercent }}% 裡跌最深的 {{ rules.rebound.slots }} 檔，每檔 {{ rules.rebound.sizePercent }}%。這種單隔天<b>開盤</b>就買，抱滿 {{ rules.rebound.holdDays }} 天後隔天開盤賣，中間不停損。</li>
+              <li><b>什麼時候賣</b>：收盤碰到停損或停利後，從隔天開始等，哪天收盤高於開盤，再隔天開盤賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
+              <li><b>大盤弱時</b>：0050 連續在季線下滿 {{ rules.marketExitDays }} 個交易日那天，還在賠錢的（收盤低於買進價，不算手續費和稅）隔天開盤就賣，不等收紅；賺錢的照出場價續抱。</li>
+              <li><b>急跌反彈單</b>：0050 {{ rules.rebound.marketDays }} 個交易日跌超過 {{ rules.rebound.marketDropPercent }}% 時，用閒錢買 {{ rules.rebound.stockDays }} 天跌超過 {{ rules.rebound.stockDropPercent }}% 裡跌最深的 {{ rules.rebound.slots }} 檔（一樣要 {{ rules.minVolumeLots }} 張以上、日均成交額 {{ rules.minAverageAmount / 1e7 }} 千萬以上），每檔 {{ rules.rebound.sizePercent }}%。這種單隔天<b>開盤</b>就買，抱滿 {{ rules.rebound.holdDays }} 天後隔天開盤賣，中間不停損。</li>
             </ol>
           </section>
           <section>
@@ -470,7 +472,7 @@
               <li>交易日晚上 7 點後看最上面的<b>「下個交易日要做的事」</b>。</li>
               <li>第一次開始：大盤在季線上時，從<b>「今天的排名」</b>第 1 名往下買，收盤時買，金額照建議資金。不用一天買滿，每天買 2～3 檔，長期成績一樣好。</li>
               <li>買不起一整張，就用<b>盤中零股</b>（只能掛限價），一樣收盤前買、開盤賣。總資金 100 萬時，約四成的股票買不起一整張。</li>
-              <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%，有警訊再少 {{ rules.warning.tightenPercent }}%），取高的。收盤跌破後，等收紅再賣。不想自己算，用<a routerLink="/checkup" class="font-bold text-[#4a1c1c] underline underline-offset-4">持股健檢</a>，輸入均價和股數就好。</li>
+              <li>自己的出場價：買進價 × {{ stopLossRate }}，和買進後最高收盤價回落 {{ rules.trailingPercent }}%（偏強 {{ rules.chip.strongTrailingPercent }}%、偏弱 {{ rules.chip.weakTrailingPercent }}%，有警訊再少 {{ rules.warning.tightenPercent }}%），取高的，而且<b>只升不降</b>：之前算出來比較高的，要一直留著。收盤跌破後，等收紅再賣。不想自己算，用<a routerLink="/checkup" class="font-bold text-[#4a1c1c] underline underline-offset-4">持股健檢</a>，輸入均價和股數就好。</li>
               <li>賣掉後空出來的位子，再照當天的排名補。</li>
               <li>大盤急跌時，最上面會多出<b>「反彈單」</b>，約一年一次。不想做可以跳過，長期年化約少 1%。</li>
               <li>其他時間不動作：賺了不提早賣，賠了不加碼攤平。忘記一天沒關係，隔天補做就好；但賣單要在開盤賣。</li>

@@ -5,19 +5,19 @@
       @if (isShort()) {
         <ol class="mt-1.5 list-decimal space-y-1 pl-4">
           <li><b>選股</b>：MACD 柱狀體翻負、布林通道開口、跌破下彎月線，成交量 500 張以上。</li>
-          <li><b>只挑弱勢</b>：收盤價離近一年最低點 {{ nearPercent() }}% 以內。</li>
+          <li><b>只挑弱勢</b>：收盤離近一年最低的收盤價 {{ nearPercent() }}% 以內。</li>
           <li><b>停損</b>：比放空價高 {{ config().stopLossPercent }}% 就回補，盤中碰到就算。</li>
           <li><b>移動停利</b>：從放空後最低的收盤價反彈 {{ config().trailingPercent }}% 就回補。</li>
         </ol>
       } @else {
         <ol class="mt-1.5 list-decimal space-y-1 pl-4">
           <li><b>選股</b>：MACD 柱狀體翻正、布林通道開口、站上上揚月線，成交量 500 張以上。</li>
-          <li><b>只挑強勢</b>：收盤價離近一年最高點 {{ nearPercent() }}% 以內。</li>
+          <li><b>只挑強勢</b>：收盤離近一年最高的收盤價 {{ nearPercent() }}% 以內（盤中最高價不算）。</li>
           <li><b>什麼時候買</b>：訊號隔天收盤買（13:25～13:30 下單）。台股常常盤中弱、隔夜強，比開盤買便宜。</li>
           <li><b>停損</b>：收盤比買進價低 {{ config().stopLossPercent }}%。</li>
           <li><b>移動停利</b>：收盤從買進後最高點回落 {{ config().trailingPercent }}%；有警訊改成 {{ config().trailingPercent - config().warningTightenPercent }}%。</li>
           <li><b>警訊</b>：比季線高 {{ warning.farPercent }}% 以上，或 {{ warning.days }} 個交易日內爆量見頂（量 {{ warning.climax.volumeTimes }} 倍、創新高卻收低）、爆量長黑（跌超過 {{ warning.plunge.dropPercent }}%、量 {{ warning.plunge.volumeTimes }} 倍）。</li>
-          <li><b>什麼時候賣</b>：碰到停損或停利後，等到<b>收紅</b>（收盤高於開盤）那天，隔天開盤賣；最多等 {{ config().exitWaitDays }} 個交易日。</li>
+          <li><b>什麼時候賣</b>：收盤碰到停損或停利後，從隔天開始等<b>收紅</b>（收盤高於開盤），收紅的隔天開盤賣；最多等 {{ config().exitWaitDays }} 個交易日。</li>
           <li><b>資金</b>：最多 {{ slots }} 檔，波動小的先買、也買多一點。</li>
         </ol>
       }

@@ -42,6 +42,9 @@ const OUTSIDE_NOTES: Record<string, string> = {
   上市: '不是電子股，只供查詢，不會放進入選紀錄。同一套規則用在上市其他產業比較差：年化 13%、最大回撤 21%；上市電子股是 18%、21%。',
 };
 
+/** 雙金叉有沒有用：2026/12/27 用官方股價算的固定數字，三個範圍分別是上市電子 0.04%、上市其他 0.14%、上櫃 0.15%（共 65 萬次，勝過平均的只有四成） */
+const GOLDEN_CROSS_NOTE = '這只是現在的狀態，不是買點：2021～2026 年每次符合就買、抱 20 天，平均只比同一天全部股票多 0.04%～0.15%。';
+
 @Component({
   selector: 'app-screener',
   standalone: true,
@@ -127,6 +130,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
   /** 作多的成績卡；作空沒有長期的數字，不用這張 */
   readonly expectedScore = RADAR_EXPECTED;
   readonly liquidScore = RADAR_LIQUID;
+  readonly goldenCrossNote = GOLDEN_CROSS_NOTE;
   readonly simulatedScore = computed(() => {
     const data = this.strategyCompare();
     const mine = this.portfolioStats();
@@ -719,16 +723,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
 
     const evaluatedSignalCount = signals.filter((signal) => signal.state !== 'UNKNOWN').length;
     const potentialScore = signals.filter((signal) => signal.state === 'POSITIVE').length;
-    let potentialLabel = '資料不足';
-    if (evaluatedSignalCount >= 4) {
-      if (latestEps && latestEps.value > 0 && potentialScore >= 4) {
-        potentialLabel = '潛力股候選';
-      } else if (potentialScore >= 3) {
-        potentialLabel = '偏多觀察';
-      } else {
-        potentialLabel = '訊號不足';
-      }
-    }
+    const potentialLabel = evaluatedSignalCount < signals.length ? `資料不足（符合 ${potentialScore} 項）` : `四項符合 ${potentialScore} 項`;
 
     return {
       latestEps,

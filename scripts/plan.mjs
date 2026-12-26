@@ -105,12 +105,14 @@ function simulate(days, isSkipped = () => false, start = {}) {
   const curve = [];
   for (const { date, belowDays, candidates, losers } of days) {
     // 開盤先賣：昨天收盤決定要賣的；停止交易就等恢復交易那天
+    const soldToday = new Set(); // 當天不買回；昨晚公布的買單裡不會有它，帳本要和公布的一樣
     for (const h of [...holding.values()]) {
       const i = h.stock.index.get(date);
       if (!h.exitReason || !h.stock.isTraded(i)) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
       closed.push({ ...h, exitIndex: i });
       holding.delete(h.stock.code);
+      soldToday.add(h.stock.code);
     }
     const soldRebounds = new Set();
     for (const h of [...rebounds.values()]) {
@@ -126,7 +128,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const { stock } = order;
       if (holding.size >= RULES.slots) break;
       const i = stock.index.get(date);
-      if (!stock.isTraded(i) || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
+      if (!stock.isTraded(i) || holding.has(stock.code) || soldToday.has(stock.code) || isSkipped(stock.code, date)) continue;
       const price = stock.closes[i];
       if (isLockedUp(stock, i, price)) continue;
       const cost = affordable(equity, cash, order);
@@ -139,7 +141,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const { code } = stock;
       if (rebounds.size >= RULES.rebound.slots) break;
       const i = stock.index.get(date);
-      if (!stock.isTraded(i) || holding.has(code) || rebounds.has(code) || soldRebounds.has(code)) continue;
+      if (!stock.isTraded(i) || holding.has(code) || rebounds.has(code) || soldToday.has(code) || soldRebounds.has(code)) continue;
       const price = stock.opens[i];
       if (isSkipped(code, date) || isLockedUp(stock, i, price)) continue;
       const cost = reboundCost(equity, cash);

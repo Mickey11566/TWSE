@@ -4,6 +4,7 @@ import { taipeiDay as twDate } from '../src/app/@service/triple-signal.ts';
 
 const MI_INDEX = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX';
 const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK';
+const BFIAUU = 'https://www.twse.com.tw/rwd/zh/block/BFIAUU'; // 鉅額交易
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
 
 const number = (text) => Number(String(text).replaceAll(',', ''));
@@ -117,6 +118,35 @@ export function parseQuotes(json) {
   );
 }
 
+/** 鉅額交易日報 → 代號 → 當天鉅額成交幾股（同一檔可能有好幾筆） */
+export function parseBlocks(json) {
+  const [code, shares] = ['證券代號', '成交股數'].map((f) => json?.fields?.indexOf(f) ?? -1);
+  // 2023/07 以來每個交易日最少 4 筆，沒有資料就是抓取失敗
+  if (code < 0 || shares < 0 || !json.data?.length) throw new Error(`沒有資料（${json?.stat}）`);
+  const blocks = new Map();
+  for (const row of json.data) blocks.set(row[code].trim(), (blocks.get(row[code].trim()) ?? 0) + number(row[shares]));
+  return blocks;
+}
+
+/**
+ * 成交量扣掉鉅額交易（直接修改 rows）：2026/12/10 永崴投控一筆 5,974 張，不扣的話那天會變成平常的 17.8 倍，誤判成爆量
+ * 抓不到就把成交量寫成 null，代表不知道，之後用 Yahoo 的
+ */
+async function subtractBlocks(rows, date, getJson, waitMs) {
+  let blocks = null;
+  for (let tries = 0; tries < 3 && !blocks; tries++) {
+    try {
+      const report = await getJson(`${BFIAUU}?date=${date.replaceAll('/', '')}&selectType=S&response=json`);
+      checkReportDate(report, date);
+      blocks = parseBlocks(report);
+    } catch (e) {
+      if (tries === 2) console.warn(`::warning::${date} 的鉅額交易抓不到，成交量先用 Yahoo 的：${e.message}`);
+    }
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  for (const [code, quote] of rows) quote.volume = blocks && Math.max(0, quote.volume - (blocks.get(code) ?? 0));
+}
+
 /**
  * 依序抓幾天的行情：日期 → 代號 → 開高低收量；證交所說沒有資料的（休市、還沒公布）就跳過
  * 連不上、或一直給錯的報表就丟出錯誤：少了一天，均線、最高價、出場價都會算錯，寧可先不更新
@@ -138,6 +168,7 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
       await new Promise((r) => setTimeout(r, waitMs));
     }
     if (error) throw new Error(`${date} 的證交所行情抓不到：${error.message}`);
+    if (quotes.has(date)) await subtractBlocks(quotes.get(date), date, getJson, waitMs);
   }
   return quotes;
 }
@@ -195,9 +226,10 @@ export function applyQuotes(json, code, quotes) {
     const scale = i === last ? 1 : (sameAsBefore ?? ofYahoo ?? 1);
     const factor = i === last ? 1 : (rate(i) ?? (sameAsBefore && rate(i - 1)) ?? rate(i + 1) ?? rate(i - 1) ?? 1);
     for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;
-    // 官方的成交量含零股和鉅額交易，一筆鉅額就會被誤判成爆量，所以留 Yahoo 的；少一半以上是 Yahoo 沒有或還沒更新好，才用官方的
-    const volume = quote.volume / scale;
-    if (bars.volume && !(bars.volume[i] > volume * 0.5)) bars.volume[i] = volume;
+    // 官方的成交量含零股，所以留 Yahoo 的；少一半以上是 Yahoo 沒有或還沒更新好，才用官方的（已經扣掉鉅額交易）
+    // 官方的也不知道（null）又沒有 Yahoo 的，先寫 1：那天有成交，只是不知道多少
+    const volume = quote.volume === null ? 1 : quote.volume / scale;
+    if (bars.volume && !(bars.volume[i] > (quote.volume === null ? 0 : volume * 0.5))) bars.volume[i] = volume;
     if (adjusted) adjusted[i] = bars.close[i] * factor;
   });
   return json;

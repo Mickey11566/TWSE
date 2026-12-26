@@ -4,7 +4,7 @@
   <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     <form (ngSubmit)="submit()" class="rounded-xl border border-[#e8c7b8] bg-[#fffaf8] p-4.5 shadow-xs" novalidate>
       <h2 class="text-base font-bold text-[#4a1c1c]">輸入你的庫存</h2>
-      <p class="mt-1 text-xs text-muted">均價和庫存股數，照券商 App 庫存頁抄就行。</p>
+      <p class="mt-1 text-xs text-muted">均價和庫存股數，照券商 App 庫存頁抄就行。買進後配股、減資或分割過的，會自動換算。</p>
 
       <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-3.5 lg:grid-cols-[1.5fr_1fr_1fr_1.2fr_auto]">
         <div class="col-span-2 lg:col-span-1">
@@ -38,7 +38,7 @@
           <p id="checkup-shares-error" class="checkup-error" role="alert">{{ errors().shares }}</p>
         </div>
         <div class="col-span-2 lg:col-span-1">
-          <label for="checkup-date" class="text-xs font-bold">第一次買進的日期<span class="ml-1 font-normal text-muted">可以不填</span></label>
+          <label for="checkup-date" class="text-xs font-bold">第一次買進的日期<span class="ml-1 font-normal text-muted">最好填</span></label>
           <input
             id="checkup-date" name="date" type="date" [max]="today"
             [ngModel]="date()" (ngModelChange)="date.set($event); clearError('date')"
@@ -50,7 +50,7 @@
       </div>
 
       <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs text-muted">
-        <li><b>停損用均價算</b>；日期用來找「買進後的最高價」，算停利。不填就用股價推算。</li>
+        <li><b>停損用均價算</b>；日期用來找「買進後的最高收盤價」，算停利。不填就當作最近才買的，<b>該賣的可能會變成續抱</b>；不記得哪天，填大概的月份也好。</li>
         <li>均價和股數只存在這台裝置的瀏覽器，不會上傳。</li>
       </ul>
     </form>
@@ -89,7 +89,14 @@
           <div class="mt-3 border-t border-[#f2e9e8] pt-3" aria-live="polite">
             <p><span class="rounded px-2.5 py-1 text-sm font-bold text-white" [class]="verdicts[r.verdict].tone">{{ verdicts[r.verdict].label }}</span></p>
             <p class="mt-2 text-base font-bold">{{ reason(r) }}</p>
-            @if (r.missedDate) { <p class="mt-1 text-xs text-muted">{{ r.missedDate }} 也出現過賣出訊號，之後情況變了（例如漲回出場價以上），所以重新算。</p> }
+            @if (r.worseDate; as w) { <p class="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">沒填日期，先當作 {{ r.entryDate }} 買的。如果是 {{ w.date }} 或更早買的，結論會變成「{{ verdicts[w.verdict].label }}」，請按「修改」填上第一次買進的日期。</p> }
+            @if (r.shareChange; as c) {
+              <p class="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {{ shareNote(input, c) }}
+                <button type="button" (click)="switchBasis(entry, c)" class="ml-1 font-bold underline underline-offset-4">{{ c.basis === "BEFORE" ? "券商已經換算過了，不用再換" : "這是原本的數字，幫我換算" }}</button>
+              </p>
+            }
+            @if (r.missedDate) { <p class="mt-1 text-xs text-muted">{{ r.missedDate }} 也出現過賣出訊號，{{ r.isMissedLate ? "是大盤弱那一條。過了 " + marketLateDays + " 個交易日還沒賣，就改照出場價處理。" : "之後情況變了（例如漲回出場價以上），所以重新算。" }}</p> }
             <p class="mt-1 text-xs text-muted">用 {{ r.dataDate }} 的收盤價算，下個交易日是 {{ nextDay(r) }}。照規則算出來的，不是投資建議。</p>
             @if (freshness(r); as note) {
               <p role="status" class="mt-1 text-xs" [class]="note.isWarning ? 'rounded-lg border border-red-300 bg-red-50 px-3 py-2 font-bold text-red-800' : 'text-muted'">{{ note.text }}</p>

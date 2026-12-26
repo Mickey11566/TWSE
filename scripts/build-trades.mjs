@@ -13,13 +13,13 @@ import {
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, mergeChips, updateChips } from './chips.mjs';
-import { addCloses, CLOSES_FILES, joinCloses, keepClosesFrom, splitCloses } from './closes.mjs';
+import { addCloses, CLOSES_FILES, joinCloses, keepClosesFrom, newListings, splitCloses } from './closes.mjs';
 import { updateHolidays } from './holidays.mjs';
-import { loadOtcCloses, loadUpcoming, mergeActions, updateActions } from './official-actions.mjs';
+import { loadOtcBars, loadUpcoming, mergeActions, updateActions } from './official-actions.mjs';
 import { applyQuotes, closedDates, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, readSeed, toRows } from './official-quotes.mjs';
 import { hasBook, isGone } from './plan-book.mjs';
 import { buildPlan } from './plan.mjs';
-import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
+import { mergeBase, newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
 import { runAll } from './run-all.mjs';
 import { buildCompare } from './strategy-compare.mjs';
 
@@ -41,6 +41,7 @@ const REVENUE_OTC_FILE = 'revenue-otc.json';
 const CHECKUP_KEEP_MONTHS = 15; // 只有持股健檢用的籌碼、官方收盤價留多久；持股健檢只看買進以後的
 const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data/stock_three_inst_latest.json'; // 上市、上櫃的股票清單
 const TWSE = 'https://openapi.twse.com.tw/v1';
+const OTC_COMPANIES = 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O'; // 上櫃公司清單，用來看哪天上櫃
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
 const MIN_LISTED = 800; // 上市大約 1,000 檔個股，一整天的行情至少有這麼多檔
@@ -92,12 +93,18 @@ async function listedStocks() {
   ]);
   const nameOf = new Map(quotes.map((q) => [q.Code, q.Name]));
   const industryOf = new Map(companies.map((c) => [c.公司代號.trim(), c.產業別]));
+  for (const c of companies) listedOn.set(c.公司代號.trim(), slashed(c.上市日期));
   const isElectronic = (stock) => ELECTRONICS_INDUSTRY_CODES.includes(industryOf.get(stock.code));
   const stocks = companies
     .map((c) => ({ code: c.公司代號.trim(), name: nameOf.get(c.公司代號.trim()) ?? c.公司簡稱 }))
     .filter((s) => isCommonStock(s.code));
   return { electronics: stocks.filter(isElectronic), others: stocks.filter((s) => !isElectronic(s)) };
 }
+
+/** 20261221 → 2026/12/21 */
+const slashed = (day) => day.trim().replace(/^(\d{4})(\d{2})(\d{2})$/, '$1/$2/$3');
+/** 代號 → 官方名單寫的上市日期；listedStocks() 讀到公司清單時順便記下來 */
+const listedOn = new Map();
 
 /** 上櫃個股的代號；抓不到就只更新歷史檔裡原本有的 */
 async function otcCodes() {
@@ -150,28 +157,37 @@ async function checkYahooDates() {
   return newest;
 }
 
-/** 某一天的官方收盤價：代號 → 收盤價；上市、上櫃各一份，同一天只抓一次 */
-const listedCloses = once(async (date) => {
+/** 某一天的官方行情：代號 → { open, high, low, close }；上市、上櫃各一份，同一天只抓一次 */
+const listedBars = once(async (date) => {
   const kept = officialQuotes.get(date); // 存下來的只有電子股，少很多檔就重抓整天的
-  const quotes = kept?.size > MIN_LISTED ? kept : (await loadQuotes([date], getOfficial)).get(date);
-  return new Map([...(quotes ?? [])].map(([code, { close }]) => [code, close]));
+  return (kept?.size > MIN_LISTED ? kept : (await loadQuotes([date], getOfficial)).get(date)) ?? new Map();
 });
-const otcCloses = once((date) => loadOtcCloses(date, getOfficial));
+const otcBars = once((date) => loadOtcBars(date, getOfficial));
+/** 只要收盤價：代號 → 收盤價 */
+const closesOf = (bars) => async (date) => new Map([...(await bars(date))].map(([code, { close }]) => [code, close]));
+
+/** 上櫃公司哪天上櫃；抓不到就沿用上一次的 */
+async function otcListedOn() {
+  const companies = await getJson(OTC_COMPANIES).catch(() => []);
+  return companies.map((c) => [c.SecuritiesCompanyCode, slashed(c.DateOfListing)]);
+}
 
 /** 網頁用的官方收盤價：內建的接上線上那份，再補上還沒有的交易日；某一天抓不到就先沒有那天，下次再補 */
 async function saveCloses(newest) {
   const live = joinCloses(await Promise.all(CLOSES_FILES.map(getLive)));
   const seed = await readSeedOf('closes.json');
-  let closes = keepClosesFrom(live?.days.at(-1) >= seed.days.at(-1) ? live : seed, checkupFrom);
+  const base = live?.days.at(-1) >= seed.days.at(-1) ? live : seed;
+  let closes = keepClosesFrom(base.recentDays?.length ? base : { ...base, recentDays: seed.recentDays, recent: seed.recent }, checkupFrom);
   const missing = [...new Set([...tradingDays, newest])].filter((date) => date > closes.days[0] && date <= newest && !closes.days.includes(date));
   for (const date of missing.sort()) {
     try {
-      closes = addCloses(closes, date, new Map([...(await listedCloses(date)), ...(await otcCloses(date))]));
+      closes = addCloses(closes, date, new Map([...(await listedBars(date)), ...(await otcBars(date))]));
     } catch (e) {
       console.warn(`::warning::持股健檢的官方收盤價先少 ${date} 這天：${e.message}`);
     }
   }
-  for (const [i, file] of splitCloses(closes).entries()) await save(CLOSES_FILES[i], file);
+  const listed = { ...closes.listed, ...newListings(closes, new Map([...listedOn, ...(await otcListedOn())])) };
+  for (const [i, file] of splitCloses({ ...closes, listed }).entries()) await save(CLOSES_FILES[i], file);
 }
 
 /**
@@ -180,8 +196,8 @@ async function saveCloses(newest) {
  */
 async function loadActions(to) {
   const saved = mergeActions(await readSeedOf(ACTIONS_FILE), await getLive(ACTIONS_FILE));
-  const listed = await updateActions(saved, 'TWSE', to, { getJson: getOfficial, tradingDays, closesOf: listedCloses });
-  const all = await updateActions(listed, 'TPEX', to, { getJson: getOfficial, tradingDays, closesOf: otcCloses }).catch((e) => {
+  const listed = await updateActions(saved, 'TWSE', to, { getJson: getOfficial, tradingDays, closesOf: closesOf(listedBars) });
+  const all = await updateActions(listed, 'TPEX', to, { getJson: getOfficial, tradingDays, closesOf: closesOf(otcBars) }).catch((e) => {
     console.warn(`::warning::上櫃的除權息先用舊的（到 ${listed.through.TPEX}）：${e.message}`);
     return listed;
   });
@@ -251,8 +267,8 @@ async function loadChips(file, codes, tradingDates, startDate, market) {
 
 /** 營收歷史：從線上那份（或內建的）接著補到最新一個月；抓不到就先用舊的 */
 async function loadRevenue(file, codes, market) {
-  const live = await getLive(file);
-  return updateRevenue(newerRevenue(live, await readSeedOf(file)), { codes, today, getText: getReportText, getJson: getReport, market });
+  const [live, seed] = [await getLive(file), await readSeedOf(file)];
+  return updateRevenue({ ...newerRevenue(live, seed), base: mergeBase(seed, live) }, { codes, today, getText: getReportText, getJson: getReport, market });
 }
 
 /** 操作單和持股健檢用的籌碼、營收；某一份算不出來就沿用線上的，不影響其他的 */

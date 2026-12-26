@@ -7,4 +7,9 @@ export interface OfficialCloses {
   days: string[];
   /** 代號 → 每個交易日的收盤價，順序和 days 相同；那天沒有成交、還沒上市是 null */
   closes: Record<string, (number | null)[]>;
+  /** 最近幾天（舊的檔案沒有）；recent 是代號 → 每天的 [開, 高, 低]，順序和 recentDays 相同，沒有成交是 null */
+  recentDays?: string[];
+  recent?: Record<string, ([open: number, high: number, low: number] | null)[]>;
+  /** 這段期間才上市櫃的：代號 → 第一天；之前是興櫃的價格 */
+  listed?: Record<string, string>;
 }

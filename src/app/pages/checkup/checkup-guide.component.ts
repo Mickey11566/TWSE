@@ -1,4 +1,5 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { MARKET_LATE_DAYS } from '../../@service/checkup';
 import { PLAN_RULES as RULES } from '../../@service/plan-rules';
 import { PRICE_WARNING } from '../../@service/triple-signal';
 import { IMPULSE_VALUES, RULE_VALUES } from '../../shared/plan-text';
@@ -24,27 +25,27 @@ const CRITERIA: CheckupCriterion[] = [
   },
   {
     title: '籌碼',
-    rule: `法人（外資加投信）近 ${chip.flowWeeks} 週買超超過成交量 ${chip.flowPercent}%，或融資使用率低於 ${chip.marginLowPercent}%：偏強，回落 ${chip.strongTrailingPercent}% 才賣。賣超超過 ${chip.flowPercent}%，或融資超過 ${chip.marginHighPercent}%：偏弱，回落 ${chip.weakTrailingPercent}% 就賣。`,
+    rule: `法人（外資加投信）近 ${chip.flowWeeks} 週買超，超過最近 ${chip.volumeDays} 個交易日成交量的 ${chip.flowPercent}%，或融資使用率低於 ${chip.marginLowPercent}%：偏強，回落 ${chip.strongTrailingPercent}% 才賣。賣超超過 ${chip.flowPercent}%，或融資超過 ${chip.marginHighPercent}%：偏弱，回落 ${chip.weakTrailingPercent}% 就賣。`,
     why: `融資高，代表很多人借錢買，一跌就被迫賣，跌得更快；法人持續買的，比較會續漲。不看「偏弱」這條，${loss(RULE_VALUES.chipWeak)}。`,
   },
   {
     title: '警訊',
-    rule: `有任何一種，回落幅度再少 ${warning.tightenPercent}%：① 近 ${warning.revenueMonths} 個月營收比去年同期少；② 比季線高 ${farPercent}% 以上；③ 爆量見頂（量是平均的 ${climax.volumeTimes} 倍、創 ${climax.highDays} 天新高，卻收在當天下半部）；④ 爆量長黑（一天跌超過 ${plunge.dropPercent}%、量是平均的 ${plunge.volumeTimes} 倍）。③④ 之後 ${days} 天都算。`,
+    rule: `有任何一種，回落幅度再少 ${warning.tightenPercent}%：① 近 ${warning.revenueMonths} 個月營收比去年同期少；② 比季線高 ${farPercent}% 以上；③ 爆量見頂（量是平均的 ${climax.volumeTimes} 倍、創 ${climax.highDays} 天新高，卻收在當天下半部）；④ 爆量長黑（一天跌超過 ${plunge.dropPercent}%、量是平均的 ${plunge.volumeTimes} 倍）。③④ 連同那天，共 ${days} 個交易日都算。`,
     why: `這些常是轉弱的前兆，早點賣可以少吐回獲利。不看警訊，${loss(RULE_VALUES.warning)}。`,
   },
   {
     title: '大盤',
-    rule: `0050 連續在季線（${RULES.marketMaDays} 日均線）下滿 ${RULES.marketExitDays} 個交易日那天，還在賠錢的就賣；賺錢的照出場價續抱。`,
+    rule: `0050 連續在季線（${RULES.marketMaDays} 日均線）下滿 ${RULES.marketExitDays} 個交易日那天，還在賠錢的（收盤低於均價，不算手續費和稅）就賣；賺錢的照出場價續抱。`,
     why: `大盤兩週站不回去，還在賠的股票很難自己好起來。不看這條，${loss(RULE_VALUES.marketExit)}。`,
   },
   {
     title: '等收紅再賣',
-    rule: `跌破出場價先不賣，等到收盤高於開盤那天，隔天開盤賣；最多等 ${RULES.exitWaitDays} 個交易日。`,
+    rule: `收盤跌破出場價先不賣，從隔天開始等：哪天收盤高於開盤，再隔天開盤賣；最多等 ${RULES.exitWaitDays} 個交易日。跌破那天本身收紅不算。`,
     why: `跌破那天大家一起賣，常常跌過頭；等有人接手再賣，價格通常比較好。不等的話，${loss(RULE_VALUES.waitRed)}。`,
   },
   {
     title: '該賣沒賣',
-    rule: '現在還在出場價下：下個交易日開盤賣。已經漲回出場價上：重新算續抱。開盤就跌停賣不掉的，隔天開盤再賣。',
+    rule: `現在還在出場價下：下個交易日開盤賣。已經漲回出場價上：重新算續抱。因為大盤弱該賣的，過了 ${MARKET_LATE_DAYS} 個交易日還沒賣，改照出場價處理。開盤就跌停賣不掉的，隔天開盤再賣。`,
     why: '還在出場價下的，之後 60 個交易日平均比其他股票少漲約 1%，再跌兩成的機會也比較高；漲回來的，之後和續抱的一樣好。',
   },
 ];
