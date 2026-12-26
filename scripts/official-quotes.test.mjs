@@ -126,6 +126,7 @@ test('只給一部分的報表：再抓一次；還是不完整就丟出錯誤�
 test('標成除權息的個股：漲跌寫 X 的那幾檔', async () => {
   const quotes = await loadQuotes(['2026/12/28'], async (url) => (isBlock(url) ? NO_BLOCK : reply(['4961', '天鈺', '1,000', '160', '166', '159', '165', EX, '0.00'], ['2330', '台積電', '1,000', '100', '105', '98', '101', UP, '1.00'])), FAST);
   assert.deepEqual(markedExDates(quotes), { '2026/12/28': ['4961'] });
+  assert.deepEqual(markedExDates(quotes, () => false), {}); // 前一天沒有成交的冷門股也標 X，不是除息
   fillPreviousCloses(quotes, '2026/12/01', () => false);
   assert.deepEqual(markedExDates(new Map([['2026/12/28', new Map([['2330', { previousClose: 100 }], ['3498', {}]])]])), {});
 });

@@ -170,7 +170,7 @@ export function runBacktest(
       returnPercent,
     });
 
-    // 出場當天之後的訊號才能再進場；持有中就不再進場
+    // 出場當天（開盤就賣掉了）起的訊號可以再進場；持有中就不再進場
     busyUntil = isClosed ? exitIndex : lastIndex + 1;
   }
 

@@ -68,6 +68,11 @@ describe('backtest 作多', () => {
     expect(trades.map((t) => t.entryDate)).toEqual(['2026/01/02', '2026/01/07']);
   });
 
+  it('開盤賣掉的那天，收盤又出現訊號：隔天可以再買；還抱著的那天不算', () => {
+    const trades = run([...flat(100), [100, 101, 89, 90], [88, 90, 87, 89], ...flat(92, 93)], undefined, 'LONG', [0, 1, 2]);
+    expect(trades.map((t) => [t.signalDate, t.entryDate, t.exitDate])).toEqual([['2026/01/01', '2026/01/02', '2026/01/03'], ['2026/01/03', '2026/01/04', null]]);
+  });
+
   it('剛好跌到出場價也算（不受小數誤差影響）', () => {
     const [t] = run(flat(12.3, 12.3, 11.07, 11));
     expect(t.exitReason).toBe('STOP');

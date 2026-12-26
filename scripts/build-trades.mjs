@@ -129,7 +129,7 @@ let seedQuotes = new Map(); // 其中內建的那部分，不用再存到線上
 let closedDays = []; // Yahoo 多列的休市日
 let openDays = []; // 官方的交易日，2020/12/25 起每一天都有
 let actions = null; // 官方除權息、減資
-let exDates = {}; // 每日行情標成除權息的：日期 → 代號
+let marked = new Map(); // 這次抓的官方行情，前一天收盤價還沒補上的：用來看哪幾檔標成除權息
 
 /**
  * 看天天都有成交的幾檔，就知道 Yahoo 漏掉或多出哪幾天；再把還沒存過的交易日、最新一天的官方行情抓下來
@@ -153,7 +153,7 @@ async function checkYahooDates() {
   openDays = [...(await readJson('trading-days-seed.json')), ...stored.keys(), ...tradingDays];
   const loaded = await loadQuotes([...new Set([...dates, ...latest])].sort(), getOfficial, { isOpen });
   officialQuotes = new Map([...stored, ...loaded]);
-  exDates = markedExDates(loaded); // 要在補上前一天收盤價之前看
+  marked = new Map([...loaded].map(([date, rows]) => [date, new Map([...rows].map(([code, quote]) => [code, { ...quote }]))]));
   openDays = [...new Set([...openDays, ...loaded.keys()])].sort();
   closedDays = closedDates(charts, openDays);
   if (closedDays.length) console.log(`Yahoo 多列了休市日 ${closedDays.join('、')}，不算交易日`);
@@ -209,8 +209,10 @@ async function loadActions(to) {
     console.warn(`::warning::上櫃的除權息先用舊的（到 ${listed.through.TPEX}）：${e.message}`);
     return listed;
   });
+  const tradedBefore = (date, code) => officialQuotes.get(openDays.findLast((d) => d < date))?.has(code);
+  const isSure = (date, code) => tradedBefore(date, code) || [saved.upcoming, saved.pending].some((list) => list?.[date]?.includes(code));
   const otcEx = await otcBars(to).then((bars) => markedExDates(new Map([[to, bars]])), () => ({}));
-  const pending = pendingActions(all, exDates, otcEx);
+  const pending = pendingActions(all, markedExDates(marked, isSure), otcEx);
   for (const [date, codes] of Object.entries(pending)) console.warn(`::warning::${date} 除權息的 ${codes.join('、')}，官方結果還沒列出來，先照 Yahoo 扣的算`);
   return { ...all, pending, upcoming: await loadUpcoming(to, getReport) };
 }

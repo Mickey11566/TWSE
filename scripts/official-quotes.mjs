@@ -204,9 +204,15 @@ export async function loadQuotes(dates, getJson, { waitMs = WAIT_MS, isOpen = ()
   return quotes;
 }
 
-/** 每日行情標成除權息的個股（那天不能和前一天直接比，前一天收盤價是空的）：日期 → 代號 */
-export const markedExDates = (quotes) =>
-  Object.fromEntries([...quotes].map(([date, rows]) => [date, [...rows].filter(([, { previousClose }]) => previousClose === null).map(([code]) => code)]).filter(([, codes]) => codes.length));
+/**
+ * 每日行情標成除權息的個股：日期 → 代號
+ * 上市的「X」是不比價（previousClose 是 null），前一天沒有成交的冷門股也會標，所以要另外確認
+ * @param isSure 這檔那天真的可能是除權息：前一天有成交，或預告過
+ */
+export function markedExDates(quotes, isSure = () => true) {
+  const marked = [...quotes].map(([date, rows]) => [date, [...rows].filter(([code, { previousClose }]) => previousClose === null && isSure(date, code)).map(([code]) => code)]);
+  return Object.fromEntries(marked.filter(([, codes]) => codes.length));
+}
 
 /**
  * 除息那天、或前一天沒有成交的，報表上看不出前一天的收盤價，用存下來的補上（直接修改 quotes）

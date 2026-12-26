@@ -69,7 +69,7 @@ const rows = (make) => Array.from({ length: 600 }, (_, i) => make(String(1000 + 
 const flowReport = (title, net = '1,500,000') => ({
   title,
   fields: ['證券代號', '證券名稱', '外陸資買賣超股數(不含外資自營商)', '外資自營商買賣超股數', '投信買賣超股數', '自營商買賣超股數', '自營商買賣超股數(自行買賣)', '三大法人買賣超股數'],
-  data: rows((code) => [code, '測試', net, '100', '-500,000', '9,999,900', '1', '11,000,000']),
+  data: rows((code) => [code, '測試', net, '400,000', '-500,000', '9,600,000', '1', '11,000,000']), // 外資自營商也不算在法人裡
 });
 /** 前一天 240 張、買 30、賣 15、現償 5，所以今天 250 張 */
 const marginReport = (balance = '250') => ({
@@ -105,6 +105,13 @@ test('補資料：一週抓兩份、新股票前面補 null；中途失敗就停
   // 週報用那週第一天查，融資用最後一天；第三週一開始就失敗，再抓一次還是失敗，所以停下來
   assert.deepEqual(urls.map((u) => /(TWT54U|MI_MARGN).*date=(\d+)/.exec(u).slice(1)), [['TWT54U', '20240108'], ['MI_MARGN', '20240112'], ['TWT54U', '20240115'], ['TWT54U', '20240115']]);
   assert.deepEqual(chips.weeks, ['2024/01/05']); // 不改到原本的資料
+});
+
+test('那週法人沒有買賣的股票不在報表上：是 0 張，不是沒有資料', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const getJson = async (url) => (url.includes('TWT54U') ? flowReport('113年01月08日 至113年01月12日') : marginReport());
+  const { flow } = await updateChips(chips, { codes: ['1000', '9990'], tradingDates: weekdays(2), today: '2024/01/15', getJson, gap: 0 });
+  assert.deepEqual(flow, { 1000: [5, 1000], 9990: [null, 0] });
 });
 
 test('再問一次要真的重抓：第一次是假的沒有資料、或數字跑掉，不能拿到存下來的同一份', async () => {

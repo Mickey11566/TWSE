@@ -16,6 +16,20 @@ test('每一項都做一次，同時不超過上限', async () => {
   assert.deepEqual([failed, done.length, most], [[], 7, 3]);
 });
 
+test('預設再試兩次，先等 5 秒、再等 15 秒', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let tried = 0;
+  const running = runAll(['2330'], async () => {
+    tried++;
+    throw new Error('HTTP 429');
+  });
+  for (const wait of [5000, 15_000]) {
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(wait);
+  }
+  assert.deepEqual([(await running).length, tried], [1, 3]);
+});
+
 test('失敗的才重試，一直失敗的要說是哪一項、為什麼', async () => {
   const tried = [];
   const failed = await runAll(['2330', '6214', '4961'], async (code) => {
