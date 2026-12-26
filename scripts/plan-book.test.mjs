@@ -68,6 +68,18 @@ test('漏了幾天才更新：第二天起的買單沒有公布過，持股和�
   assert.equal(planOn(303, null).holdings.some((h) => h.isUnpublished), false); // 從頭模擬的不標
 });
 
+test('規則定案後的成績：接著帳本算也是從定案那天的總資金開始比，和從頭模擬一樣', () => {
+  const original = PLAN_RULES.decidedOn;
+  try {
+    PLAN_RULES.decidedOn = fullDates[300]; // 帳本走到第 306 天時，定案日已經過了
+    const plan = follow(299, 307);
+    assert.deepEqual(plan.live, planOn(307).live);
+    assert.deepEqual([plan.live.days, plan.live.percent !== 0], [6, true]);
+  } finally {
+    PLAN_RULES.decidedOn = original;
+  }
+});
+
 test('帳本記得從哪天開始：接著算不會變，從頭模擬就是當天', () => {
   const first = planOn(300);
   assert.deepEqual([first.book.since, planOn(301, first).book.since, planOn(301).book.since], [fullDates[299], fullDates[299], fullDates[300]]);
@@ -147,9 +159,15 @@ test('同一天重算：舊資料被修正過也不標，要不要賣用最新�
 test('大盤剛跌到季線下，同一天重算也不叫人買', () => {
   const weak = history(closesOf(319, 0.8)); // 最後一天大跌
   const on = (previous) => JSON.parse(JSON.stringify(buildPlan(stocks.map((s) => ({ ...s, history: cut(s.history, 320) })), cut(weak, 320), undefined, null, null, previous)));
-  const first = on();
-  assert.deepEqual([first.market.isUp, first.candidates.filter((c) => c.action === 'BUY')], [false, []]);
-  assert.deepEqual(on(first), first);
+  const original = PLAN_RULES.simulateFrom;
+  try {
+    PLAN_RULES.simulateFrom = fullDates[319]; // 從最後一天開始，手上是空的，有位子也有錢
+    const first = on();
+    assert.deepEqual([first.market.isUp, first.candidates.length > 0, first.candidates.filter((c) => c.action === 'BUY')], [false, true, []]);
+    assert.deepEqual(on(first), first);
+  } finally {
+    PLAN_RULES.simulateFrom = original;
+  }
 });
 
 test('帳本那天剛好除息：昨天公布的出場價換算後一樣，不算被修正', () => {

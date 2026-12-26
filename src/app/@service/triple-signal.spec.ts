@@ -67,6 +67,7 @@ describe('三條件選股', () => {
     const r = calcTripleSignal(closes, closes, 499_999)!;
     expect(r.isVolumeEnough).toBeFalse();
     expect(r.isAllMet).toBeFalse();
+    expect(calcTripleSignal(closes, closes, 500_000)!.isVolumeEnough).toBeTrue(); // 剛好 500 張算有
   });
 
   it('一路下跌：站上上揚月線不成立', () => {

@@ -84,6 +84,7 @@ test('讀證交所行情：去掉逗號，沒成交的跳過，休市是空的',
   const quotes = parseQuotes(reply(['2330', '台積電', '26,016,548', '2,125.00', '2,135.00', '2,060.00', '2,065.00', DOWN, '1,060.00'], ['9999', '沒成交', '0', '--', '--', '--', '--', '', '0.00']));
   assert.deepEqual([...quotes], [['2330', { open: 2125, high: 2135, low: 2060, close: 2065, volume: 26016548, previousClose: 3125 }]]);
   assert.equal(parseQuotes({ stat: '很抱歉，沒有符合條件的資料!' }).size, 0);
+  assert.equal(parseQuotes({ ...reply(['2330', '台積電', '1', '1', '1', '1', '1', UP, '0']), stat: '系統忙碌中' }).size, 0); // 不是 OK 的，就算有表格也不用
 });
 
 test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新一天是 1', async () => {
