@@ -1,3 +1,5 @@
+import type { ActionDates } from './corporate-action.model';
+
 /** 三條件選股的各項結果（XQ 日線選股腳本邏輯） */
 export interface TripleSignal {
   // 條件一：MACD(12,26,9) 柱狀體今天 > 0、昨天 <= 0（用加權收盤價計算）
@@ -55,11 +57,15 @@ export interface StockHistory {
   lows: number[];
   dates: string[];
   fullDates: string[]; // YYYY/MM/DD，回測用
-  volumes: number[]; // 每日成交量（股）
+  volumes: number[]; // 每日成交量（股）；以前的會因為後來的配股、減資換算成現在的股數，前後才能比
+  rawVolumes?: number[]; // 當時實際的成交股數，和張數門檻、法人買賣超比時用這個
   adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
   warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊
-  isUnfinished?: boolean; // 最後一天還在盤中（只有網頁即時重算會遇到）
+  isUnfinished?: boolean; // 最後一天還在盤中，或剛收盤、價格還沒到齊（只有網頁即時重算會遇到）
+  isUnverified?: boolean; // 官方除權息讀不到，只有 Yahoo 的股價，沒有核對過
+  actions?: ActionDates; // 配股、減資、除權息的日子
+  lastTradeTime?: number; // 最後一筆成交的時間（秒）；收盤價到了的話會在 13:30 以後
   startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標
   latestClose?: number;
   latestChange?: number;

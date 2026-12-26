@@ -39,6 +39,7 @@ export const HISTORY_PERIOD = { years: 5, warmupYears: 1, label: '近 5 年' };
 
 /**
  * Yahoo 日 K 的查詢字串；時間取整天，同一天的網址才會相同、用得到快取
+ * 收盤後換一個網址（多 1 秒），才不會拿到收盤前存下來的快取，把盤中的價格當成收盤價
  * @param earliest 至少要抓到這一天（毫秒）；沒給就只抓回測期間
  */
 export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string {
@@ -46,7 +47,8 @@ export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string
   const end = Math.ceil(now / 1000 / day) * day;
   const rolling = end - Math.round((HISTORY_PERIOD.years + HISTORY_PERIOD.warmupYears) * 365.25) * day;
   const start = Math.min(rolling, Math.floor(earliest / 1000));
-  return `interval=1d&period1=${start}&period2=${end}`;
+  const isClosed = taipeiNow(now - SETTLE_MS).time >= CLOSE_TIME;
+  return `interval=1d&period1=${start}&period2=${end + (isClosed ? 1 : 0)}`;
 }
 
 /**
@@ -64,28 +66,28 @@ export function parseYahooChart(res: any, closedDays: string[] = []): StockHisto
       const close: number | null = q.close[i];
       // 缺開高低價時用收盤價代替
       return {
-        date: new Date(ts * 1000),
+        date: taipeiDay(ts),
         close: close as number,
         open: (q.open?.[i] ?? close) as number,
         high: (q.high?.[i] ?? close) as number,
         low: (q.low?.[i] ?? close) as number,
         volume: (q.volume?.[i] ?? 0) as number,
+        rawVolume: (q.rawVolume?.[i] ?? q.volume?.[i] ?? 0) as number, // corporate-actions.ts 算好的
         adjust: close && adjusted?.[i] ? (adjusted[i] as number) / close : 1,
       };
     })
-    .filter((b) => Number.isFinite(b.close) && !closedDays.includes(formatFullDate(b.date)));
+    .filter((b) => Number.isFinite(b.close) && !closedDays.includes(b.date));
   if (bars.length < 30) return null;
 
   const last = bars[bars.length - 1];
   const prev = bars[bars.length - 2];
   const latestChange = Number((last.close - prev.close).toFixed(2));
-  const firstDay = new Date(last.date);
-  firstDay.setFullYear(firstDay.getFullYear() - HISTORY_PERIOD.years);
+  const firstDay = `${Number(last.date.slice(0, 4)) - HISTORY_PERIOD.years}${last.date.slice(4)}`;
   const daily = {
     closes: bars.map((b) => b.close),
     highs: bars.map((b) => b.high),
     lows: bars.map((b) => b.low),
-    fullDates: bars.map((b) => formatFullDate(b.date)),
+    fullDates: bars.map((b) => b.date),
     volumes: bars.map((b) => b.volume),
     adjusts: calcAdjusts(bars.map((b) => b.close), bars.map((b) => b.adjust)),
   };
@@ -93,14 +95,16 @@ export function parseYahooChart(res: any, closedDays: string[] = []): StockHisto
   return {
     ...daily,
     opens: bars.map((b) => b.open),
-    dates: bars.map((b) => `${b.date.getMonth() + 1}/${b.date.getDate()}`),
+    rawVolumes: bars.map((b) => b.rawVolume),
+    dates: bars.map((b) => b.date.slice(5).split('/').map(Number).join('/')),
     warned: bars.map((_, i) => warningsAt(i).length > 0),
     volatility: calcVolatility(bars, daily.adjusts),
     startIndex: bars.findIndex((b) => b.date >= firstDay),
     latestClose: Number(last.close.toFixed(2)),
     latestChange,
     latestChangePercent: prev.close > 0 ? Number(((latestChange / prev.close) * 100).toFixed(2)) : 0,
-    latestDate: formatFullDate(last.date),
+    latestDate: last.date,
+    lastTradeTime: result.meta?.regularMarketTime,
   };
 }
 
@@ -135,15 +139,35 @@ function calcVolatility(
   return calcSMA(ranges, 14).map((atr, i) => (atr / (bars[i].close * adjusts[i])) * 100);
 }
 
-/** Date → YYYY/MM/DD */
-function formatFullDate(d: Date): string {
-  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+/** 時間戳（秒）→ 台灣日期 YYYY/MM/DD；人在國外打開網頁，日期也不會差一天 */
+export function taipeiDay(seconds: number): string {
+  return new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 10).replaceAll('-', '/');
 }
 
-/** 這個日期（YYYY/MM/DD）是不是今天、而且還沒收盤（台灣時間 13:30） */
-export function isTradingNow(date: string | undefined, now = Date.now()): boolean {
+const CLOSE_TIME = '13:30';
+/** 收盤後多久，Yahoo 的收盤價才會到 */
+const SETTLE_MS = 30 * 60 * 1000;
+
+/** 台灣現在的日期（YYYY/MM/DD）和時間（HH:MM） */
+function taipeiNow(now: number): { date: string; time: string } {
   const taipei = new Date(now + 8 * 3600_000).toISOString(); // 加 8 小時後讀 UTC，就是台灣時間
-  return date === taipei.slice(0, 10).replaceAll('-', '/') && taipei.slice(11, 16) < '13:30';
+  return { date: taipei.slice(0, 10).replaceAll('-', '/'), time: taipei.slice(11, 16) };
+}
+
+/** 這個日期（YYYY/MM/DD）是不是今天、而且還沒收盤 */
+export function isTradingNow(date: string | undefined, now = Date.now()): boolean {
+  const taipei = taipeiNow(now);
+  return date === taipei.date && taipei.time < CLOSE_TIME;
+}
+
+/**
+ * 最後一天的價格還不能當收盤價：還沒收盤，或剛收盤、Yahoo 還沒更新好
+ * 最後一筆成交在收盤前的，可能是還沒更新，也可能真的沒有人買賣，分不出來，所以再多等半小時
+ */
+export function isUnsettled({ fullDates, lastTradeTime }: Pick<StockHistory, 'fullDates' | 'lastTradeTime'>, now = Date.now()): boolean {
+  const date = fullDates.at(-1);
+  const isEarlyTrade = !!lastTradeTime && isTradingNow(date, lastTradeTime * 1000);
+  return isTradingNow(date, now - SETTLE_MS * (isEarlyTrade ? 2 : 1));
 }
 
 /** 股價警訊的數字；台股雷達和操作單共用，附近的數字成績差不多，不用再微調 */
@@ -164,6 +188,19 @@ export const PRICE_WARNING = {
   },
 };
 
+/**
+ * 每天往回看，最近 20 個有成交的日子的平均成交量
+ * 減資、分割前會停止交易一週以上，那幾天的量是 0，算進去會把平均拉低，恢復交易後就誤判成爆量
+ */
+function averageVolumes(volumes: number[]): number[] {
+  const recent: number[] = [];
+  return volumes.map((volume) => {
+    if (volume > 0) recent.push(volume);
+    if (recent.length > 20) recent.shift();
+    return recent.reduce((sum, v) => sum + v, 0) / recent.length;
+  });
+}
+
 /** 每天往回看，最近一次發生是哪一天（index）；從來沒有是 -Infinity */
 function lastHit(length: number, isHit: (i: number) => boolean): number[] {
   let last = -Infinity;
@@ -181,14 +218,15 @@ export function priceWarnings(
   const { maDays, farPercent, days, climax, plunge } = PRICE_WARNING;
   const prices = closes.map((c, i) => c * adjusts[i]);
   const average = calcSMA(prices, maDays);
-  const averageVolume = calcSMA(volumes, 20);
+  const averageVolume = averageVolumes(volumes);
   const isHuge = (i: number, times: number) => volumes[i] > averageVolume[i - 1] * times;
 
   const tops = closes.map((c, i) => Math.max(highs[i], c) * adjusts[i]);
   const highest = rollingMax(tops, climax.highDays - 1); // 含今天共 highDays 天
+  /** 剛好在正中間不算下半部；換算過的股價有很小的誤差，要多留一點（TIE） */
   const isLowerHalf = (i: number) => {
     const low = Math.min(lows[i], closes[i]);
-    return closes[i] - low < (Math.max(highs[i], closes[i]) - low) * climax.closePosition;
+    return closes[i] - low < (Math.max(highs[i], closes[i]) - low) * climax.closePosition - closes[i] * TIE;
   };
   const climaxDay = lastHit(closes.length, (i) => i >= climax.highDays && isHuge(i, climax.volumeTimes) && tops[i] >= highest[i] * (1 - TIE) && isLowerHalf(i));
   const plungeDay = lastHit(closes.length, (i) => i > 20 && isHuge(i, plunge.volumeTimes) && (prices[i] / prices[i - 1] - 1) * 100 < -plunge.dropPercent - TIE * 100);
@@ -402,12 +440,12 @@ function tripleSignalAt(
 /** 找出期間內每一天是否符合三條件與濾網（作多或作空），回傳符合的 index */
 export function findTripleSignalIndexes(history: StockHistory, side: TradeSide = 'LONG'): number[] {
   const key = side === 'SHORT' ? 'isAllMetShort' : 'isAllMet';
-  const { closes, highs, lows, volumes, adjusts, startIndex } = history;
+  const { closes, highs, lows, volumes, rawVolumes = volumes, adjusts, startIndex } = history;
   const weighted = closes.map((c, i) => (highs[i] + lows[i] + 2 * c) / 4);
   const series = calcTripleSeries(closes, weighted, closes.map((c, i) => c * adjusts[i]));
   if (!series) return [];
   // 第 i 天的指標只用到那天以前的資料，跟當天實際看到的一樣，不會偷看未來
   return closes
     .map((_, i) => i)
-    .filter((i) => i >= startIndex && tripleSignalAt(series, closes, i, volumes[i] ?? 0)?.[key]);
+    .filter((i) => i >= startIndex && tripleSignalAt(series, closes, i, rawVolumes[i] ?? 0)?.[key]);
 }

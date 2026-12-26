@@ -5,6 +5,7 @@ import {
   findTripleSignalIndexes,
   isCommonStock,
   isTradingNow,
+  isUnsettled,
   parseYahooChart,
   priceWarnings,
   yahooHistoryQuery,
@@ -117,6 +118,13 @@ describe('股價警訊', () => {
     return { ...h, fullDates: h.closes.map((_, i) => `D${i}`) };
   };
   const types = (h: ReturnType<typeof history>, day: number) => priceWarnings(h)(day).map((w) => w.type);
+  /** 第 70 天跌 drop %，成交量是 volume（平常 1000） */
+  const plunge = (drop: number, volume: number) =>
+    history((h) => {
+      h.closes.fill(100 - drop, 70);
+      h.lows.fill(100 - drop, 70);
+      h.volumes[70] = volume;
+    });
 
   it('平盤沒有警訊；比季線高 50% 以上算漲太多', () => {
     expect(types(history(() => {}), 80)).toEqual([]);
@@ -124,13 +132,16 @@ describe('股價警訊', () => {
     expect(priceWarnings(high)(85)).toEqual([{ type: 'FAR', percent: 68 }]); // 季線是 101.17
   });
 
+  it('停止交易的日子沒有量，不會讓恢復交易那天誤判成爆量', () => {
+    const afterHalt = (volume: number) => {
+      const h = plunge(6, volume);
+      h.volumes.fill(0, 60, 70);
+      return types(h, 70);
+    };
+    expect([afterHalt(1500), afterHalt(2500)]).toEqual([[], ['PLUNGE']]); // 平常的 1.5 倍不算，2.5 倍才算
+  });
+
   it('爆量長黑：跌超過 5% 又量大 2 倍，之後 10 個交易日都算；除息不算下跌', () => {
-    const plunge = (drop: number, volume: number) =>
-      history((h) => {
-        h.closes.fill(100 - drop, 70);
-        h.lows.fill(100 - drop, 70);
-        h.volumes[70] = volume;
-      });
     expect([69, 70, 79, 80].map((day) => types(plunge(6, 2500), day))).toEqual([[], ['PLUNGE'], ['PLUNGE'], []]);
     expect([types(plunge(6, 1500), 70), types(plunge(4, 2500), 70)]).toEqual([[], []]);
     const dividend = plunge(6, 2500);
@@ -146,6 +157,15 @@ describe('股價警訊', () => {
       });
     expect(priceWarnings(climax(110, 5000))(70)).toEqual([{ type: 'CLIMAX', date: 'D70' }]);
     expect([types(climax(110, 3000), 70), types(climax(100.5, 5000), 70)]).toEqual([[], []]);
+  });
+
+  it('爆量見頂：收盤剛好在正中間不算下半部；股價換算過、有小數誤差也一樣', () => {
+    const middle = (scale: number) =>
+      history((h) => {
+        for (const list of [h.closes, h.highs, h.lows]) list.forEach((price, i) => (list[i] = price * scale));
+        h.volumes[70] = 5000;
+      });
+    expect([1, 1.05, 0.93].map((scale) => types(middle(scale), 70))).toEqual([[], [], []]);
   });
 
   it('今天還沒 13:30 收盤才算盤中', () => {
@@ -185,7 +205,25 @@ describe('股價資料', () => {
     const [, from, to] = yahooHistoryQuery(morning).match(/period1=(\d+)&period2=(\d+)/)!.map(Number);
     expect((to - from) / DAY / 365.25).toBeCloseTo(6, 1);
     expect(to * 1000).toBeGreaterThan(morning);
-    expect(yahooHistoryQuery(morning + 5 * 3600_000)).toBe(yahooHistoryQuery(morning));
+    expect(yahooHistoryQuery(morning + 4 * 3600_000)).toBe(yahooHistoryQuery(morning));
+  });
+
+  it('收盤半小時後換一個網址，才不會拿到收盤前存下來的股價', () => {
+    const at = (time: string) => yahooHistoryQuery(Date.parse(`2026-12-23T${time}:00+08:00`));
+    expect(at('13:59')).toBe(at('09:00'));
+    expect(at('14:00')).not.toBe(at('13:59'));
+    expect(at('23:59')).toBe(at('14:00'));
+  });
+
+  it('收盤價到了才算數：盤中、剛收盤的不算；最後一筆成交在收盤前的，多等半小時', () => {
+    const at = (time: string) => Date.parse(`2026-12-23T${time}+08:00`);
+    const unsettled = (lastTrade: string, times: string[]) =>
+      times.map((now) => isUnsettled({ fullDates: ['2026/12/22', '2026/12/23'], lastTradeTime: at(lastTrade) / 1000 }, at(now)));
+    expect(unsettled('13:30:06', ['13:20:00', '13:59:00', '14:00:00'])).toEqual([true, true, false]);
+    expect(unsettled('13:24:59', ['14:00:00', '14:29:00', '14:30:00'])).toEqual([true, true, false]);
+    // 讀不到成交時間，或最後一天是昨天
+    expect(isUnsettled({ fullDates: ['2026/12/23'] }, at('14:00:00'))).toBeFalse();
+    expect(isUnsettled({ fullDates: ['2026/12/22'] }, at('10:00:00'))).toBeFalse();
   });
 
   it('5 年以前的資料只拿來算指標', () => {
