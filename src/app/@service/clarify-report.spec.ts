@@ -1,5 +1,6 @@
 import { ACCOUNT_COLUMN, clarifyReport, reportDate } from './clarify-report';
 import { cellText, parseReport } from './report-parser';
+import type { PlanData } from '../models/plan.model';
 import type { ReportSection } from '../models/report.model';
 
 /** holdings 有給＝新版報表（多了模擬帳戶那一段） */
@@ -51,6 +52,33 @@ describe('clarifyReport', () => {
     expect(textOf(clarifyReport(parse(signals), parse(regime('🔴 空頭'))).sections[0])).toContain(weak);
     expect(textOf(clarifyReport(parse(signals + regime('🟢 多頭'))).sections[0])).not.toContain('現在大盤');
     expect(textOf(clarifyReport(parse(signals)).sections[0])).toContain('大盤在季線下、開盤跳空太大時，常常不會買');
+  });
+
+  it('有 0050 的均線時，直接寫下個交易日會不會買；日期不同的不用', () => {
+    const html = '<div class="container"><p>報表日期: 2026-12-23</p><h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>3529</td><td>2026-12-24</td></tr></table></div>';
+    const report = parseReport(html);
+    const note = (close: number, dataDate = '2026/12/23') => textOf(clarifyReport(report, report, { dataDate, market: { close, average: 100, average20: 90 } } as PlanData).sections[0]);
+    expect(note(89)).toContain('大盤在 20 日線和 60 日線下，照它的規則，下個交易日不會買新的');
+    expect(note(95)).toContain('照它的規則最多只買平常的四成');
+    expect(note(101)).toContain('照它的規則會買');
+    expect(note(89, '2026/12/22')).not.toContain('不會買新的');
+    expect(note(89)).toContain('停利、停損是用今天的收盤價算的');
+  });
+
+  it('已經抱著的排進名單，寫不會再買，並列出它自己的停利停損；模擬頁也一樣', () => {
+    const holdings = '<h2>📦 模擬帳戶目前持股</h2><table><tr><th>股票</th><th>模擬進場日</th><th>進場價</th><th>目前損益</th><th>停利價</th><th>停損價</th></tr><tr><td>1519</td><td>2026-12-10</td><td>600.0</td><td>-1.7%</td><td>729.6</td><td>467.9</td></tr></table>';
+    const held = '已持有，不會再買12/10 買進 -1.7%它的停利 729.6、停損 467.9';
+    expect(accountsOf(build(holdings).sections[0])[2]).toBe(held);
+    const paper = clarifyReport(parseReport(`<div class="container"><p>報表日期: 2026-12-23</p><h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>1519</td><td>2026-12-24</td></tr><tr><td>2330</td><td>2026-12-24</td></tr></table>${holdings}</div>`));
+    expect(accountsOf(paper.sections[0])).toEqual([held, '沒有買']);
+  });
+
+  it('近 7 日出場從報表日往回算，太久以前的不列；和規則不同的說明換成對的', () => {
+    const page = (day: string) => clarifyReport(parseReport(`<div class="container"><p>報表日期: 2026-12-24</p><h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>1519</td><td>2026-12-28</td></tr></table><h3>🔴</h3><table><tr><th>股票</th><th>出場日</th></tr><tr><td>1101</td><td>${day}</td></tr></table><h2>近 30 日</h2><table><tr><td>Regime 閘</td><td>弱勢日策略不進場</td></tr><tr><td>計數方式</td><td>照舊</td></tr></table></div>`)).sections;
+    expect(textOf(page('2026-11-20')[0])).toContain('近 7 日沒有賣出');
+    expect(textOf(page('2026-12-17')[0])).not.toContain('沒有賣出');
+    const table = page('2026-12-17')[1].blocks.find((b) => b.kind === 'table')!;
+    expect(table.kind === 'table' && table.table.rows.map((r) => cellText(r.cells[1]))).toEqual([jasmine.stringContaining('策略在 60 日線下也可能買') as unknown as string, '照舊']);
   });
 
   it('拿掉新聞欄（來源停更，每檔都是中性），其他欄不受影響', () => {

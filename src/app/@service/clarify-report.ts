@@ -1,9 +1,19 @@
 import { newestFirst } from './newest-first';
 import { cellText } from './report-parser';
+import type { PlanData } from '../models/plan.model';
 import type { Report, ReportBlock, ReportSection, ReportTable, TextRun, Tone } from '../models/report.model';
 
 /** 執行單多出來的一欄：這檔在回測模擬裡到底有沒有買 */
 export const ACCOUNT_COLUMN = '模擬有沒有買';
+
+/** 「近 7 日出場」只列報表日往回 7 天內的；報表自己是從最後一筆出場往回算，很久沒賣就會列出一個月前的 */
+const RECENT_SELL_DAYS = 7;
+
+/** 報表裡和實際規則不同的說明：第一格的字 → 改成這句 */
+const CORRECTIONS: Record<string, string> = {
+  'Regime 閘': '只算大盤在 60 日線上（0050 > 60MA）的日子。策略在 60 日線下也可能買，最多平常的四成，那些不會列在這裡。',
+  '⚠️ 與上方差異': '「今日訊號」是當天評分最高的名單，已經持有的也會列。當日新入選的在這裡只有 1 天，可能不在 2 次以上的名單裡，兩者算法不同。',
+};
 
 /** 回測模擬裡某檔股票的現況 */
 interface Account {
@@ -11,6 +21,8 @@ interface Account {
   /** 第二行：日期與損益 */
   detail?: string;
   tone: Tone;
+  /** 還抱著的：它自己的停利、停損；和執行單上重新算的不一樣，要看這組 */
+  exits?: string;
 }
 
 /** 報表說明裡的日期，例如「報表日期: 2026-12-21」 */
@@ -23,10 +35,11 @@ export function reportDate(report: Report): string {
  * 補上容易誤會的說明：執行單是「訊號」不是持股，交易紀錄是「模擬」不是真的下單；有日期的表格改成新的在上面。
  * 只改顯示的文字和順序，不動報表的數字
  * @param source 寫了大盤狀態的報表；模擬頁自己沒有，要給同一個策略的報表
+ * @param plan 操作單的資料，裡面有 0050 的均線；還沒讀到是 null
  */
-export function clarifyReport(report: Report, source: Report = report): Report {
+export function clarifyReport(report: Report, source: Report = report, plan: PlanData | null = null): Report {
   const date = reportDate(report);
-  const signals = signalNote(date, isMarketWeak(source));
+  const signals = signalNote(date, isMarketWeak(source), plan?.dataDate?.replaceAll('/', '-') === date ? plan.market : null);
   const accounts = simulatedAccounts(report, date);
   const hasHoldings = holdingsOf(report) !== null;
   return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection(s, date, signals, accounts, hasHoldings))) };
@@ -48,13 +61,16 @@ function clarifySection(
   }
   if (hasColumn(section, '執行日')) {
     // 「來源：orders_….json」是給工程師看的
-    const blocks = section.blocks.filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))));
+    const blocks = section.blocks
+      .filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))))
+      .map((b) => (b.kind === 'table' && b.table.head.includes('執行日') ? addAccountColumn(b, accounts, { text: hasHoldings ? '沒有買' : '未確認', tone: '' }) : recentSells(b, date)));
     return { title: `${section.title}（訊號，還沒成交）`, blocks: [signals, ...blocks] };
   }
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
     return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
   }
   if (section.title.includes('模擬帳戶')) return { ...section, blocks: [HOLDINGS_NOTE, ...section.blocks] };
+  if (tablesOf(section).some((t) => t.rows.some((row) => cellText(row.cells[0]) in CORRECTIONS))) return { ...section, blocks: section.blocks.map(correctBlock) };
   const months = section.blocks.find((b) => b.kind === 'heatmap');
   if (months?.kind === 'heatmap') {
     const from = [...months.rows].sort((a, b) => a.year.localeCompare(b.year))[0];
@@ -71,16 +87,32 @@ const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: 
 export const isMarketWeak = (report: Report): boolean =>
   report.sections.some((s) => s.blocks.some((b) => b.kind === 'stats' && b.items.some((item) => item.label === '大盤 Regime' && item.value.includes('空頭'))));
 
+/**
+ * 照策略的規則，下個交易日最多買平常的幾成：0050 收盤和 60 日線、20 日線比，四種情況
+ * （wocker 的 strategy/event_backtest.py，三個策略的 regime-floor 都是 0）
+ */
+function entryLimit({ close, average, average20 }: PlanData['market']): TextRun[] {
+  if (!average20) return [];
+  const [isAbove60, isAbove20] = [close > average, close > average20];
+  if (isAbove60 && isAbove20) return [run('大盤在 20 日線和 60 日線上，照它的規則會買；開盤跳空太大時還是可能不買。')];
+  if (isAbove60) return [run('大盤跌破 20 日線，照它的規則最多只買平常的七成', true), run('。')];
+  if (isAbove20) return [run('大盤在 60 日線下，照它的規則最多只買平常的四成', true), run('。')];
+  return [run('大盤在 20 日線和 60 日線下，照它的規則，下個交易日不會買新的', true), run('。')];
+}
+
 /** 執行單只是評分排名：大盤弱的時候照樣會列綠燈，但策略自己會減碼或不買，所以把現在的狀況直接寫出來 */
-function signalNote(date: string, isWeak: boolean): ReportBlock {
-  const market = isWeak ? [run('現在大盤在季線下，照它的規則會減碼或不買', true), run('。')] : [run('大盤在季線下、開盤跳空太大時，常常不會買。')];
+function signalNote(date: string, isWeak: boolean, market0050?: PlanData['market'] | null): ReportBlock {
+  const limit = market0050 ? entryLimit(market0050) : [];
+  const unknown = isWeak ? [run('現在大盤在季線下，照它的規則會減碼或不買', true), run('。')] : [run('大盤在季線下、開盤跳空太大時，常常不會買。')];
+  const market = limit.length ? limit : unknown;
   return {
     kind: 'text',
     runs: [
       run(`${date ? `依 ${date} 收盤` : '依最新收盤'}的評分排出來的名單，`),
       run('不是買進建議，也不代表已經買了', true),
-      run('。模擬要到下一個交易日開盤才決定買不買；'),
+      run('。'),
       ...market,
+      run('停利、停損是用今天的收盤價算的，真的買進時要用買進價重算。'),
     ],
   };
 }
@@ -89,7 +121,7 @@ const tradeNote = (hasHoldings: boolean): ReportBlock =>
   note(
     '這是回測模擬的買賣，',
     '沒有真的下單',
-    `。每天都從頭重新模擬，股價只差千萬分之幾，後面選到的股票就可能整串不同，所以和昨天列的不一樣是正常的（SURGE PRO 實測 828 筆裡有 342 筆會換）。只列已經賣出的，${hasHoldings ? '還抱著的在「模擬帳戶目前持股」' : '還抱著的不會出現'}。`,
+    `。每天都從頭重新模擬，股價只差千萬分之幾，後面選到的股票就可能不同，所以和昨天列的不一樣是正常的（多半只換幾筆，SURGE PRO 最多一次換掉 342 筆）。只列已經賣出的，${hasHoldings ? '還抱著的在「模擬帳戶目前持股」' : '還抱著的不會出現'}。`,
   );
 
 function note(before: string, bold: string, after: string): ReportBlock {
@@ -142,6 +174,7 @@ function simulatedAccounts(report: Report, date: string): Map<string, Account> {
       text: isToday ? '今天買進' : '持有中',
       detail: isToday ? `${h['進場價']} 元` : `${shortDay(h['模擬進場日'])} 買進 ${h['目前損益']}`,
       tone: 'up',
+      ...(h['停利價'] && { exits: `它的停利 ${h['停利價']}、停損 ${h['停損價']}` }),
     });
   }
   const trades = report.sections.flatMap(tablesOf).filter((t) => t.head.includes('觸發原因') && t.head.includes('進場日'));
@@ -158,14 +191,37 @@ function simulatedAccounts(report: Report, date: string): Map<string, Account> {
   return accounts;
 }
 
+/** 「近 7 日出場」拿掉太久以前的；都沒有就寫沒有 */
+function recentSells(block: ReportBlock, date: string): ReportBlock {
+  if (block.kind !== 'table' || !block.table.head.includes('出場日')) return block;
+  const column = block.table.head.indexOf('出場日');
+  const from = new Date(Date.parse(date) - RECENT_SELL_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const rows = block.table.rows.filter((row) => cellText(row.cells[column]) >= from);
+  return rows.length ? { ...block, table: { ...block.table, rows } } : { kind: 'text', runs: [run(`近 ${RECENT_SELL_DAYS} 日沒有賣出。`)] };
+}
+
+/** 說明和實際規則不同的那幾列，換成對的 */
+function correctBlock(block: ReportBlock): ReportBlock {
+  if (block.kind !== 'table') return block;
+  const rows = block.table.rows.map((row) => {
+    const text = CORRECTIONS[cellText(row.cells[0])];
+    return text ? { ...row, cells: [row.cells[0], { ...row.cells[1], runs: [run(text)] }] } : row;
+  });
+  return { ...block, table: { ...block.table, rows } };
+}
+
 /** 在股票代號右邊加一欄（手機不用滑動就看得到），標出這檔在模擬裡有沒有買 */
 function addAccountColumn(block: ReportBlock, accounts: Map<string, Account>, other: Account): ReportBlock {
   if (block.kind !== 'table') return block;
   const insert = <T>([first, ...rest]: T[], item: T): T[] => [first, item, ...rest];
+  const status = block.table.head.indexOf('操作狀態');
   const rows = block.table.rows.map((row) => {
-    const { text, detail, tone } = accounts.get(cellText(row.cells[0])) ?? other;
-    const runs: TextRun[] = [{ text, tone, bold: tone !== '' }];
-    if (detail) runs.push({ text: detail, tone: '', bold: false, br: true });
+    const { text, detail, tone, exits } = accounts.get(cellText(row.cells[0])) ?? other;
+    // 已經抱著的，排名再前面也不會再買；執行單上的停利、停損是重新算的，和手上那筆不同
+    const isSelected = status < 0 || cellText(row.cells[status]).includes('🟢');
+    const isHeld = !!exits && isSelected;
+    const runs: TextRun[] = [{ text: isHeld ? '已持有，不會再買' : text, tone, bold: tone !== '' }];
+    for (const line of [detail, isHeld ? exits : undefined]) if (line) runs.push({ text: line, tone: '', bold: false, br: true });
     return { ...row, cells: insert(row.cells, { runs, tone: '' as Tone }) };
   });
   const { head, numeric } = block.table;

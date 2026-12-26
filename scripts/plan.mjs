@@ -302,6 +302,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map((s) => prepare(s, chips, revenue));
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
+  const shortMa = calcSMA(marketCloses, 20); // 操作單不看這條，給 AI 量化策略頁用
 
   const start = market.fullDates.findIndex((d) => d >= RULES.simulateFrom);
   const firstDate = market.fullDates[Math.max(start, RULES.marketMaDays)];
@@ -387,7 +388,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     startDate: dates[0],
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,
     revenueMonth: revenue?.months.at(-1) ?? null,
-    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays, weakPeriods: weakPeriods(market.fullDates, belowOn) },
+    market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), average20: round(shortMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays, weakPeriods: weakPeriods(market.fullDates, belowOn) },
     cashPercent: round((main.cash / main.equity) * 100, 1),
     holdings,
     candidates,

@@ -135,10 +135,12 @@ function fixShareChange(bars: Bars, date: string, [previous, close, reference, a
     }
   }
   // 只扣股利的參考價，和扣掉現金以後的股價比，就是配股讓 1 股變成幾股
-  const shares = Number((previous * cashFactor / (afterDividend ?? reference)).toFixed(3));
+  const shares = Number(((previous * cashFactor) / (afterDividend ?? reference)).toFixed(3));
+  // 除權只會讓股數變多；算出來變少的，是現金增資的認購價比市價高
+  const isChanged = isRights ? shares > 1 + SAME_SHARES : Math.abs(shares - 1) > SAME_SHARES;
   for (let i = 0; i <= before; i++) {
     bars.shareRates[i] *= official;
-    if (Math.abs(shares - 1) > SAME_SHARES) bars.shareCounts[i] *= shares;
+    if (isChanged) bars.shareCounts[i] *= shares;
   }
   scale(bars, 0, before, official / own); // 一律照官方的，Yahoo 常常差 0.05% 左右
   // 停止交易的那幾天，Yahoo 照抄的價格要跟著改

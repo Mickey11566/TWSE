@@ -149,7 +149,7 @@ export class SignalCompareComponent {
       rsi6: result.rsi6,
       rsi12: result.rsi12,
       osc: result.osc,
-      date: history.latestDate?.replaceAll('/', '-'),
+      date: result.dataDate?.replaceAll('/', '-'),
     };
   }
 }

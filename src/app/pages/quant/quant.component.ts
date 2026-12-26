@@ -16,7 +16,7 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 import { StaleNoteComponent } from '../../shared/stale-note.component';
 import { SignalCompareComponent } from './signal-compare.component';
-import { LONG_TERM, PAST_MARKET_YEARS } from './strategies';
+import { LONG_TERM, OVERVIEW_NOTE, PAST_MARKET_YEARS } from './strategies';
 import { StrategyCardsComponent } from './strategy-cards.component';
 import { StrategyScoreComponent } from './strategy-score.component';
 import type { PlanData } from '../../models/plan.model';
@@ -63,18 +63,18 @@ const TABS: Tab[] = [
 export class QuantComponent {
   private readonly reports = inject(ReportService);
   private readonly institutional = inject(InstitutionalService);
-  /** 每年的 0050 報酬，和操作單用同一份。先給固定的那幾年，報表不用等它；讀不到就停在那幾年，換一頁會再試 */
-  private readonly marketYears$ = inject(HttpClient)
+  /** 操作單的資料：每年的 0050 報酬、現在的均線。先給 null，報表不用等它；讀不到就一直是 null，換一頁會再試 */
+  private readonly plan$ = inject(HttpClient)
     .get<PlanData>('data/plan.json')
     .pipe(
-      map((plan) => marketYears(PAST_MARKET_YEARS, plan.months ?? [])),
       shareReplay(1), // 成功才會留著；失敗的不留
-      startWith(PAST_MARKET_YEARS),
+      startWith(null),
       catchError(() => EMPTY),
     );
 
   readonly tabs = TABS;
   readonly base = BASE;
+  readonly overviewNote = OVERVIEW_NOTE;
   readonly stocks = toSignal(inject(StockInfoService).stocks$, {
     initialValue: new Map<string, StockInfo>(),
   });
@@ -137,11 +137,11 @@ export class QuantComponent {
   private loadStrategy({ key, file }: Tab, strategy: StrategyKey, report$: Observable<Report>): Observable<ViewState> {
     const source = STRATEGY_FILES[strategy];
     const source$ = source === file ? report$ : this.loadReport(source).pipe(catchError(() => of(undefined)));
-    return combineLatest([forkJoin([report$, source$]), this.marketYears$]).pipe(
-      map(([[report, source], years]): ViewState => ({
+    return combineLatest([forkJoin([report$, source$]), this.plan$]).pipe(
+      map(([[report, source], plan]): ViewState => ({
         status: 'ok',
         key,
-        report: addMarket(clarifyReport(arrangeReport(report, source), source), years),
+        report: addMarket(clarifyReport(arrangeReport(report, source), source, plan), marketYears(PAST_MARKET_YEARS, plan?.months ?? [])),
         score: source ? scoreOf(source, strategy) : null,
         cards: [],
         date: reportDate(report),
@@ -165,7 +165,8 @@ export class QuantComponent {
       map((results) =>
         report.cards.flatMap(({ href, tag, desc }) => {
           const tab = TABS.find((t) => t.file === href && t.strategy);
-          return tab ? [{ key: tab.key, tag: tag.replace(/^Paper · /, '模擬 '), desc, ...results[keys.indexOf(tab.strategy!)] }] : [];
+          // 「最穩健」和它自己的成績不符（三個裡回撤最大），改寫它真的做的事
+          return tab ? [{ key: tab.key, tag: tag.replace(/^Paper · /, '模擬 ').replace('最穩健', '較分散、不加碼'), desc: desc.replace('最穩健·', ''), ...results[keys.indexOf(tab.strategy!)] }] : [];
         }),
       ),
     );

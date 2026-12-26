@@ -19,7 +19,7 @@
         >{{ tab.label }}</a>
       }
     </nav>
-    <app-stale-note [date]="date()" />
+    <app-stale-note [date]="date()" advice="等更新後再看。" />
 
     @let s = state();
     @switch (s.status) {
@@ -30,7 +30,10 @@
         <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">報表載入失敗，請重新整理再試一次。</p>
       }
       @default {
-        @if (s.cards.length) { <app-strategy-cards [cards]="s.cards" /> }
+        @if (s.cards.length) {
+          <p class="rounded-xl border border-amber-300 bg-amber-50 px-4.5 py-3 text-sm text-body">{{ overviewNote }}</p>
+          <app-strategy-cards [cards]="s.cards" />
+        }
         @if (s.key === "compare" && s.report) {
           <app-signal-compare [report]="s.report" />
         } @else {

@@ -200,8 +200,8 @@ export interface PlanData {
   startDate: string; // 回測從哪一天開始
   chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
   revenueMonth?: string | null; // 營收用到哪個月 YYYY/MM
-  /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0；weakPeriods 是滿規定天數之後的期間（持股健檢用）。舊資料沒有這兩個 */
-  market: { close: number; average: number; isUp: boolean; belowDays?: number; weakPeriods?: WeakPeriod[] };
+  /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0；weakPeriods 是滿規定天數之後的期間（持股健檢用）；average20 是 20 日線（AI 量化策略頁用）。舊資料沒有這三個 */
+  market: { close: number; average: number; average20?: number; isUp: boolean; belowDays?: number; weakPeriods?: WeakPeriod[] };
   cashPercent: number; // 目前現金占幾 %
   holdings: PlanHolding[];
   candidates: PlanCandidate[];
