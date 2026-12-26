@@ -84,7 +84,11 @@ describe('PlanComponent', () => {
     expect(text).toContain('有46檔電子股今天抓不到股價，排名可能少了幾檔');
     expect(text).not.toContain('先不買新股。手上的');
     TestBed.resetTestingModule();
-    expect(render({ ...plan, missing: 46, isBuyPaused: true })).toContain('今天有46檔電子股抓不到股價，排名可能是錯的，所以先不買新股。手上的股票照常處理。');
+    const paused = render({ ...plan, missing: 46, isBuyPaused: true });
+    expect(paused).toContain('今天有46檔電子股抓不到股價，排名可能是錯的，所以先不買新股。手上的股票照常處理。');
+    expect(paused).toContain('今天的股價不完整，先不買新股');
+    expect(paused).not.toContain('可以買新股');
+    expect(paused).not.toContain('就從第1名往下買');
     TestBed.resetTestingModule();
     expect(render({ ...plan, missing: 0 })).not.toContain('抓不到股價');
   });

@@ -212,6 +212,9 @@ test('要存起來的格式：只留需要的股票，讀回來一樣', () => {
   const rows = toRows(day, new Set(['2330']));
   assert.deepEqual(rows, { 2330: [100, 105, 98, 101, 1000, 100] });
   assert.deepEqual(readSeed({ '2026/12/24': rows }).get('2026/12/24').get('2330'), day.get('2330'));
+  // 鉅額沒抓到的，含鉅額的量也要存，之後才有得用
+  const unknown = new Map([['2330', { ...day.get('2330'), volume: null, grossVolume: 900 }]]);
+  assert.deepEqual(readSeed({ '2026/12/24': toRows(unknown, new Set(['2330'])) }).get('2026/12/24').get('2330'), unknown.get('2330'));
 });
 
 test('除息那天報表沒有前一天的收盤價：用存下來的補上，換算比例才不會跟著 Yahoo 寫錯；股數有變的不補', () => {

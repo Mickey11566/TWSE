@@ -127,10 +127,11 @@ function shareChangeOf(input: CheckupInput, history: StockHistory, entry: number
   };
 }
 
-/** 這天的除權只有現金增資，沒有配股 */
-function isOnlyOffering({ fullDates, shareCounts }: StockHistory, date: string): boolean {
+/** 這天只有現金增資，沒有配股、減資；減資前會停止交易，要和停止前最後有成交的那天比 */
+function isOnlyOffering({ fullDates, shareCounts, volumes }: StockHistory, date: string): boolean {
   const day = fullDates.findIndex((d) => d >= date);
-  return !!shareCounts && day > 0 && shareCounts[day - 1] === shareCounts[day];
+  const before = volumes.map((v) => v > 0).lastIndexOf(true, day - 1);
+  return !!shareCounts && day > 0 && before >= 0 && shareCounts[before] === shareCounts[day];
 }
 
 /** 使用前要注意的事：日期是猜的、資料不夠新、規則沒測過這種股票等 */
@@ -252,6 +253,9 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
   const shareChange = shareChangeOf(input, history, entry);
   /** 現在的均價和股數，算賺賠用；配股、減資後要用換算過的 */
   const now = { price: shareChange?.price ?? input.price, shares: shareChange?.shares ?? input.shares };
+  /** 減資那天也配息的，股利算在股價裡，還原係數看不出來：換算後的股價比「只換股、退還現金」低，就是還扣了股利 */
+  const then = closes[entry] / (history.priceRates?.[entry] ?? 1);
+  const hasCutDividend = !!shareChange?.refund && closes[entry] < toNow(history, entry, then) * 0.995;
   /** 官方沒有紀錄的減資、分割也算在還原係數裡，要扣掉才知道有沒有配息 */
   const leveledCount = shareCountOf(history, entry) / (allBars.shareCounts?.[entry] ?? 1);
   const { verdict } = days.at(-1)!;
@@ -288,7 +292,7 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     stopBasis: stopBasis(h, chip.state, hasWarning),
     bufferPercent: round((1 - stopPrice / lastPrice) * 100, 1),
     profit: profitAt(now, lastPrice),
-    hasDividend: adjusts[entry] * leveledCount < adjusts[last] * 0.999,
+    hasDividend: hasCutDividend || adjusts[entry] * leveledCount < adjusts[last] * 0.999,
     stopProfit: profitAt(now, stopPrice),
     chip: {
       state: chip.state,

@@ -172,11 +172,17 @@ describe('持股健檢：買進後配股、減資、分割', () => {
   it('現金減資：股數變少，退還的現金從均價扣掉，和券商一樣', () => {
     // 100 元買 1000 股；10 股換 9 股、每股退 20 元，參考價是 (100 - 20) ÷ 0.9 = 88.89 元
     const list = <T>(before: T, after: T) => Array.from({ length: PAST + 3 }, (_, i) => (i < PAST + 1 ? before : after));
-    const more = { shareCounts: list(0.9, 1), refunds: list(20 / 0.9, 0), priceRates: list(80 / 90, 1), actions: { shareChanges: [DATES[PAST + 2]], next: null } };
-    const cut = history([88.89, 90, 91], { more });
+    const volumes = Array.from({ length: PAST + 3 }, (_, i) => (i === PAST + 1 ? 0 : 1_000_000)); // 減資前一天停止交易
+    const more = { volumes, shareCounts: list(0.9, 1), refunds: list(20 / 0.9, 0), priceRates: list(80 / 90, 1), actions: { shareChanges: [DATES[PAST + 2]], next: null } };
+    const cut = history([88.89, 88.89, 91], { more });
     const r = check({ ...cut, closes: cut.closes.map((c) => (c === 100 ? 88.89 : c)) }, { price: 100 });
     expect(r.shareChange).toEqual({ date: DATES[PAST + 2], count: 0.9, refund: 20, basis: 'BEFORE', price: 88.89, shares: 900 });
     expect(r.profit).toEqual(profitAt({ price: 88.89, shares: 900 }, 91));
+    expect(r.notes.join()).not.toContain('現金增資');
+    expect(r.hasDividend).toBeFalse();
+    // 減資那天也配息 1 元：參考價是 (100 - 20 - 1) ÷ 0.9 = 87.78，損益要註明不含股利
+    const paid = { ...cut, priceRates: list(79 / 90, 1), closes: cut.closes.map((c) => (c === 100 ? 87.78 : c)) };
+    expect(check(paid, { price: 100 }).hasDividend).toBeTrue();
     // 照券商換算後的輸入：不會再換一次
     const after = check({ ...cut, closes: cut.closes.map((c) => (c === 100 ? 88.89 : c)) }, { price: 88.89, shares: 900 });
     expect([after.shareChange!.basis, after.profit]).toEqual(['AFTER', r.profit]);

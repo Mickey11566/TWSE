@@ -20,13 +20,13 @@ export const readSeed = (json) =>
   new Map(
     Object.entries(json).map(([date, rows]) => [
       date,
-      new Map(Object.entries(rows).map(([code, [open, high, low, close, volume, previousClose]]) => [code, { open, high, low, close, volume, previousClose }])),
+      new Map(Object.entries(rows).map(([code, [open, high, low, close, volume, previousClose, grossVolume]]) => [code, { open, high, low, close, volume, previousClose, ...(grossVolume && { grossVolume }) }])),
     ]),
   );
 
 /** 把某一天的行情變成要存的格式；codes 以外的不存 */
 export const toRows = (quotes, codes) =>
-  Object.fromEntries([...quotes].filter(([code]) => codes.has(code)).map(([code, { open, high, low, close, volume, previousClose }]) => [code, [open, high, low, close, volume, previousClose]]));
+  Object.fromEntries([...quotes].filter(([code]) => codes.has(code)).map(([code, { open, high, low, close, volume, previousClose, grossVolume }]) => [code, [open, high, low, close, volume, previousClose, ...(volume === null && grossVolume ? [grossVolume] : [])]]));
 
 /**
  * 證交所某幾個月（YYYY/MM）的交易日；還沒有資料的月份是空的

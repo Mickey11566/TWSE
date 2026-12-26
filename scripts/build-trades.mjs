@@ -361,7 +361,9 @@ async function build() {
     restrictedStocks(),
   ]);
   const info = { generatedAt: new Date().toISOString(), dataDate };
-  const missing = failed.filter(({ error }) => !error.message.endsWith('HTTP 404')).length; // 404 是 Yahoo 本來就沒有這檔
+  // 404 是 Yahoo 沒有這檔：剛上市的、已經下市的不算；上市很久還在交易的突然沒有，就是抓不到
+  const isGoneFromYahoo = ({ item, error }) => error.message.endsWith('HTTP 404') && (!listed.has(item.code) || (listedOn.get(item.code) ?? '') > `${shiftMonth(dataDate.slice(0, 7), -2)}/01`);
+  const missing = failed.filter((f) => !isGoneFromYahoo(f)).length;
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed.length}），${trades.length} 筆紀錄`);
   await save(CLOSED_FILE, { days: closedDays });
   await save(ACTIONS_FILE, actions);
@@ -377,6 +379,8 @@ async function build() {
     // 接著帳本算時，手上的和昨晚要買的一定要有股價（下市的除外）；從頭模擬時少任何一檔，買賣都會不同（年化差到 3 個百分點）。先不重算，下次部署再試
     const isTraded = (code) => [...officialQuotes].some(([date, quotes]) => date > live.dataDate && quotes.has(code));
     const must = hasBook(live) ? neededCodes(live, dataDate, isTraded) : lost;
+    // 同一天再更新一次，抓不到的反而變多：沿用線上那份，不能把已經公布的買單收回來
+    if (hasBook(live) && live.dataDate === dataDate && missing > (live.missing ?? 0)) throw new Error(`這次有 ${missing} 檔抓不到，線上那份只有 ${live.missing ?? 0} 檔`);
     const companies = new Set([...stocks, ...others].map((s) => s.code));
     const isDelisted = (code) => held.has(code) && !companies.has(code) && isGone(held.get(code), market.fullDates); // 還在上市名單裡的只是抓不到，不能當成下市
     const needed = failed.map(({ item }) => item).filter(({ code }) => must.has(code) && !isDelisted(code));
