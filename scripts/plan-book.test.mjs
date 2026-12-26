@@ -82,6 +82,21 @@ test('舊股價被修正：昨天公布的持股還在，不會變成早就賣�
   assert.deepEqual(planOn(321, after, fixed).book.changed, after.book.changed); // 同一天再部署一次，提醒還在
 });
 
+test('持股今天配股：昨天公布的出場價是配股前的水準，換算後一樣，不算被修正', () => {
+  const before = planOn(320);
+  const { volumes, ...rest } = stocks[0].history;
+  const toNew = (list, key) => (['opens', 'highs', 'lows', 'closes'].includes(key) ? list.map((price) => price / 1.1) : list); // 配股 10%，以前的股價跟著變少
+  const issued = {
+    ...Object.fromEntries(Object.entries(rest).map(([key, list]) => [key, toNew(list, key)])),
+    volumes: volumes.map((v, i) => (i < 320 ? v * 1.1 : v)),
+    rawVolumes: volumes,
+  };
+  const after = planOn(321, before, stocks.map((s) => (s.code === '101' ? { ...s, history: issued } : s)));
+  const stopOf = (plan) => plan.holdings.find((h) => h.code === '101').stopPrice;
+  assert.deepEqual(after.book.changed, []);
+  assert.ok(Math.abs(stopOf(after) / (stopOf(before) / 1.1) - 1) < 0.002);
+});
+
 test('手上的股票下市：用最後的價格結清，錢拿回來', () => {
   const before = planOn(320);
   const gone = before.holdings[0];

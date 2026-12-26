@@ -35,9 +35,12 @@ function prepare({ code, name, history }, chips, revenue) {
   const isLiquid = (i) => i >= RULES.yearHighDays && rawVolumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
   const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100) * (1 - TIE);
   const index = new Map(fullDates.map((date, i) => [date, i]));
+  /** 後來配股、減資過的，現在看到的股價是當時的幾倍；沒有成交的日子看前一天的 */
+  let shareRate = 1;
+  const shareRates = volumes.map((volume, i) => (shareRate = volume > 0 ? rawVolumes[i] / volume : shareRate));
   const warningsAt = holdingWarnings(history, dailyRevenueGrowth(revenue, code, fullDates));
   const hasWarning = closes.map((_, i) => warningsAt(i).length > 0);
-  return { code, name, exDate: history.actions?.next ?? null, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isTraded, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), warningsAt, hasWarning };
+  return { code, name, exDate: history.actions?.next ?? null, opens, closes, rawOpens: history.opens, rawCloses: history.closes, shareRates, dates: fullDates, volatility, amount, isTraded, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), warningsAt, hasWarning };
 }
 
 /** 某一天的候選股，優先的排前面：波動名次＋成交額名次，加起來越小越優先 */

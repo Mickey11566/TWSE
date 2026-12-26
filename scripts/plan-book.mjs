@@ -57,7 +57,8 @@ function restore({ entryDate, amount, isRebound }, stock, past) {
 function changeOf(h, published, date) {
   const { stock } = h;
   const i = stock.dates.findLastIndex((d) => d <= date);
-  const stopPrice = Number(((h.stop * stock.rawCloses[i]) / stock.closes[i]).toFixed(2)); // 還原股價 → 那天看到的股價
+  // 還原股價 → 那天看到的股價；今天剛配股、減資的，昨天公布的還是原本的水準，也要換回去
+  const stopPrice = Number(((h.stop * stock.rawCloses[i]) / stock.closes[i] / stock.shareRates[i]).toFixed(2));
   if (Math.abs(stopPrice / published.stopPrice - 1) * 100 <= CHANGED_PERCENT && h.exitReason === published.exitReason) return null;
   return { code: stock.code, name: stock.name, date, before: published.stopPrice, after: stopPrice };
 }
