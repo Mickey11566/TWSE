@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadOtcCloses, loadUpcoming, parseActions, updateActions } from './official-actions.mjs';
+import { loadOtcCloses, loadUpcoming, mergeActions, parseActions, updateActions } from './official-actions.mjs';
 
 const EX_FIELDS = ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息', '漲停價格', '跌停價格', '開盤競價基準', '減除股利參考價'];
 const CUT_FIELDS = ['恢復買賣日期', '股票代號', '名稱', '停止買賣前收盤價格', '恢復買賣參考價', '漲停價格', '跌停價格', '開盤競價基準'];
@@ -42,6 +42,14 @@ const run = (over = {}, to = '2026/12/24') => {
   return updateActions(SAVED, 'TWSE', to, { getJson, tradingDays, closesOf, waitMs: 0 }).then((result) => ({ result, asked }));
 };
 
+test('內建的加上線上後來補的；同一天以內建的為準', () => {
+  const live = { through: { TWSE: '2026/12/24', TPEX: '2026/12/24' }, cash: { '2026/10/07': { 6108: 0.9 }, '2026/12/23': { 2474: 0.98 } }, rights: {}, resized: { '2026/10/05': { 9999: [1, 1, 1] } }, upcoming: {} };
+  const merged = mergeActions(SAVED, live);
+  assert.deepEqual([merged.through, merged.cash, merged.resized], [live.through, { '2026/12/23': { 2474: 0.98 }, '2026/10/07': { 6108: 0.96063 } }, {}]);
+  assert.equal(mergeActions(SAVED, null), SAVED); // 線上還沒有
+  assert.equal(mergeActions(SAVED, { ...live, through: { TWSE: '2026/10/01', TPEX: '2026/10/01' } }), SAVED); // 線上比較舊
+});
+
 test('補上次之後的：只收個股，另一個市場不動', async () => {
   const { result, asked } = await run();
   assert.deepEqual(result, {
@@ -74,12 +82,12 @@ test('颱風假那天的除權息，記在下一個交易日，用那天的收�
   const typhoon = { TWT49U: report(EX_FIELDS, [CASH.with(0, '115年12月19日'), RIGHTS.with(0, '115年12月20日')]) };
   const { result } = await run(typhoon);
   assert.deepEqual(result.cash['2026/12/21'], { 2474: 0.982791 });
-  assert.deepEqual(result.rights, {}); // 12/21 沒有 1727 的收盤價
+  assert.deepEqual(result.rights, { '2026/12/22': { 1727: [62.4, 63.1, 60.99, 62.4] } }); // 12/21 沒有人成交，記在 12/22
   const next = await run({ TWT49U: report(EX_FIELDS, [RIGHTS.with(0, '115年12月24日')]) });
   assert.deepEqual(next.result.rights, { '2026/12/24': { 1727: [62.4, 64, 60.99, 62.4] } });
 });
 
-test('那天沒有成交的，沒有收盤價可以核對，先不收錄', async () => {
+test('恢復交易以後都還沒有人成交：先不收錄，下次再看', async () => {
   const { result } = await run({ TWTAUU: report(CUT_FIELDS, [CUT.with(1, '9999')]) });
   assert.equal(result.resized['2026/10/12'], undefined);
 });

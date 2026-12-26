@@ -60,7 +60,7 @@ export function actionDates(code: string, actions: CorporateActions | null): Act
 
 /** 股價的最小單位；官方的股價一定是它的倍數，被 Yahoo 換算過的通常不是 */
 const tickOf = (price: number) => (price < 10 ? 0.01 : price < 50 ? 0.05 : price < 100 ? 0.1 : price < 500 ? 0.5 : price < 1000 ? 1 : 5);
-function isOnTick(price: number): boolean {
+export function isOnTick(price: number): boolean {
   const units = price / tickOf(price);
   return Math.abs(units - Math.round(units)) < 0.005;
 }
@@ -180,14 +180,16 @@ export function applyActions(json: any, code: string, market: keyof CorporateAct
   quote.rawVolume = bars.volumes.map((volume, i) => (volume ?? 0) * bars.shareRates[i]);
 
   const cashDates = Object.keys(actions.cash).filter((date) => actions.cash[date][code]);
+  /** 照抄前一天的（沒有人成交），股價還沒扣掉股利 */
+  const isCopied = (i: number) => !bars.volumes[i] && closes[i] === closes[i - 1];
   for (const date of cashDates) {
-    const day = dates.findIndex((d, i) => d >= date && rates[i] !== null); // 那天 Yahoo 沒有資料的，算在下一天
+    const day = dates.findIndex((d, i) => d >= date && rates[i] !== null && !isCopied(i)); // 那天沒有資料、沒有成交的，算在之後第一個有成交的日子
     if (day > 0) steps.set(day, actions.cash[date][code]);
   }
 
   /** 官方清單管得到的期間：第一次出現在清單上，到最新收錄那天。更早的可能還沒上市（興櫃），只能照 Yahoo */
   const first = [...cashDates, ...changes.filter((c) => c.change).map((c) => c.date)].sort()[0] ?? '9999';
-  const isListed = (day: number) => dates[day] > first && dates[day] <= actions.through[market];
+  const isListed = (day: number) => dates[day] >= first && dates[day] <= actions.through[market];
 
   let rate = 1; // 後一個有股價的日子的係數（改好的）
   let next = -1;

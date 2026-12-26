@@ -97,6 +97,14 @@ async function loadReport({ name, url }, getJson, waitMs) {
   }
 }
 
+/** 內建的，加上線上後來補的；同一天的以內建的為準，修正過內建檔才會生效 */
+export function mergeActions(seed, live) {
+  if (!(live?.through?.TWSE >= seed.through.TWSE)) return seed;
+  const from = [seed.through.TWSE, seed.through.TPEX].sort()[0];
+  const merge = (key) => ({ ...Object.fromEntries(Object.entries(live[key]).filter(([date]) => date > from)), ...seed[key] });
+  return { ...live, cash: merge('cash'), rights: merge('rights'), resized: merge('resized') };
+}
+
 /**
  * 把上次之後到 to 這天的加進去（不修改傳進來的）
  * @param market TWSE 或 TPEX
@@ -119,7 +127,16 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   const since = daysBefore(saved.through[market], RECHECK_DAYS);
   const next = { ...saved, through: { ...saved.through, [market]: to }, cash: { ...saved.cash }, rights: { ...saved.rights }, resized: { ...saved.resized } };
   const add = (key, { date, code }, value) => (next[key][date] = { ...next[key][date], [code]: value });
-  const openDay = (date) => (date < tradingDays[0] ? date : ([...tradingDays, to].sort().find((day) => day >= date) ?? date));
+  const openDays = [...new Set([...tradingDays, to])].sort();
+  const openDay = (date) => (date < openDays[0] ? date : (openDays.find((day) => day >= date) ?? date));
+  /** 恢復交易那天剛好沒有人成交的，記在之後第一個有成交的日子；都還沒有就是 null，下次再看 */
+  const firstTrade = async ({ date, code }) => {
+    for (const day of openDays.filter((d) => d >= date && d <= to)) {
+      const close = (await closesOf(day)).get(code);
+      if (close > 0) return { date: day, code, close };
+    }
+    return null;
+  };
   for (const { name, key, url, days } of REPORTS[market]) {
     const from = [since, daysBefore(to, days)].sort()[0];
     const list = await loadReport({ name, url: url(from, to) }, getJson, waitMs);
@@ -129,12 +146,11 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
         add('cash', action, round(reference / previous));
         continue;
       }
-      const [savedPrevious, , savedReference] = next[key][action.date]?.[action.code] ?? [];
-      if (savedPrevious === previous && savedReference === reference) continue;
-      const close = (await closesOf(action.date)).get(action.code);
-      if (!(close > 0)) continue; // 那天沒有成交，沒辦法核對
+      const isSaved = Object.entries(next[key]).some(([date, { [action.code]: saved }]) => date >= action.date && saved?.[0] === previous && saved[2] === reference);
+      const trade = isSaved ? null : await firstTrade(action);
+      if (!trade) continue;
       const extra = [afterDividend > reference ? afterDividend : null, cash];
-      add(key, action, [previous, close, reference, ...(cash === undefined ? extra.slice(0, extra[0] === null ? 0 : 1) : extra)]);
+      add(key, trade, [previous, trade.close, reference, ...(cash === undefined ? extra.slice(0, extra[0] === null ? 0 : 1) : extra)]);
     }
     await new Promise((r) => setTimeout(r, waitMs));
   }
