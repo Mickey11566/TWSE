@@ -33,7 +33,7 @@ function prepare({ code, name, history }, chips, revenue) {
   const isTraded = (i) => i !== undefined && volumes[i] > 0;
   /** 資料夠久、量夠大，實際上買得到 */
   const isLiquid = (i) => i >= RULES.yearHighDays && rawVolumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
-  const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100) * (1 - TIE);
+  const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] * (1 + TIE) && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100) * (1 - TIE);
   const index = new Map(fullDates.map((date, i) => [date, i]));
   /** 後來配股、減資過的，現在看到的股價是當時的幾倍；沒有成交的日子看前一天的 */
   let shareRate = 1;
@@ -96,6 +96,7 @@ function reboundCost(equity, cash) {
  *   belowDays：大盤連續在季線下幾天，0 代表在季線上；losers：急跌時的反彈候選，平常是空的
  * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
  * @param start 從哪個狀態開始；沒給就是空手
+ * @param start.isBook 接著帳本算：第一天的買單公布過，之後幾天（網站漏了幾天沒更新）的沒有，要標出來
  */
 function simulate(days, isSkipped = () => false, start = {}) {
   let { cash = 1, equity = 1, orders = [], reboundOrders = [] } = start;
@@ -103,7 +104,8 @@ function simulate(days, isSkipped = () => false, start = {}) {
   const rebounds = new Map(start.rebounds);
   const closed = [];
   const curve = [];
-  for (const { date, belowDays, candidates, losers } of days) {
+  for (const [n, { date, belowDays, candidates, losers }] of days.entries()) {
+    const isUnpublished = !!start.isBook && n > 0;
     // 開盤先賣：昨天收盤決定要賣的；停止交易就等恢復交易那天
     const soldToday = new Set(); // 當天不買回；昨晚公布的買單裡不會有它，帳本要和公布的一樣
     for (const h of [...holding.values()]) {
@@ -134,7 +136,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const cost = affordable(equity, cash, order);
       if (!cost) break;
       cash -= cost;
-      holding.set(stock.code, { ...startHolding(price), stock, entryIndex: i, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), close: price });
+      holding.set(stock.code, { ...startHolding(price), stock, entryIndex: i, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), close: price, isUnpublished });
     }
     // 反彈單：用今天的開盤價成交；今天剛賣掉的不買回
     for (const { stock } of reboundOrders) {
@@ -147,7 +149,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const cost = reboundCost(equity, cash);
       if (!cost) break;
       cash -= cost;
-      rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
+      rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0, isUnpublished });
     }
     // 收盤：更新出場價，看明天開盤要不要賣
     equity = cash;
@@ -231,6 +233,9 @@ const toChip = ({ state, flowPercent, marginPercent }, hasWarning) => ({
 /** 今天有哪些警訊 */
 const todayWarnings = (stock) => stock.warningsAt(stock.dates.length - 1);
 
+/** 買單沒有公布過的才標 */
+const unpublished = ({ isUnpublished }) => (isUnpublished ? { isUnpublished } : {});
+
 const toHolding = (h, equity) => {
   const rawClose = h.stock.rawCloses.at(-1);
   const toRaw = (price) => round((price * rawClose) / h.stock.closes.at(-1)); // 還原股價 → 現在看到的股價
@@ -251,6 +256,7 @@ const toHolding = (h, equity) => {
     warnings: todayWarnings(h.stock),
     exDate: h.stock.exDate,
     chip: toChip(h.chip, h.hasWarning),
+    ...unpublished(h),
   };
 };
 
@@ -264,6 +270,7 @@ const toRebound = (h, equity) => ({
   weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
   heldDays: h.heldDays,
   isLeaving: isExpired(h),
+  ...unpublished(h),
 });
 
 const toTrade = (h) => ({
@@ -275,6 +282,7 @@ const toTrade = (h) => ({
   exitPrice: round(h.stock.rawOpens[h.exitIndex]),
   returnPercent: netReturn(h, h.stock.opens[h.exitIndex]),
   exitReason: h.exitReason,
+  ...unpublished(h),
 });
 
 /**
@@ -297,8 +305,9 @@ function monthEnds(dates, marketCurve, marketStart, curve, saved = []) {
  * @param chips 籌碼歷史（chips.mjs）；沒有的話全部當成「普通」
  * @param revenue 每月營收（revenue.mjs）；沒有的話不判斷營收轉弱
  * @param previous 上一次公布的操作單，從它的帳本接著算；沒有就從頭模擬
+ * @param runCount 成績要模擬幾次；測試用少一點才快
  */
-export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null, previous = null) {
+export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null, previous = null, runCount = RUNS) {
   const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map((s) => prepare(s, chips, revenue));
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
@@ -317,14 +326,14 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const dates = days.map((d) => d.date);
 
   const book = openBook(previous, prepared, days);
-  const main = book ? simulate(book.days, undefined, book.start) : simulate(days);
+  const main = book ? simulate(book.days, undefined, { ...book.start, isBook: true }) : simulate(days);
   // 每次隨機漏掉 15% 的股票，跑很多次取中間成績，避免只是剛好買到某幾檔；excluded 是完全不買的股票
   const manyRuns = (excluded) => {
-    const runs = Array.from({ length: RUNS }, (_, run) => {
+    const runs = Array.from({ length: runCount }, (_, run) => {
       const isSkipped = (code, date) => code === excluded || fixedRandom(`${run} ${code} ${date}`) < SKIP_RATE;
       return curveStats(dates, simulate(days, isSkipped).curve);
     });
-    return (key, ratio) => runs.map((r) => r[key]).sort((a, b) => a - b)[Math.floor(RUNS * ratio)];
+    return (key, ratio) => runs.map((r) => r[key]).sort((a, b) => a - b)[Math.floor(runCount * ratio)];
   };
   const at = manyRuns();
 
@@ -407,6 +416,6 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     marketStats: curveStats(dates, marketCurve),
     months,
     live: { days: dates.length - 1 - decided, percent: growth(main.equity, decidedEquity), marketPercent: growth(marketCurve.at(-1), marketCurve[decided]) },
-    book: { ...writeBook(main, dates.at(-1), decidedEquity), changed: book?.changed ?? [] },
+    book: { ...writeBook(main, dates.at(-1), decidedEquity, book ? (previous.book.since ?? previous.book.date) : undefined), changed: book?.changed ?? [] },
   };
 }

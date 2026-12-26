@@ -57,6 +57,23 @@ test('帳本那天不在股價的交易日裡：丟出錯誤沿用線上的，�
   assert.throws(() => planOn(301, { ...first, book: { ...first.book, date: '2024/01/06' } }), /帳本記到 2024\/01\/06，股價卻沒有那一天/);
 });
 
+test('漏了幾天才更新：第二天起的買單沒有公布過，持股和之後的紀錄都標出來；每天都有更新的不標', () => {
+  const [on, late] = [follow(299, 303), planOn(303, planOn(299))]; // 105 在第 300 天大跌，之後賣掉、換成別檔
+  const added = (plan) => plan.holdings.filter((h) => h.entryDate > fullDates[299]);
+  assert.ok(added(on).length > 0);
+  assert.deepEqual([added(on).some((h) => h.isUnpublished), codes(added(late)), added(late).every((h) => h.isUnpublished)], [false, codes(added(on)), true]);
+  const next = planOn(304, late); // 記在帳本裡，隔天還看得到
+  assert.deepEqual(next.holdings.filter((h) => h.isUnpublished).map((h) => h.code), codes(added(late)));
+  assert.equal(planOn(303, null).holdings.some((h) => h.isUnpublished), false); // 從頭模擬的不標
+});
+
+test('帳本記得從哪天開始：接著算不會變，從頭模擬就是當天', () => {
+  const first = planOn(300);
+  assert.deepEqual([first.book.since, planOn(301, first).book.since, planOn(301).book.since], [fullDates[299], fullDates[299], fullDates[300]]);
+  const { since, ...old } = first.book; // 以前的帳本沒有這個欄位
+  assert.equal(planOn(301, { ...first, book: old }).book.since, fullDates[299]);
+});
+
 test('一定要有股價的：手上的、昨晚公布要買的；停止交易買不到的、同一天重算的不用等', () => {
   const previous = { dataDate: '2026/12/30', book: { positions: [{ code: '6214' }] }, candidates: [{ code: '2397', action: 'BUY' }, { code: '5269', action: 'WAIT' }, { code: '8101', action: 'BUY' }], rebound: { candidates: [{ code: '2393', action: 'BUY' }] } };
   const needed = (dataDate) => [...neededCodes(previous, dataDate, (code) => code !== '8101')];

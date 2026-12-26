@@ -42,19 +42,20 @@ export function updateHolding(h, i, belowDays) {
 /**
  * 把今天的結果記下來；金額都以一開始的總資金為 1
  * @param decidedEquity 規則定案日的總資金，用來算定案後的成績
+ * @param since 帳本從哪天開始記的；從頭模擬就是當天，早上的檢查會看，因為以前公布過的買賣可能不同了
  */
-export function writeBook({ cash, holding, rebounds }, date, decidedEquity) {
+export function writeBook({ cash, holding, rebounds }, date, decidedEquity, since = date) {
   const toPositions = (list, isRebound) =>
-    [...list.values()].map(({ stock, entryIndex, shares, price }) => ({ code: stock.code, entryDate: stock.dates[entryIndex], amount: shares * price, seen: stock.dates.at(-1), isRebound }));
-  return { key: rulesKey(), date, cash, decidedEquity, positions: [...toPositions(holding, false), ...toPositions(rebounds, true)] };
+    [...list.values()].map(({ stock, entryIndex, shares, price, isUnpublished }) => ({ code: stock.code, entryDate: stock.dates[entryIndex], amount: shares * price, seen: stock.dates.at(-1), isRebound, ...(isUnpublished && { isUnpublished }) }));
+  return { key: rulesKey(), date, since, cash, decidedEquity, positions: [...toPositions(holding, false), ...toPositions(rebounds, true)] };
 }
 
 /** 重建一檔持股：從買進那天，照規則一天一天走到帳本那天 */
-function restore({ entryDate, amount, isRebound }, stock, past) {
+function restore({ entryDate, amount, isRebound, isUnpublished }, stock, past) {
   const entryIndex = stock.dates.findLastIndex((d) => d <= entryDate);
   const [prices, rawPrices] = isRebound ? [stock.opens, stock.rawOpens] : [stock.closes, stock.rawCloses];
   const price = prices[entryIndex];
-  const h = { ...startHolding(price), stock, entryIndex, rawPrice: rawPrices[entryIndex], shares: amount / price, close: price, heldDays: 0 };
+  const h = { ...startHolding(price), stock, entryIndex, rawPrice: rawPrices[entryIndex], shares: amount / price, close: price, heldDays: 0, isUnpublished };
   for (const { date, belowDays } of past) {
     const i = stock.index.get(date);
     if (i === undefined || i < entryIndex) continue;

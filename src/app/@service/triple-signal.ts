@@ -52,6 +52,31 @@ export function yahooHistoryQuery(now = Date.now(), earliest = Infinity): string
 }
 
 /**
+ * Yahoo 有時把今天列成兩列（日 K 一列、即時報價一列），那天就會被算兩次：合成一列（直接修改傳進來的物件）
+ * 抓下來就要先做，後面都是一天一列在算
+ */
+export function mergeSameDay(res: any): any {
+  const chart = res?.chart?.result?.[0];
+  const bars = chart?.indicators?.quote?.[0];
+  const times: number[] = chart?.timestamp ?? [];
+  const at = times.length - 2;
+  if (!bars?.close || at < 0 || taipeiDay(times[at]) !== taipeiDay(times[at + 1])) return res;
+  const merge = (list: (number | null)[] | undefined, pick: (...values: number[]) => number) => {
+    const values = (list?.slice(at) ?? []).filter((v): v is number => v !== null);
+    list?.splice(at, 2, values.length ? pick(...values) : null);
+  };
+  const latest = (...values: number[]) => values.at(-1)!;
+  merge(bars.open, (first) => first);
+  merge(bars.high, Math.max);
+  merge(bars.low, Math.min);
+  merge(bars.close, latest);
+  merge(bars.volume, Math.max);
+  merge(chart.indicators.adjclose?.[0]?.adjclose, latest);
+  times.splice(at + 1, 1);
+  return res;
+}
+
+/**
  * 把 Yahoo 日 K 回應轉成股價陣列；格式不對或不足 30 天時回傳 null
  * @param closedDays Yahoo 多列的休市日（YYYY/MM/DD），不算交易日；找法在 scripts/official-quotes.mjs
  * @param listedOn 近一年多才上市櫃的，從這天開始算；之前是興櫃的價格，漲跌和成交量都不能直接比
@@ -417,7 +442,7 @@ function tripleSignalAt(
   // 條件三：收盤站上 20 日線，且 20 日線向上
   const ma20 = ma[i];
   const ma20Prev = ma[i - cfg.ma20RisingDays];
-  const isAboveRisingMa20 = closes[i] > ma20 && ma20 > ma20Prev;
+  const isAboveRisingMa20 = closes[i] > ma20 * (1 + TIE) && ma20 > ma20Prev * (1 + TIE);
   const isBelowFallingMa20 = closes[i] < ma20 && ma20 < ma20Prev; // 作空
 
   // 進場濾網：靠近一年高點（作多）或低點（作空）

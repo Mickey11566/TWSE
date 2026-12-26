@@ -8,6 +8,7 @@ const MIN_OTC = 500; // 上櫃大約 900 檔個股，太少就是資料不對
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
 const RECHECK_DAYS = 10; // 傍晚抓的時候名單可能還沒列完，所以最近幾天的每次都重看一次
 const RECHECK_SHARE_DAYS = 60; // 除權、減資後可能好幾週沒有人成交（5205 在 2021 年隔了 14 天），所以看久一點
+const MAX_DELAY = 10; // 颱風假那天的除權息，最多順延幾天（後面可能接著連假）；更久就是交易日清單缺了一段
 const DAY = 86_400_000;
 
 const twse = (path) => (from, to) => `https://www.twse.com.tw/rwd/zh/${path}?startDate=${from.replaceAll('/', '')}&endDate=${to.replaceAll('/', '')}&response=json`;
@@ -129,7 +130,7 @@ export function mergeActions(seed, live) {
 /**
  * 把上次之後到 to 這天的加進去（不修改傳進來的）
  * @param market TWSE 或 TPEX
- * @param tradingDays 最近的交易日；颱風假那天的除權息，順延到下一個交易日
+ * @param tradingDays 官方的交易日，中間不能有缺；颱風假那天的除權息，順延到下一個交易日
  * @param closesOf 日期 → 那天的官方收盤價（代號 → 收盤價）；股數有變的才需要
  */
 export async function updateActions(saved, market, to, options) {
@@ -150,7 +151,11 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   const next = { ...saved, through: { ...saved.through, [market]: to }, cash: { ...saved.cash }, rights: { ...saved.rights }, resized: { ...saved.resized } };
   const add = (key, { date, code }, value) => (next[key][date] = { ...next[key][date], [code]: value });
   const openDays = [...new Set([...tradingDays, to])].sort();
-  const openDay = (date) => (date < openDays[0] ? date : (openDays.find((day) => day >= date) ?? date));
+  const openDay = (date) => {
+    const day = date < openDays[0] ? date : (openDays.find((d) => d >= date) ?? date);
+    if (daysBefore(day, MAX_DELAY) > date) throw new Error(`交易日清單沒有 ${date} 到 ${day} 之間的日子`);
+    return day;
+  };
   /** 恢復交易那天剛好沒有人成交的，記在之後第一個有成交的日子；都還沒有就是 null，下次再看 */
   const firstTrade = async ({ date, code }) => {
     for (const day of openDays.filter((d) => d >= date && d > since && d <= to)) { // 更早的以前看過了
@@ -162,7 +167,8 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   for (const { name, key, url, days } of REPORTS[market]) {
     const from = [shareSince, daysBefore(to, days)].sort()[0];
     const list = await loadReport({ name, url: url(from, to) }, getJson, waitMs);
-    for (const action of list.map((a) => ({ ...a, listedDate: a.date, date: openDay(a.date) })).filter((a) => a.date > (a.isCash ? since : shareSince) && a.date <= to && isKept(a.code))) {
+    const recent = list.filter((a) => a.date > daysBefore(shareSince, MAX_DELAY) && a.date <= to && isKept(a.code)).map((a) => ({ ...a, listedDate: a.date, date: openDay(a.date) }));
+    for (const action of recent.filter((a) => a.date > (a.isCash ? since : shareSince) && a.date <= to)) {
       const { previous, reference, afterDividend } = action;
       if (action.isCash) {
         add('cash', action, round(reference / previous));

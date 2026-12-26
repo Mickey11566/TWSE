@@ -6,6 +6,9 @@ const MI_INDEX = 'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX';
 const FMTQIK = 'https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK';
 const BFIAUU = 'https://www.twse.com.tw/rwd/zh/block/BFIAUU'; // 鉅額交易
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
+export const MIN_LISTED = 800; // 上市大約 1,000 檔個股，一整天的行情至少有這麼多檔
+const MIN_VOLUME = 0.8; // Yahoo 的成交量平常是官方的 95% 以上（官方含零股）；少兩成以上，多半是還沒更新好
+const SAME_PRICE = 0.0004; // 股價差這麼多以內算一樣；最小的一檔是 0.05%
 
 const number = (text) => Number(String(text).replaceAll(',', ''));
 const chartOf = (json) => json?.chart?.result?.[0];
@@ -25,16 +28,24 @@ export const readSeed = (json) =>
 export const toRows = (quotes, codes) =>
   Object.fromEntries([...quotes].filter(([code]) => codes.has(code)).map(([code, { open, high, low, close, volume, previousClose }]) => [code, [open, high, low, close, volume, previousClose]]));
 
-/** 證交所某幾個月（YYYY/MM）的交易日；還沒有資料的月份是空的 */
-export async function loadTradingDays(months, getJson, waitMs = WAIT_MS) {
+/**
+ * 證交所某幾個月（YYYY/MM）的交易日；還沒有資料的月份是空的
+ * 忙的時候會回假的「沒有資料」，所以空的要再問；那個月明明開盤過就丟出錯誤。少了整個月，那個月的除權息會全部記到今天，變成假的漲跌
+ * @param hasTraded 這個月（YYYY/MM）在今天以前開盤過
+ */
+export async function loadTradingDays(months, getJson, hasTraded, waitMs = WAIT_MS) {
   const days = [];
   for (const month of months) {
-    const { data = [] } = await getJson(`${FMTQIK}?date=${month.replace('/', '')}01&response=json`);
-    for (const [date] of data) {
+    let rows = [];
+    for (let tries = 0; tries < 3 && !rows.length; tries++) {
+      rows = (await getJson(`${FMTQIK}?date=${month.replace('/', '')}01&response=json`)).data ?? [];
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+    if (!rows.length && hasTraded(month)) throw new Error(`${month} 的交易日清單是空的`);
+    for (const [date] of rows) {
       const [year, ...rest] = date.split('/');
       days.push([Number(year) + 1911, ...rest].join('/'));
     }
-    await new Promise((r) => setTimeout(r, waitMs));
   }
   return days;
 }
@@ -59,18 +70,24 @@ export function newestDate(json, skip) {
  * Yahoo 多列的休市日：不在官方交易日裡的就是
  * 不能只看有沒有照抄前一天：真的交易日 Yahoo 也會照抄（2021/08/17 有 281 檔），那天就會整個被刪掉，帳本也對不起來
  * @param charts 天天都有成交的幾檔（0050、台積電）
- * @param openDays 官方的交易日，中間不能有缺
+ * @param openDays 官方的交易日，中間不能有缺；有缺的話 Yahoo 那天會有成交，丟出錯誤
  */
 export function closedDates(charts, openDays) {
   const open = new Set(openDays);
   const [first, last] = [[...open].sort()[0], [...open].sort().at(-1)];
   const listed = new Set(charts.flatMap((chart) => (chartOf(chart)?.timestamp ?? []).map(twDate)));
   const known = [...listed].filter((date) => date >= first && date <= last && !open.has(date));
-  return [...known, ...copiedDates(charts).filter((date) => date > last)].sort();
+  const { traded, copied } = tradedDates(charts);
+  const wrong = known.filter((date) => traded.has(date));
+  if (wrong.length) throw new Error(`官方的交易日清單沒有 ${wrong.join('、')}，Yahoo 那天卻有成交`);
+  return [...known, ...copied.filter((date) => date > last)].sort(); // 比官方最後一天還新的，只能用猜的
 }
 
-/** 比官方最後一個交易日還新的，只能用猜的：成交量 0、收盤價照抄前一天。只有其中一檔這樣是停牌，不是休市 */
-function copiedDates(charts) {
+/**
+ * Yahoo 哪幾天有成交（traded），哪幾天每一檔都是成交量 0、收盤價照抄前一天（copied）
+ * 只有其中一檔照抄是停牌，不是休市
+ */
+export function tradedDates(charts) {
   const copied = new Set();
   const traded = new Set();
   for (const chart of charts.map(chartOf)) {
@@ -82,7 +99,7 @@ function copiedDates(charts) {
       previous = close[i];
     });
   }
-  return [...copied].filter((date) => !traded.has(date)).sort();
+  return { traded, copied: [...copied].filter((date) => !traded.has(date)).sort() };
 }
 
 /**
@@ -162,8 +179,9 @@ async function subtractBlocks(rows, date, getJson, waitMs) {
  * 依序抓幾天的行情：日期 → 代號 → 開高低收量；證交所說沒有資料的（休市、還沒公布）就跳過
  * 連不上、或一直給錯的報表就丟出錯誤：少了一天，均線、最高價、出場價都會算錯，寧可先不更新
  * @param isOpen 確定有開盤的日子；證交所說沒有資料，是假的，一樣要丟出錯誤
+ * @param minListed 至少要有幾檔；只給一部分的報表不能用
  */
-export async function loadQuotes(dates, getJson, waitMs = WAIT_MS, isOpen = () => false) {
+export async function loadQuotes(dates, getJson, { waitMs = WAIT_MS, isOpen = () => false, minListed = MIN_LISTED } = {}) {
   const quotes = new Map();
   for (const date of dates) {
     let error = null;
@@ -173,8 +191,8 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS, isOpen = () =
         const report = await getJson(`${MI_INDEX}?date=${date.replaceAll('/', '')}&type=ALLBUT0999&response=json`);
         checkReportDate(report, date);
         const rows = parseQuotes(report);
+        if (rows.size ? rows.size < minListed : isOpen(date)) throw new Error(rows.size ? `只有 ${rows.size} 檔，不完整` : `那天有開盤，卻說「${report?.stat}」`);
         if (rows.size) quotes.set(date, rows);
-        else if (isOpen(date)) throw new Error(`那天有開盤，卻說「${report?.stat}」`);
       } catch (e) {
         error = e;
       }
@@ -242,11 +260,12 @@ export function applyQuotes(json, code, quotes) {
     const ofYahoo = bars.close[i] > 0 && bars.volume?.[i] > 0 ? bars.close[i] / quote.close : undefined;
     const scale = i === last ? 1 : (sameAsBefore ?? ofYahoo ?? 1);
     const factor = i === last ? 1 : (rate(i) ?? (sameAsBefore && rate(i - 1)) ?? rate(i + 1) ?? rate(i - 1) ?? 1);
-    for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;
-    // 官方的成交量含零股，所以留 Yahoo 的；少一半以上是 Yahoo 沒有或還沒更新好，才用官方的（已經扣掉鉅額交易）
+    // 官方的成交量含零股，所以留 Yahoo 的；它的收盤價不對、或量少很多，是還沒更新好，才用官方的（已經扣掉鉅額交易）
     // 官方的也不知道（null）又沒有 Yahoo 的，先寫 1：那天有成交，只是不知道多少
     const volume = quote.volume === null ? 1 : quote.volume / scale;
-    if (bars.volume && !(bars.volume[i] > (quote.volume === null ? 0 : volume * 0.5))) bars.volume[i] = volume;
+    const isUpdated = Math.abs(bars.close[i] / (quote.close * scale) - 1) < SAME_PRICE && bars.volume?.[i] >= volume * MIN_VOLUME;
+    if (bars.volume && !(quote.volume === null ? bars.volume[i] > 0 : isUpdated)) bars.volume[i] = volume;
+    for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;
     if (adjusted) adjusted[i] = bars.close[i] * factor;
   });
   return json;

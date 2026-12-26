@@ -49,7 +49,7 @@ export function stopBasis(h: HoldingState, chipState: ChipState, hasWarning: boo
 export function belowAverageDays(closes: number[]): number[] {
   const average = calcSMA(closes, RULES.marketMaDays);
   let days = 0;
-  return closes.map((close, i) => (days = close < average[i] ? days + 1 : 0));
+  return closes.map((close, i) => (days = close < average[i] * (1 - TIE) ? days + 1 : 0)); // 剛好等於算在季線上
 }
 
 /** 大盤弱的期間：從連續在季線下滿規定天數那天，到站回季線的前一天 */

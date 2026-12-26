@@ -58,6 +58,18 @@ test('上一週的籌碼沒有補到就要說，不用等到兩週後；有股�
   assert.ok(!findProblems(data({ ...monday, chips: chips(['2026/12/18', '2026/12/24']) })).some((p) => p.includes('籌碼')));
 });
 
+test('操作單從頭模擬過、數字是空的、收盤價和官方不同、把交易日當成休市，都要說', () => {
+  const stock = (code, lastPrice) => ({ code, name: code, lastPrice, weightPercent: 5 });
+  const closes = { days: ['2026/12/18', '2026/12/24'], closes: { 6214: [240, 235.5], 4961: [180, null], 2397: [50, 51] } };
+  const problems = (patch, closedDays = []) => findProblems(data({ plan: plan({ holdings: [stock('6214', 235.5), stock('4961', 180)], candidates: [stock('2397', 51)], ...patch }), closes, closedDays: { days: closedDays } }));
+  assert.deepEqual(problems({ book: { since: '2026/12/18' } }, ['2026/10/23']), []); // 4961 那天沒有成交，官方沒有收盤價可以比
+  assert.match(problems({ book: { since: '2026/12/24' } })[0], /操作單昨晚從頭模擬過/);
+  assert.deepEqual(problems({ candidates: [stock('2397', 50)] }), ['操作單寫 2397 2397 收盤 50，官方是 51']);
+  assert.deepEqual(problems({ holdings: [{ ...stock('6214', 235.5), stopPrice: NaN }] }), ['操作單有 6214 的數字是空的']);
+  assert.deepEqual(problems({ isRestrictedUnknown: true }), ['處置股名單抓不到，操作單沒辦法標出哪幾檔很難買到']);
+  assert.deepEqual(problems({}, ['2026/12/18']), ['2026/12/18 有開盤，卻被當成休市日，網頁算的均線和訊號會少一天']);
+});
+
 test('AI 報表改版：讀不到日期，或少了網頁要讀的段落', () => {
   const problems = findProblems(data({ reports: reports({ GUARD: report().replace('報表日期', '日期').replace('月度報酬熱圖', '每月績效') }) }));
   assert.deepEqual(problems, ['AI 報表只到 （讀不到日期），最近的交易日是 2026/12/24', 'AI 報表「GUARD」少了 月度報酬熱圖，網頁的成績或名單會不見']);

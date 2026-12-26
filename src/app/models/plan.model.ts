@@ -89,6 +89,7 @@ export interface PlanHolding {
   warnings?: PlanWarning[]; // 今天有哪些警訊，停利縮緊中；舊資料沒有
   exDate?: string | null; // 下一次除權息是哪天；還沒公布是 null，舊資料沒有
   chip?: PlanChip; // 舊資料沒有
+  isUnpublished?: boolean; // 網站漏了幾天沒更新，之後補算出來的：買單沒有公布過，平常沒有這個欄位
 }
 
 /** 今天符合條件的股票，照優先順序排 */
@@ -117,6 +118,7 @@ export interface PlanTrade {
   exitPrice: number;
   returnPercent: number;
   exitReason: PlanTradeReason;
+  isUnpublished?: boolean; // 同 PlanHolding
 }
 
 /** 急跌反彈單的候選股：近幾天跌最多的排前面 */
@@ -141,6 +143,7 @@ export interface ReboundHolding {
   weightPercent: number;
   heldDays: number; // 抱了幾個交易日，買進那天算第 1 天
   isLeaving: boolean; // 抱滿了，下個交易日開盤賣
+  isUnpublished?: boolean; // 同 PlanHolding
 }
 
 /** 大盤急跌時的反彈單 */
@@ -165,6 +168,7 @@ export interface PlanPosition {
   amount: number; // 買進金額，以一開始的總資金為 1
   seen: string; // 最後一次有股價是哪一天，用來分辨下市和一時抓不到
   isRebound: boolean;
+  isUnpublished?: boolean; // 同 PlanHolding
 }
 
 /** 以前的資料被修正，出場價和之前公布的不同 */
@@ -180,6 +184,7 @@ export interface StopChange {
 export interface PlanBook {
   key: string; // 規則的版本；規則改過就從頭模擬
   date: string;
+  since?: string; // 帳本從哪天開始記；舊資料沒有
   cash: number;
   decidedEquity: number; // 規則定案日的總資金
   positions: PlanPosition[];
@@ -201,6 +206,7 @@ export interface PlanData {
   chipDate?: string | null; // 籌碼資料用到哪一週（那週最後一個交易日）
   revenueMonth?: string | null; // 營收用到哪個月 YYYY/MM
   missing?: number; // 這次有幾檔電子股抓不到股價，排名可能少了它們；正常是 0
+  isRestrictedUnknown?: boolean; // 處置股名單抓不到，沒辦法標出哪幾檔很難買
   /** 0050 收盤、季線（實際股價）；belowDays 是連續在季線下幾個交易日，在季線上是 0；weakPeriods 是滿規定天數之後的期間（持股健檢用）；average20 是 20 日線（AI 量化策略頁用）。舊資料沒有這三個 */
   market: { close: number; average: number; average20?: number; isUp: boolean; belowDays?: number; weakPeriods?: WeakPeriod[] };
   cashPercent: number; // 目前現金占幾 %

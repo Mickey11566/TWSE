@@ -50,6 +50,9 @@
                 <span class="ml-1 text-xs text-muted">反彈單，抱滿 {{ rules.rebound.holdDays }} 天了，賺賠都賣；今天收盤 {{ h.lastPrice | number }}</span>
               </li>
             }
+            @if (d.isRestrictedUnknown && (buys().length || reboundBuys().length)) {
+              <li class="text-xs font-bold text-amber-900">今天抓不到處置股名單。下單前先查那檔有沒有被處置，有的話跳過。</li>
+            }
             @for (c of reboundBuys(); track c.code) {
               <li>
                 <span class="mr-2 rounded bg-[#b82e1f] px-2 py-0.5 text-xs font-bold text-white">開盤買進</span>
@@ -127,6 +130,7 @@
                       <td class="px-4 py-2.5">
                         <app-stock-link [code]="h.code" [name]="h.name" />
                         <p class="mt-0.5 font-mono text-2xs text-muted">{{ h.entryDate }} 買 {{ h.entryPrice | number }}</p>
+                        @if (h.isUnpublished) { <p class="mt-0.5 text-2xs font-bold text-amber-900">補算的：前一天網站沒更新，沒公布過買單</p> }
                       </td>
                       <td class="px-3 text-right font-mono font-bold" [class]="tone(h.returnPercent)">{{ signed(h.returnPercent) }}{{ h.returnPercent | number: "1.1-1" }}%</td>
                       <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
@@ -357,6 +361,7 @@
                     <td class="px-4 py-2.5">
                       <app-stock-link [code]="h.code" [name]="h.name" />
                       <p class="mt-0.5 font-mono text-2xs text-muted">{{ h.entryDate }}</p>
+                      @if (h.isUnpublished) { <p class="mt-0.5 text-2xs font-bold text-amber-900">補算的：前一天網站沒更新，沒公布過買單</p> }
                     </td>
                     <td class="px-3 text-right font-mono font-bold" [class]="tone(h.returnPercent)">{{ signed(h.returnPercent) }}{{ h.returnPercent | number: "1.1-1" }}%</td>
                     <td class="px-3 text-right font-mono">
@@ -436,7 +441,7 @@
                 <tr class="border-t border-[#f2e9e8]">
                   <td class="px-4 py-2.5"><app-stock-link [code]="t.code" [name]="t.name" /></td>
                   <td class="px-3 text-right font-mono font-bold" [class]="tone(t.returnPercent)">{{ signed(t.returnPercent) }}{{ t.returnPercent | number: "1.1-1" }}%</td>
-                  <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-2xs text-muted">{{ t.entryDate }}</p></td>
+                  <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-2xs text-muted">{{ t.entryDate }}</p>@if (t.isUnpublished) { <p class="text-2xs text-amber-900">補算的</p> }</td>
                   <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-2xs text-muted">{{ t.exitDate }}</p></td>
                   <td class="px-4 text-right text-xs text-muted">{{ exitReasons[t.exitReason] }}</td>
                 </tr>

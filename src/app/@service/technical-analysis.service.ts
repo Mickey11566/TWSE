@@ -10,6 +10,7 @@ import {
   calcTripleSignal,
   findTripleSignalIndexes,
   finishedBars,
+  mergeSameDay,
   isUnsettled,
   parseYahooChart,
   yahooHistoryQuery,
@@ -112,7 +113,7 @@ export class TechnicalAnalysisService {
       const actions = isActions(officialActions) ? officialActions : null;
       const closes = isCloses(officialCloses) ? officialCloses : null;
       const market = suffix === '.TWO' ? 'TPEX' : 'TWSE';
-      const chart = applyActions(applyCloses(res, code, market, closes, actions), code, market, actions);
+      const chart = applyActions(applyCloses(mergeSameDay(res), code, market, closes, actions), code, market, actions);
       const history = parseYahooChart(chart, closed?.days, closes?.listed?.[code]);
       if (history) {
         const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions || !closes };

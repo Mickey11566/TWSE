@@ -80,13 +80,25 @@ describe('PlanComponent', () => {
 
   it('有股票抓不到股價時，提醒排名可能少了幾檔', () => {
     expect(render({ ...plan, missing: 46 })).toContain('有46檔電子股今天抓不到股價，排名可能少了幾檔');
+    TestBed.resetTestingModule();
     expect(render({ ...plan, missing: 0 })).not.toContain('抓不到股價');
+  });
+
+  it('抓不到處置股名單、又有要買的，提醒下單前自己查；沒公布過買單的持股標成補算的', () => {
+    const unknown = render({ ...plan, isRestrictedUnknown: true, holdings: [{ ...holding('補算的股票', null), isUnpublished: true }] });
+    expect(unknown).toContain('今天抓不到處置股名單。下單前先查');
+    expect(unknown).toContain('補算的：前一天網站沒更新，沒公布過買單');
+    TestBed.resetTestingModule();
+    const normal = render({ ...plan, isRestrictedUnknown: false });
+    expect(normal).not.toContain('抓不到處置股名單');
+    expect(normal).not.toContain('補算的');
   });
 
   it('勝率含反彈單時，另外寫一般持股的', () => {
     const trade = (code: string, returnPercent: number, exitReason: 'STOP' | 'REBOUND') => ({ code, name: code, entryDate: '2026/01/02', entryPrice: 1, exitDate: '2026/01/05', exitPrice: 1, returnPercent, exitReason });
     const closed = [trade('1', 5, 'REBOUND'), trade('2', 5, 'STOP'), trade('3', -5, 'STOP'), trade('4', -5, 'STOP'), trade('5', -5, 'STOP')];
     expect(render({ ...plan, closed })).toContain('只算一般持股是25%');
+    TestBed.resetTestingModule();
     expect(render({ ...plan, closed: closed.slice(1) })).not.toContain('只算一般持股');
   });
 

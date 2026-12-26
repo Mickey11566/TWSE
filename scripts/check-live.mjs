@@ -44,7 +44,7 @@ const percent = (value) => `${Math.round(value * 100)}%`;
  * 找出有問題的地方；沒問題就是空陣列
  * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
  */
-export function findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes }) {
+export function findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes, closedDays }) {
   const dates = {
     操作單: plan.dataDate,
     台股雷達: trades.dataDate,
@@ -90,6 +90,17 @@ export function findProblems({ market, plan, trades, reports, meta, stocks, main
   check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整，正常約 80 檔，可能是分點網站沒回應`);
 
   check(trades.failed > 0, `有 ${trades.failed} 檔電子股抓不到股價，操作單的排名可能少了幾檔`);
+  check(plan.isRestrictedUnknown, '處置股名單抓不到，操作單沒辦法標出哪幾檔很難買到');
+  check(plan.book?.since === plan.dataDate, '操作單昨晚從頭模擬過，以前公布的買賣和持股可能不一樣了；不是改規則造成的話，要查原因');
+  const broken = [...(plan.holdings ?? []), ...(plan.candidates ?? [])].filter((s) => ![s.lastPrice, s.weightPercent, s.stopPrice ?? 0, s.returnPercent ?? 0].every(Number.isFinite));
+  check(broken.length, `操作單有 ${broken.map((s) => s.code).join('、')} 的數字是空的`);
+  const at = closes?.days.indexOf(plan.dataDate) ?? -1;
+  const officialOf = ({ code }) => closes?.closes[code]?.[at] ?? null;
+  for (const s of new Map([...(plan.holdings ?? []), ...(plan.candidates ?? [])].map((s) => [s.code, s])).values()) {
+    check(officialOf(s) !== null && officialOf(s) !== s.lastPrice, `操作單寫 ${s.code} ${s.name} 收盤 ${s.lastPrice}，官方是 ${officialOf(s)}`);
+  }
+  const wrongDays = (closedDays?.days ?? []).filter((date) => closes?.days.includes(date));
+  check(wrongDays.length, `${wrongDays.join('、')} 有開盤，卻被當成休市日，網頁算的均線和訊號會少一天`);
 
   /** 上一週最後一個交易日；籌碼每週更新，新的一週開始後就該有上一週的 */
   const lastWeek = closes?.days.filter((d) => weekNumber(d) < weekNumber(day)).at(-1);
@@ -169,9 +180,9 @@ const loadRecords = async (name) =>
   Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
 
 async function main() {
-  const [market, plan, trades, actions, reports, meta, stocks, mainForce, signals, chips, revenue, closes] = await Promise.all([
+  const [market, plan, trades, actions, closedDays, reports, meta, stocks, mainForce, signals, chips, revenue, closes] = await Promise.all([
     marketDay(),
-    ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json'].map((f) => load(SITE + f)),
+    ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json', 'data/closed-days.json'].map((f) => load(SITE + f)),
     Promise.all(Object.entries(REPORTS).map(async ([name, [file]]) => [name, await load(`${SITE}quant/${file}.html`)])).then(Object.fromEntries),
     ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
@@ -179,7 +190,7 @@ async function main() {
     Promise.all(CLOSES_FILES.map((f) => load(`${SITE}data/${f}`))).then(joinCloses),
   ]);
   const problems = [
-    ...findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes }),
+    ...findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes, closedDays }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
     ...(await findLate()),
   ];
