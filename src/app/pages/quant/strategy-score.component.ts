@@ -18,7 +18,7 @@ import type { StrategyScore } from '../../models/quant.model';
         <li><b>{{ s.from }} 起模擬</b>：特別高，因為可以買的股票是 2026 年才挑的，等於事先知道哪些會漲，也沒有算滑價。</li>
       </ul>
       <p class="mt-2 text-xs leading-relaxed text-muted">
-        「以後大概」是 2026/12/26 試算的，不會每天更新：上市股票用證交所公布的股價、含後來下市的，上櫃用 Yahoo；每次隨機漏掉 15% 的買進訊號，跑 20 次取中間值。
+        「以後大概」是 2026/12/26 試算的，不會每天更新：上市股票用證交所公布的股價、含後來下市的，上櫃用 Yahoo；每次隨機漏掉 15% 的買進訊號，跑 20 次取中間值。{{ s.from }} 起的年化照報表的算法，一年用 252 個交易日（台股約 245 天），比操作單的算法高 1%～2%。
       </p>
     </app-score-card>
     <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">

@@ -13,7 +13,7 @@ export const LONG_TERM_MARKET = { marketAnnual: '+13.1%', marketDrawdown: '-52%'
   template: `
     <h2 class="text-base font-bold text-[#4a1c1c]">成績：要估計以後，看<span class="mx-0.5 rounded bg-[#fbe9e6] px-1.5 py-0.5 text-[#b82e1f]">以後大概</span>這一欄</h2>
     <table class="mt-3 w-full max-w-2xl text-right">
-      <thead class="text-xs text-muted">
+      <thead class="break-keep text-xs text-muted">
         <tr>
           <th></th>
           <th class="rounded-t bg-[#fdf4f2] px-3 pt-2 pb-1 font-bold text-[#4a1c1c]">以後大概<span class="block font-normal text-muted">2008～2026 年估的</span></th>

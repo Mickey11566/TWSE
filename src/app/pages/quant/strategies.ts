@@ -12,5 +12,5 @@ export const LONG_TERM: Record<StrategyKey, { expected: Score; currentList: stri
   guard: { expected: { annual: '+0.4%', drawdown: '-76%', ...LONG_TERM_MARKET }, currentList: '+6.0%、-60%' },
 };
 
-/** 0050 以前每年的報酬 %（含息），固定不變；2019 是 5～12 月，和報表的起點一樣。2022 年起讀操作單的資料 */
-export const PAST_MARKET_YEARS: Record<string, number> = { 2019: 18.1, 2020: 31.1, 2021: 21.9 };
+/** 0050 以前每年的報酬 %（含息），固定不變；2019 從 4/11 算，和報表的起點一樣。2022 年起讀操作單的資料 */
+export const PAST_MARKET_YEARS: Record<string, number> = { 2019: 20.5, 2020: 31.1, 2021: 21.9 };

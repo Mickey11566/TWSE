@@ -13,11 +13,18 @@ const chips = (weeks, empty = []) => {
   const lists = (valueAt) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [2301 + i, weeks.map(valueAt)]));
   return { 上市電子股: { weeks, flow: lists(() => 5), margin: lists((week) => (empty.includes(week) ? null : 100)) } };
 };
+/** AI 報表：網頁要讀的字都有 */
+const report = (date = '2026-12-24') =>
+  `<p>報表日期: ${date}</p>年化報酬率 最大回撤 勝率 完成交易數 平均報酬/筆 0050 年化報酬 0050 最大回撤 月度報酬熱圖 今日 AI 交易執行單 模擬帳戶目前持股 最近交易紀錄`;
+const paper = (date = '2026-12-24') => `<p>交易日收盤後自動更新。資料：${date}。</p>策略摘要 今日訊號 過去兩個月`;
+const reports = (patch = {}) => ({ 'SURGE PRO': report(), SURGE: report(), GUARD: report(), '模擬 SURGE PRO': paper(), '模擬 GUARD': paper(), ...patch });
+/** 操作單；資料到 2026/12/24 */
+const plan = (patch = {}) => ({ dataDate: '2026/12/24', months: [{ month: '2026/11' }, { month: '2026/12' }], ...patch });
 const data = (patch = {}) => ({
   market: '2026/12/24',
-  plan: { dataDate: '2026/12/24' },
+  plan: plan(),
   trades: { dataDate: '2026/12/24' },
-  report: '<p>報表日期: 2026-12-24</p>',
+  reports: reports(),
   meta: { date: '2026-12-24', final: true, foreign_date: '2026-12-24' },
   stocks: stocks(),
   mainForce: { date: '2026-12-24', windows: { 5: Array.from({ length: 80 }, (_, i) => ({ code: String(2300 + i), days: 5 })) } },
@@ -36,8 +43,18 @@ test('都正常時沒有問題；休市日各來源停在同一天也算正常',
 
 test('某個來源落後、讀不到日期，或全部落後大盤，都會說是哪一個', () => {
   assert.deepEqual(findProblems(data({ signals: { date: '2026-12-23', inst_final: true } })), ['鉅額權證只到 2026/12/23，最近的交易日是 2026/12/24']);
-  assert.deepEqual(findProblems(data({ report: '改版了' })), ['AI 報表只到 （讀不到日期），最近的交易日是 2026/12/24']);
+  assert.deepEqual(findProblems(data({ reports: reports({ '模擬 GUARD': paper('2026-12-23') }) })), ['AI 報表只到 2026/12/23，最近的交易日是 2026/12/24']); // 只有一頁沒更新也要說
   assert.equal(findProblems(data({ market: '2026/12/28' })).length, 9);
+});
+
+test('AI 報表改版：讀不到日期，或少了網頁要讀的段落', () => {
+  const problems = findProblems(data({ reports: reports({ GUARD: report().replace('報表日期', '日期').replace('月度報酬熱圖', '每月績效') }) }));
+  assert.deepEqual(problems, ['AI 報表只到 （讀不到日期），最近的交易日是 2026/12/24', 'AI 報表「GUARD」少了 月度報酬熱圖，網頁的成績或名單會不見']);
+});
+
+test('操作單的每月報酬沒有算到這個月', () => {
+  assert.deepEqual(findProblems(data({ plan: plan({ months: [{ month: '2026/11' }] }) })), ['操作單的每月報酬只到 2026/11']);
+  assert.deepEqual(findProblems(data({ plan: plan({ months: undefined }) })), ['操作單的每月報酬只到 （讀不到）']);
 });
 
 test('官方除權息沒有更新到最近的交易日', () => {
@@ -52,8 +69,8 @@ test('持股健檢的官方收盤價沒有更新，或 10 份檔案不完整', (
 
 test('以前的資料被修正，讓持股的出場價和公布過的不同', () => {
   const changed = [{ code: '4961', name: '天鈺', date: '2026/12/24', before: 162.36, after: 160.72 }];
-  assert.match(findProblems(data({ plan: { dataDate: '2026/12/24', book: { changed } } }))[0], /4961 天鈺 的出場價從 2026\/12\/24 公布的 162.36 變成 160.72/);
-  assert.deepEqual(findProblems(data({ plan: { dataDate: '2026/12/24', book: { changed: [] } } })), []);
+  assert.match(findProblems(data({ plan: plan({ book: { changed } }) }))[0], /4961 天鈺 的出場價從 2026\/12\/24 公布的 162.36 變成 160.72/);
+  assert.deepEqual(findProblems(data({ plan: plan({ book: { changed: [] } }) })), []);
 });
 
 test('還是初版', () => {

@@ -19,6 +19,17 @@ const MAX_NO_FOREIGN = 0.1; // 外資持股是 0 的個股比例，正常不到 
 const MIN_MAIN_FORCE = 60;
 const MAX_EMPTY = 0.5; // 某一週沒有籌碼的股票比例；不能融資的本來就沒有，最多約 31%
 
+/** AI 量化策略各頁的報表：檔名、網頁要讀的字。少了任何一個，成績卡、每月報酬或名單會直接不見，沒有錯誤訊息 */
+const STRATEGY_WORDS = ['年化報酬率', '最大回撤', '勝率', '完成交易數', '平均報酬/筆', '0050 年化報酬', '0050 最大回撤', '月度報酬熱圖', '今日 AI 交易執行單', '模擬帳戶目前持股', '最近交易紀錄'];
+const PAPER_WORDS = ['策略摘要', '今日訊號', '過去兩個月'];
+const REPORTS = {
+  'SURGE PRO': ['report_surge_pro', STRATEGY_WORDS],
+  SURGE: ['report_surge', STRATEGY_WORDS],
+  GUARD: ['report_guard', STRATEGY_WORDS],
+  '模擬 SURGE PRO': ['paper_trading', PAPER_WORDS],
+  '模擬 GUARD': ['paper_trading_guard', PAPER_WORDS],
+};
+
 /** 籌碼和營收各有三份：檔名後面接的字 */
 const RECORDS = { 上市電子股: '', 其他上市: '-others', 上櫃: '-otc' };
 
@@ -30,11 +41,11 @@ const percent = (value) => `${Math.round(value * 100)}%`;
  * 找出有問題的地方；沒問題就是空陣列
  * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
  */
-export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions, closes }) {
+export function findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes }) {
   const dates = {
     操作單: plan.dataDate,
     台股雷達: trades.dataDate,
-    'AI 報表': slash(/報表日期[^0-9]*(\d{4}-\d{2}-\d{2})/.exec(report)?.[1]),
+    'AI 報表': Object.values(reports).map((html) => slash(/(?:報表日期|資料：)[^0-9]*(\d{4}-\d{2}-\d{2})/.exec(html)?.[1])).sort()[0], // 五頁裡最舊的
     法人: slash(meta.date),
     主力分點: slash(mainForce.date),
     鉅額權證: slash(signals.date),
@@ -45,6 +56,12 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
     .map(([name, date]) => `${name}只到 ${date || '（讀不到日期）'}，最近的交易日是 ${day}`);
   const check = (isBad, text) => isBad && problems.push(text);
 
+  for (const [name, html] of Object.entries(reports)) {
+    const missing = REPORTS[name][1].filter((word) => !html.includes(word));
+    check(missing.length, `AI 報表「${name}」少了 ${missing.join('、')}，網頁的成績或名單會不見`);
+  }
+  const month = plan.months?.at(-1)?.month;
+  check(month !== plan.dataDate.slice(0, 7), `操作單的每月報酬只到 ${month ?? '（讀不到）'}`);
   for (const c of plan.book?.changed ?? []) problems.push(`操作單 ${c.code} ${c.name} 的出場價從 ${c.date} 公布的 ${c.before} 變成 ${c.after}，以前的資料被修正過，請確認哪個對`);
   check(!meta.final, `法人資料還是初版（外資持股到 ${meta.foreign_date}）`);
   check(!signals.inst_final, '鉅額權證用的法人買賣超還是初版，不含鉅額交易');
@@ -144,16 +161,17 @@ const loadRecords = async (name) =>
   Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
 
 async function main() {
-  const [market, plan, trades, actions, report, meta, stocks, mainForce, signals, chips, revenue, closes] = await Promise.all([
+  const [market, plan, trades, actions, reports, meta, stocks, mainForce, signals, chips, revenue, closes] = await Promise.all([
     marketDay(),
-    ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
+    ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json'].map((f) => load(SITE + f)),
+    Promise.all(Object.entries(REPORTS).map(async ([name, [file]]) => [name, await load(`${SITE}quant/${file}.html`)])).then(Object.fromEntries),
     ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
     ...['chips', 'revenue'].map(loadRecords),
     Promise.all(CLOSES_FILES.map((f) => load(`${SITE}data/${f}`))).then(joinCloses),
   ]);
   const problems = [
-    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions, closes }),
+    ...findProblems({ market, plan, trades, reports, meta, stocks, mainForce, signals, chips, revenue, actions, closes }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
     ...(await findLate()),
   ];

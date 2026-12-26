@@ -4,6 +4,7 @@ import { BACKTEST_CONFIGS } from '../../@service/backtest';
 import { PORTFOLIO_SLOTS } from '../../@service/portfolio';
 import { PRICE_WARNING, YEAR_FILTER } from '../../@service/triple-signal';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
+import { LONG_TERM as AI_LONG_TERM } from '../quant/strategies';
 import type { TradeSide } from '../../models/backtest.model';
 
 /** 長期驗證成績：上市電子股 2008～2026 年，2026/12/26 用證交所公布的股價算的固定數字，不會每天更新；檔數和滑價都一樣 */
@@ -34,4 +35,6 @@ export class StrategyGuideComponent {
   readonly warning = PRICE_WARNING;
   readonly slots = PORTFOLIO_SLOTS;
   readonly longTerm = LONG_TERM;
+  /** 和 AI 量化策略頁同一份數字 */
+  readonly surgePro = AI_LONG_TERM['surge-pro'].expected;
 }
