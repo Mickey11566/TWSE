@@ -61,6 +61,7 @@
               }
             </nav>
           }
+          @if (s.key === "surge-pro") { <app-long-term-note /> }
           @for (section of s.report?.sections; track $index) {
             <app-report-section class="scroll-mt-28" [id]="'section-' + $index" [section]="section" [assetBase]="base" [stocks]="stocks()" />
           }

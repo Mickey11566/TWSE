@@ -12,6 +12,7 @@ import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 import { StaleNoteComponent } from '../../shared/stale-note.component';
+import { LongTermNoteComponent } from './long-term-note.component';
 import { SignalCompareComponent } from './signal-compare.component';
 import type { StrategyCard, ViewState } from '../../models/quant.model';
 import type { Report, ReportStat } from '../../models/report.model';
@@ -37,7 +38,7 @@ const CARD_STATS = ['年化報酬率', '最大回撤', 'Sharpe Ratio'];
 @Component({
   selector: 'app-quant',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive, BackToTopComponent, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent, StaleNoteComponent],
+  imports: [RouterLink, RouterLinkActive, BackToTopComponent, LongTermNoteComponent, PageHeaderComponent, ReportSectionComponent, SignalCompareComponent, StaleNoteComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './quant.component.html',
 })
