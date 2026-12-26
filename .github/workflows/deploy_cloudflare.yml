@@ -31,6 +31,9 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
+      # 改程式時先跑測試，算錯買賣的版本不會上線；每晚同步報表的推送不跑，免得測試本身的問題擋住資料更新
+      - run: npm run test:scripts
+        if: ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(quant)') }}
       - run: npm run build:trades
       - run: npm run build
       # 部署金鑰只給上傳這一步，前面安裝和建置用到的套件都讀不到
