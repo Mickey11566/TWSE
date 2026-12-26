@@ -33,10 +33,10 @@ import type { CumulativeEps, InstitutionalFlow } from '../../models/stock-metric
 import type { ScanProgress, ScanScope, TechnicalIndicators } from '../../models/technical-analysis.model';
 import type { MarketOverviewData, TwseDailyQuote } from '../../models/twse.model';
 
-/** 上市電子股以外的只供查詢；數字是同一套規則 2008～2026 年的回測（2026/12/24），改規則時要一起重算 */
+/** 上市電子股以外的只供查詢；數字是同一套規則 2008～2026 年的回測（2026/12/26 重算；上市用官方股價，上櫃用 Yahoo），改規則時要一起重算 */
 const OUTSIDE_NOTES: Record<string, string> = {
-  上櫃: '上櫃股票只供查詢，不會放進入選紀錄。同一套規則用在上櫃電子股比較差：年化 12%、最大回撤 31%；上市電子股是 18%、19%。',
-  上市: '不是電子股，只供查詢，不會放進入選紀錄。同一套規則用在上市其他產業比較差：年化 14%、最大回撤 20%；上市電子股是 18%、19%。',
+  上櫃: '上櫃股票只供查詢，不會放進入選紀錄。同一套規則用在上櫃電子股比較差：年化 12%、最大回撤 31%；上市電子股是 18%、21%。',
+  上市: '不是電子股，只供查詢，不會放進入選紀錄。同一套規則用在上市其他產業比較差：年化 13%、最大回撤 21%；上市電子股是 18%、21%。',
 };
 
 @Component({
