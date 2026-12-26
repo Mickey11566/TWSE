@@ -18,7 +18,7 @@ import { ScoreCardComponent } from '../../shared/score-card.component';
 import { StaleNoteComponent } from '../../shared/stale-note.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
 import { StrategyCompareComponent } from './strategy-compare.component';
-import { RADAR_EXPECTED, RADAR_LIQUID, StrategyGuideComponent } from './strategy-guide.component';
+import { RADAR_EXPECTED, StrategyGuideComponent } from './strategy-guide.component';
 import type { TradeRecord, TradeSide } from '../../models/backtest.model';
 import type { StrategyCompareData } from '../../models/portfolio.model';
 import type { Score } from '../../models/score.model';
@@ -128,8 +128,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     return { ...strategyStats(mine.results[this.tradeSide()]), marketAnnualPercent: monthlyStats(data.market).annualPercent };
   });
   /** 作多的成績卡；作空沒有長期的數字，不用這張 */
-  readonly expectedScore = RADAR_EXPECTED;
-  readonly liquidScore = RADAR_LIQUID;
+  readonly expected = RADAR_EXPECTED;
   readonly goldenCrossNote = GOLDEN_CROSS_NOTE;
   readonly simulatedScore = computed(() => {
     const data = this.strategyCompare();

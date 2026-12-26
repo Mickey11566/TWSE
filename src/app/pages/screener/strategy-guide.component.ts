@@ -16,9 +16,16 @@ const LONG_TERM = [
   { name: '舊規則（停損 10%、停利 30%）', annual: '+12.6%', drawdown: '-28%', isMine: false },
   { name: '大盤（0050）', annual: LONG_TERM_MARKET.marketAnnual, drawdown: LONG_TERM_MARKET.marketDrawdown, isMine: false },
 ];
-/** 成績卡的「以後大概」：上表的第一列；liquid 是只買日均成交額 3 千萬以上的 */
-export const RADAR_EXPECTED: Score = { annual: '+18%', drawdown: '-21%', ...LONG_TERM_MARKET };
-export const RADAR_LIQUID = { annual: '+15%', drawdown: '-22%' };
+/**
+ * 成績卡的「以後大概」：規則是看過這段歷史才挑的，上表第一列直接拿來用會太高。
+ * 規則要不要用、數字用多少都隨機挑，取 sets 組的中間值（15.5%、-27.9%）；和操作單同一種算法，2026/12/27 由沒看過這套程式的審查者獨立算的
+ * withoutBoom 只看 2008～2021 年，沒有 2022 年以後的大漲
+ */
+export const RADAR_EXPECTED = {
+  score: { annual: '+15%', drawdown: '-28%', ...LONG_TERM_MARKET } satisfies Score,
+  sets: 300,
+  withoutBoom: { annual: '+13%', drawdown: '-24%', marketAnnual: '+10%', marketDrawdown: '-52%' } satisfies Score,
+};
 
 /** 說明用了哪些策略、建議怎麼做，以及使用前要知道的限制 */
 @Component({

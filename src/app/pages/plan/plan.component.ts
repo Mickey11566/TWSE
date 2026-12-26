@@ -35,13 +35,14 @@ const LONG_TERM = [
 /**
  * 估計以後的成績用這組：定案的規則是看過這段歷史才挑的，直接拿來用會太高。
  * 規則要不要用、數字用多少都隨機挑，取 sets 組的中間值；2026/12/27 由沒看過這套程式的審查者獨立算的（18.4%、-24.7%）
- * numbersOnly 只隨機調整數字；withoutBoom 只看 2008～2021 年，沒有 2022 年以後的大漲
+ * numbersOnly 只隨機調整數字；allRandom 連最基本的三條（大盤季線、個股月線、離一年高點近）也隨機；withoutBoom 只看 2008～2021 年，沒有 2022 年以後的大漲
  */
 const EXPECTED = {
   annual: '+18%',
   drawdown: '-25%',
   sets: 600,
   numbersOnly: '+21%、-20%',
+  allRandom: '+14%、-35%',
   withoutBoom: { annual: '+14%', drawdown: '-23%', marketAnnual: '+10%', marketDrawdown: '-52%' } satisfies Score,
 };
 

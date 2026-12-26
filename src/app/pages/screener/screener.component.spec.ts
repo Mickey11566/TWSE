@@ -52,7 +52,7 @@ describe('ScreenerComponent', () => {
     app.strategyCompare.set({ months: ['2022-01', '2022-02'], market: [1, -2], slots: 12, runs: 1, skipPercent: 15, strategies: [{ key: 'triple', results: { LONG: result, SHORT: result } }] } as unknown as StrategyCompareData);
     const card = app.simulatedScore()!;
     expect([card.from, card.to, card.score.drawdown, card.score.marketDrawdown]).toEqual(['2022/01', '2022/02', '-5.0%', '-2.0%']);
-    expect([app.expectedScore.annual, app.expectedScore.marketAnnual]).toEqual(['+18%', '+13.1%']);
+    expect([app.expected.score.annual, app.expected.score.marketAnnual]).toEqual(['+15%', '+13.1%']);
     app.setTradeSide('SHORT');
     expect(app.simulatedScore()).toBeNull();
   });
