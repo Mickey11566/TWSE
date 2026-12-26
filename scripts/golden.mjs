@@ -54,7 +54,7 @@ export async function solve() {
   });
   const stocks = Object.keys(names).map((code) => ({ code, name: names[code], history: historyOf(code) }));
   const market = historyOf('0050');
-  const planOn = (date, previous) => buildPlan(stocks.map((s) => ({ ...s, history: cut(s.history, date) })), cut(market, date), undefined, chips, revenue, previous, RUNS);
+  const planOn = (date, previous) => buildPlan(stocks.map((s) => ({ ...s, history: cut(s.history, date) })), cut(market, date), undefined, chips, revenue, previous, { runCount: RUNS });
 
   const dates = market.fullDates.filter((d) => d >= BOOK.from && d <= BOOK.to);
   let plan = planOn(dates[0], null);

@@ -46,16 +46,16 @@ export function updateHolding(h, i, belowDays) {
  */
 export function writeBook({ cash, holding, rebounds }, date, decidedEquity, since = date) {
   const toPositions = (list, isRebound) =>
-    [...list.values()].map(({ stock, entryIndex, shares, price, isUnpublished }) => ({ code: stock.code, entryDate: stock.dates[entryIndex], amount: shares * price, seen: stock.dates.at(-1), isRebound, ...(isUnpublished && { isUnpublished }) }));
+    [...list.values()].map(({ stock, entryIndex, shares, price }) => ({ code: stock.code, entryDate: stock.dates[entryIndex], amount: shares * price, seen: stock.dates.at(-1), isRebound }));
   return { key: rulesKey(), date, since, cash, decidedEquity, positions: [...toPositions(holding, false), ...toPositions(rebounds, true)] };
 }
 
 /** 重建一檔持股：從買進那天，照規則一天一天走到帳本那天 */
-function restore({ entryDate, amount, isRebound, isUnpublished }, stock, past) {
+function restore({ entryDate, amount, isRebound }, stock, past) {
   const entryIndex = stock.dates.findLastIndex((d) => d <= entryDate);
   const [prices, rawPrices] = isRebound ? [stock.opens, stock.rawOpens] : [stock.closes, stock.rawCloses];
   const price = prices[entryIndex];
-  const h = { ...startHolding(price), stock, entryIndex, rawPrice: rawPrices[entryIndex], shares: amount / price, close: price, heldDays: 0, isUnpublished };
+  const h = { ...startHolding(price), stock, entryIndex, rawPrice: rawPrices[entryIndex], shares: amount / price, close: price, heldDays: 0 };
   for (const { date, belowDays } of past) {
     const i = stock.index.get(date);
     if (i === undefined || i < entryIndex) continue;
@@ -126,8 +126,9 @@ export function openBook(previous, stocks, days) {
       return i === undefined ? [] : [{ stock, volatility: stock.volatility[i], chip: stock.chips[i] }];
     });
   const { belowDays, candidates, losers } = days[at];
-  const orders = isSameDay ? (belowDays ? [] : candidates) : ordersOf(previous.market.isUp ? previous.candidates : []);
-  const reboundOrders = isSameDay ? losers : ordersOf(previous.rebound.isActive ? previous.rebound.candidates : []);
+  const canBuy = !previous.isBuyPaused;
+  const orders = isSameDay ? (belowDays ? [] : candidates) : ordersOf(canBuy && previous.market.isUp ? previous.candidates : []);
+  const reboundOrders = isSameDay ? losers : ordersOf(canBuy && previous.rebound.isActive ? previous.rebound.candidates : []);
   const equity = [...holding.values(), ...rebounds.values()].reduce((sum, h) => sum + h.shares * h.close, cash);
   return { start: { cash, equity, holding, rebounds, orders, reboundOrders }, days: days.slice(at + 1), closed, changed };
 }

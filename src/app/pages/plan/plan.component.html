@@ -25,6 +25,8 @@
           }
         </p>
 
+        @if (d.isBuyPaused) { <p class="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">今天有 {{ d.missing }} 檔電子股抓不到股價，排名可能是錯的，所以先不買新股。手上的股票照常處理。</p> }
+
         <h3 class="mt-4 text-sm font-bold text-[#4a1c1c]">下個交易日 {{ actionDay(d) }}要做的事<span class="ml-2 text-xs font-normal text-muted max-sm:ml-0 max-sm:block">依 {{ d.dataDate }} 收盤計算</span></h3>
         @if (isIdle()) {
           <p class="mt-1.5 text-sm text-body">不用動作。</p>
@@ -43,22 +45,12 @@
                 </span>
               </li>
             }
-            @for (t of lateSells(); track t.code + t.entryDate) {
-              <li>
-                <span class="mr-2 rounded bg-[#1d6b47] px-2 py-0.5 text-xs font-bold text-white">開盤賣出</span>
-                <app-stock-link [code]="t.code" [name]="t.name" />
-                <span class="ml-1 text-xs font-bold text-amber-900">{{ t.exitDate }} 就該賣，但前一天網站沒更新、沒有公布。手上還有的話，開盤賣掉。</span>
-              </li>
-            }
             @for (h of reboundSells(); track h.code) {
               <li>
                 <span class="mr-2 rounded bg-[#1d6b47] px-2 py-0.5 text-xs font-bold text-white">開盤賣出</span>
                 <app-stock-link [code]="h.code" [name]="h.name" />
                 <span class="ml-1 text-xs text-muted">反彈單，抱滿 {{ rules.rebound.holdDays }} 天了，賺賠都賣；今天收盤 {{ h.lastPrice | number }}</span>
               </li>
-            }
-            @if (d.missing && (buys().length || reboundBuys().length)) {
-              <li class="text-xs font-bold text-amber-900">今天有 {{ d.missing }} 檔電子股抓不到股價，下面要買的可能排錯。先不要買，等下次更新。</li>
             }
             @if (d.isRestrictedUnknown && (buys().length || reboundBuys().length)) {
               <li class="text-xs font-bold text-amber-900">今天抓不到處置股名單。下單前先查那檔有沒有被處置，有的話跳過。</li>
@@ -140,7 +132,6 @@
                       <td class="px-4 py-2.5">
                         <app-stock-link [code]="h.code" [name]="h.name" />
                         <p class="mt-0.5 font-mono text-2xs text-muted">{{ h.entryDate }} 買 {{ h.entryPrice | number }}</p>
-                        @if (h.isUnpublished) { <p class="mt-0.5 text-2xs font-bold text-amber-900">補算的：前一天網站沒更新，沒公布過買單</p> }
                       </td>
                       <td class="px-3 text-right font-mono font-bold" [class]="tone(h.returnPercent)">{{ signed(h.returnPercent) }}{{ h.returnPercent | number: "1.1-1" }}%</td>
                       <td class="px-3 text-right font-mono">{{ h.lastPrice | number }}</td>
@@ -274,7 +265,7 @@
           <h2 class="text-base font-bold text-[#4a1c1c]">今天的排名</h2>
           <p class="mt-1 text-xs text-muted">
             @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
-            @if (d.missing) { <b class="text-amber-900">有 {{ d.missing }} 檔電子股今天抓不到股價，排名可能少了幾檔，要買的先等明天。</b> }
+            @if (d.missing) { <b class="text-amber-900">有 {{ d.missing }} 檔電子股今天抓不到股價，排名可能少了幾檔。</b> }
             收盤離一年來最高的收盤價 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面：波動由小到大、日均成交額由小到大，兩個名次加起來越小越前面。上市要滿 {{ rules.yearHighDays }} 個交易日。
           </p>
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
@@ -371,7 +362,6 @@
                     <td class="px-4 py-2.5">
                       <app-stock-link [code]="h.code" [name]="h.name" />
                       <p class="mt-0.5 font-mono text-2xs text-muted">{{ h.entryDate }}</p>
-                      @if (h.isUnpublished) { <p class="mt-0.5 text-2xs font-bold text-amber-900">補算的：前一天網站沒更新，沒公布過買單</p> }
                     </td>
                     <td class="px-3 text-right font-mono font-bold" [class]="tone(h.returnPercent)">{{ signed(h.returnPercent) }}{{ h.returnPercent | number: "1.1-1" }}%</td>
                     <td class="px-3 text-right font-mono">
@@ -451,8 +441,8 @@
                 <tr class="border-t border-[#f2e9e8]">
                   <td class="px-4 py-2.5"><app-stock-link [code]="t.code" [name]="t.name" /></td>
                   <td class="px-3 text-right font-mono font-bold" [class]="tone(t.returnPercent)">{{ signed(t.returnPercent) }}{{ t.returnPercent | number: "1.1-1" }}%</td>
-                  <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-2xs text-muted">{{ t.entryDate }}</p>@if (t.isUnpublished) { <p class="text-2xs text-amber-900">補算的</p> }</td>
-                  <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-2xs text-muted">{{ t.exitDate }}</p>@if (t.lateExit) { <p class="text-2xs text-amber-900">補算的</p> }</td>
+                  <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-2xs text-muted">{{ t.entryDate }}</p></td>
+                  <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-2xs text-muted">{{ t.exitDate }}</p></td>
                   <td class="px-4 text-right text-xs text-muted">{{ exitReasons[t.exitReason] }}</td>
                 </tr>
               }

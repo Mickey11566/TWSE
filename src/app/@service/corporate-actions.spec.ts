@@ -87,6 +87,13 @@ describe('官方除權、減資：股數有變', () => {
     expect(fixed(chart([44.4, 48.8]), rights)[0]).toEqual([44.4, 48.8]);
   });
 
+  it('行情標了除息、官方名單還沒列出來：那天照 Yahoo 扣的股利；沒有標的才當作多出來的', () => {
+    const paid = chart([100, 100, 95], [95, 95, 95]); // Yahoo 扣了 5 元
+    const old = { cash: { [dateOf(0)]: { 2474: 0.99 } } }; // 以前收錄過，才知道官方清單管得到這檔
+    expect(fixed(paid, actions({ ...old, pending: { [dateOf(2)]: ['2474'] } }))[1].slice(-2)).toEqual([95, 95]);
+    expect(fixed(chart([100, 100, 95], [95, 95, 95]), actions(old))[1].slice(-2)).toEqual([100, 95]);
+  });
+
   it('減資後的股數、退還的現金用官方公布的；參考價已經扣掉現金，不能拿來算股數', () => {
     const cut = actions({ resized: { [dateOf(4)]: { 2474: [11, 10.9, 10.88, null, null, [0.9, 1]] } }, rights: { [dateOf(1)]: { 2474: [22, 11, 11] } } });
     const json = chart([22, 11, 11, 11, 10.9], undefined, [900, 900, 0, 0, 900]);

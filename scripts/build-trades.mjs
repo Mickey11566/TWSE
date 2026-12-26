@@ -44,7 +44,9 @@ const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const OTC_COMPANIES = 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O'; // 上櫃公司清單，用來看哪天上櫃
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
+const YAHOO_BACKUP = YAHOO.replace('query1', 'query2');
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
+const MAX_MISSING_RATE = 0.01; // 超過 1% 抓不到，排名可能是錯的，操作單先不叫人買
 const headers = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -122,7 +124,10 @@ const checkupFrom = `${shiftMonth(today.slice(0, 7), -CHECKUP_KEEP_MONTHS)}/01`;
 /** 操作單的模擬起點固定，所以股價至少要抓到起點的前一年（算一年高點用） */
 const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_PERIOD.warmupYears, 0, 1);
 
-const getChart = async (code) => mergeSameDay(await getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`));
+const getChart = async (code) => {
+  const path = `/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`;
+  return mergeSameDay(await getJson(YAHOO + path).catch((e) => (e.message.endsWith('HTTP 404') ? Promise.reject(e) : getJson(YAHOO_BACKUP + path, 0))));
+};
 
 let officialQuotes = new Map(); // 證交所的行情：日期 → 代號 → 行情；有的日子就不用 Yahoo 的
 let seedQuotes = new Map(); // 其中內建的那部分，不用再存到線上
@@ -153,7 +158,10 @@ async function checkYahooDates() {
   openDays = [...(await readJson('trading-days-seed.json')), ...stored.keys(), ...tradingDays];
   const wanted = [...new Set([...dates, ...latest])].sort();
   // 已經存過的再抓一次，只是看有沒有更正；抓不到就用存下來的，不用整晚不更新
-  const again = await loadQuotes(wanted.filter((date) => stored.has(date)), getOfficial, { isOpen }).catch((e) => (console.warn(`::warning::${e.message}，先用上次存的`), new Map()));
+  const isIncomplete = (date) => date >= QUOTES_FROM && [...stored.get(date).values()].some((quote) => quote.volume === null); // 那天的鉅額交易沒抓到，成交量不知道
+  const recheck = [...stored.keys()].filter((date) => wanted.includes(date) || isIncomplete(date)).sort();
+  const again = await loadQuotes(recheck, getOfficial, { isOpen }).catch((e) => (console.warn(`::warning::${e.message}，先用上次存的`), new Map()));
+  for (const [date, rows] of again) for (const [code, quote] of rows) quote.volume ??= stored.get(date).get(code)?.volume ?? null;
   const loaded = new Map([...again, ...(await loadQuotes(wanted.filter((date) => !stored.has(date)), getOfficial, { isOpen }))]);
   officialQuotes = new Map([...stored, ...loaded]);
   marked = new Map([...loaded].map(([date, rows]) => [date, new Map([...rows].map(([code, quote]) => [code, { ...quote }]))]));
@@ -320,7 +328,8 @@ async function build() {
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
   const newest = await checkYahooDates();
   actions = await loadActions(newest);
-  fillPreviousCloses(officialQuotes, QUOTES_FROM, (date, code) => isResized(code, date, actions));
+  // 還沒確認是不是配股的也不補：補錯會存下來，隔天官方列出來時會重複換算
+  fillPreviousCloses(officialQuotes, QUOTES_FROM, (date, code) => isResized(code, date, actions) || actions.pending?.[date]?.includes(code));
 
   const [live, liveTrades] = await Promise.all([PLAN_FILE, TRADES_FILE].map(getLive));
   if (stocks.length < (liveTrades?.total ?? 0) * (1 - MAX_FAILED_RATE)) throw new Error(`電子股清單只有 ${stocks.length} 檔，上次有 ${liveTrades.total} 檔`);
@@ -375,7 +384,7 @@ async function build() {
     // 從上市名單消失，又很久沒有成交的，就是下市了
     const stillTraded = offList.filter((r) => !isGone({ seen: r.history.fullDates.at(-1) }, market.fullDates));
     console.log(`籌碼到 ${chips.weeks.at(-1)} 那週，共 ${chips.weeks.length} 週；營收到 ${revenue.months.at(-1)}`);
-    const plan = buildPlan([...results, ...stillTraded], market, restricted, chips, revenue, live);
+    const plan = buildPlan([...results, ...stillTraded], market, restricted, chips, revenue, live, { isBuyPaused: missing > stocks.length * MAX_MISSING_RATE });
     for (const { code, name, before, after } of plan.book.changed) console.warn(`::warning::${code} ${name} 以前的資料被修正過，出場價從 ${before} 變成 ${after}`);
     // 成績是從頭模擬 100 次算的，少任何一檔都會差一點，所以沿用上一次的
     return { ...info, ...plan, missing, isRestrictedUnknown: !restricted, ...(lost.size && { stats: live.stats }) };

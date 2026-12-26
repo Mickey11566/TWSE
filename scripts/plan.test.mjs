@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { closeDay, isAtOrBelow, isLosing, startHolding } from '../src/app/@service/holding-rule.ts';
+import { belowAverageDays, closeDay, isAtOrBelow, isLosing, startHolding } from '../src/app/@service/holding-rule.ts';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import { buildPlan } from './plan.mjs';
 import { shiftMonth } from './revenue.mjs';
@@ -104,6 +104,12 @@ test('張數看當時實際成交的，不是配股後換算的；剛好 500 張
   const traded = (code, volume, rawVolume) => ({ ...stock(code), history: { ...stock(code, { volume }).history, rawVolumes: rising.map(() => rawVolume) } });
   const plan = buildPlan([traded(1, 600_000, 400_000), traded(2, 400_000, 600_000), traded(3, 500_000, 500_000), traded(4, 500_000, 499_000)], upMarket);
   assert.deepEqual(codes(plan.candidates).sort(), ['2', '3']);
+});
+
+test('大盤剛好等於季線算在季線上，不會因為小數誤差時算時不算', () => {
+  const flat = new Array(80).fill(89.1); // 60 天平均和收盤一樣，加起來再除會有小數誤差
+  assert.deepEqual([...new Set(belowAverageDays(flat))], [0]);
+  assert.deepEqual(belowAverageDays([...flat, 89, 88]).slice(-2), [1, 2]);
 });
 
 test('剛好等於買進價不算賠；剛好等於出場價算跌破', () => {

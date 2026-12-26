@@ -96,7 +96,7 @@ function reboundCost(equity, cash) {
  *   belowDays：大盤連續在季線下幾天，0 代表在季線上；losers：急跌時的反彈候選，平常是空的
  * @param isSkipped 回傳 true 代表這次假裝漏掉這檔，用來測試成績是不是靠運氣
  * @param start 從哪個狀態開始；沒給就是空手
- * @param start.isBook 接著帳本算：第一天的買單公布過，之後幾天（網站漏了幾天沒更新）的沒有，要標出來
+ * @param start.isBook 接著帳本算：第一天的買賣單公布過；之後幾天（網站漏了幾天沒更新）的沒有公布，沒有人照著做，所以不成交，到最後一天再公布
  */
 function simulate(days, isSkipped = () => false, start = {}) {
   let { cash = 1, equity = 1, orders = [], reboundOrders = [] } = start;
@@ -105,30 +105,30 @@ function simulate(days, isSkipped = () => false, start = {}) {
   const closed = [];
   const curve = [];
   for (const [n, { date, belowDays, candidates, losers }] of days.entries()) {
-    const isUnpublished = !!start.isBook && n > 0;
+    const isPublished = !start.isBook || n === 0;
     // 開盤先賣：昨天收盤決定要賣的；停止交易就等恢復交易那天
     const soldToday = new Set(); // 當天不買回；昨晚公布的買單裡不會有它，帳本要和公布的一樣
     for (const h of [...holding.values()]) {
       const i = h.stock.index.get(date);
-      if (!h.exitReason || !h.stock.isTraded(i)) continue;
+      if (!isPublished || !h.exitReason || !h.stock.isTraded(i)) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
-      closed.push({ ...h, exitIndex: i, isLate: isUnpublished });
+      closed.push({ ...h, exitIndex: i });
       holding.delete(h.stock.code);
       soldToday.add(h.stock.code);
     }
     const soldRebounds = new Set();
     for (const h of [...rebounds.values()]) {
       const i = h.stock.index.get(date);
-      if (!isExpired(h) || !h.stock.isTraded(i) || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
+      if (!isPublished || !isExpired(h) || !h.stock.isTraded(i) || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
-      closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND', isLate: isUnpublished });
+      closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND' });
       rebounds.delete(h.stock.code);
       soldRebounds.add(h.stock.code);
     }
     // 一般買單：照昨天收盤的順序補滿空位，用今天的收盤價成交；錢先留給它，剩下的才買反彈單
     for (const order of orders) {
       const { stock } = order;
-      if (holding.size >= RULES.slots) break;
+      if (!isPublished || holding.size >= RULES.slots) break;
       const i = stock.index.get(date);
       if (!stock.isTraded(i) || holding.has(stock.code) || soldToday.has(stock.code) || isSkipped(stock.code, date)) continue;
       const price = stock.closes[i];
@@ -136,12 +136,12 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const cost = affordable(equity, cash, order);
       if (!cost) break;
       cash -= cost;
-      holding.set(stock.code, { ...startHolding(price), stock, entryIndex: i, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), close: price, isUnpublished });
+      holding.set(stock.code, { ...startHolding(price), stock, entryIndex: i, rawPrice: stock.rawCloses[i], shares: cost / (price * BUY_COST), close: price });
     }
     // 反彈單：用今天的開盤價成交；今天剛賣掉的不買回
     for (const { stock } of reboundOrders) {
       const { code } = stock;
-      if (rebounds.size >= RULES.rebound.slots) break;
+      if (!isPublished || rebounds.size >= RULES.rebound.slots) break;
       const i = stock.index.get(date);
       if (!stock.isTraded(i) || holding.has(code) || rebounds.has(code) || soldToday.has(code) || soldRebounds.has(code)) continue;
       const price = stock.opens[i];
@@ -149,7 +149,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const cost = reboundCost(equity, cash);
       if (!cost) break;
       cash -= cost;
-      rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0, isUnpublished });
+      rebounds.set(code, { stock, entryIndex: i, price, rawPrice: stock.rawOpens[i], shares: cost / (price * BUY_COST), close: price, heldDays: 0 });
     }
     // 收盤：更新出場價，看明天開盤要不要賣
     equity = cash;
@@ -233,9 +233,6 @@ const toChip = ({ state, flowPercent, marginPercent }, hasWarning) => ({
 /** 今天有哪些警訊 */
 const todayWarnings = (stock) => stock.warningsAt(stock.dates.length - 1);
 
-/** 買單沒有公布過的才標 */
-const unpublished = ({ isUnpublished }) => (isUnpublished ? { isUnpublished } : {});
-
 const toHolding = (h, equity) => {
   const rawClose = h.stock.rawCloses.at(-1);
   const toRaw = (price) => round((price * rawClose) / h.stock.closes.at(-1)); // 還原股價 → 現在看到的股價
@@ -256,7 +253,6 @@ const toHolding = (h, equity) => {
     warnings: todayWarnings(h.stock),
     exDate: h.stock.exDate,
     chip: toChip(h.chip, h.hasWarning),
-    ...unpublished(h),
   };
 };
 
@@ -270,11 +266,9 @@ const toRebound = (h, equity) => ({
   weightPercent: round(((h.shares * h.close) / equity) * 100, 1),
   heldDays: h.heldDays,
   isLeaving: isExpired(h),
-  ...unpublished(h),
 });
 
-/** @param today 這份操作單的日期；賣單沒有公布過的（網站漏了幾天沒更新）記下來，畫面才會叫還抱著的人賣 */
-const toTrade = (h, today) => ({
+const toTrade = (h) => ({
   code: h.stock.code,
   name: h.stock.name,
   entryDate: h.stock.dates[h.entryIndex],
@@ -283,8 +277,6 @@ const toTrade = (h, today) => ({
   exitPrice: round(h.stock.rawOpens[h.exitIndex]),
   returnPercent: netReturn(h, h.stock.opens[h.exitIndex]),
   exitReason: h.exitReason,
-  ...unpublished(h),
-  ...(h.isLate && { lateExit: today }),
 });
 
 /**
@@ -307,9 +299,10 @@ function monthEnds(dates, marketCurve, marketStart, curve, saved = []) {
  * @param chips 籌碼歷史（chips.mjs）；沒有的話全部當成「普通」
  * @param revenue 每月營收（revenue.mjs）；沒有的話不判斷營收轉弱
  * @param previous 上一次公布的操作單，從它的帳本接著算；沒有就從頭模擬
- * @param runCount 成績要模擬幾次；測試用少一點才快
+ * @param options.runCount 成績要模擬幾次；測試用少一點才快
+ * @param options.isBuyPaused 太多檔抓不到股價，排名可能是錯的，先不叫人買；隔天帳本也不會買
  */
-export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null, previous = null, runCount = RUNS) {
+export function buildPlan(stocks, market, restricted = new Map(), chips = null, revenue = null, previous = null, { runCount = RUNS, isBuyPaused = false } = {}) {
   const prepared = stocks.filter((s) => !EXCLUDED.has(s.code)).map((s) => prepare(s, chips, revenue));
   const marketCloses = market.closes.map((c, i) => c * market.adjusts[i]);
   const marketMa = calcSMA(marketCloses, RULES.marketMaDays);
@@ -340,7 +333,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const at = manyRuns();
 
   const holdings = [...main.holding.values()].map((h) => toHolding(h, main.equity));
-  const { buys, reboundBuys } = nextBuys(main);
+  const { buys, reboundBuys } = nextBuys(isBuyPaused ? { ...main, orders: [], reboundOrders: [] } : main);
   const restrictedUntil = (code) => (restricted.get(code) > dates.at(-1) ? restricted.get(code) : null);
   const candidates = days.at(-1).candidates.slice(0, CANDIDATE_LIMIT).map(({ stock, volatility, amount, chip }) => {
     const buyPercent = buys.get(stock.code) ?? 0;
@@ -360,7 +353,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     };
   });
 
-  const closed = [...main.closed.map((h) => toTrade(h, dates.at(-1))), ...(book?.closed ?? [])].sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
+  const closed = [...main.closed.map(toTrade), ...(book?.closed ?? [])].sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
   const lastDay = market.closes.length - 1;
   const reboundTrades = closed.filter((t) => t.exitReason === 'REBOUND').map((t) => t.returnPercent);
   const rebound = {
@@ -397,6 +390,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const months = book && previous.months ? endsOf(main.curve.length ? main.curve : [main.equity], previous.months) : endsOf(book ? simulate(days).curve : main.curve);
   return {
     startDate: dates[0],
+    isBuyPaused,
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,
     revenueMonth: revenue?.months.at(-1) ?? null,
     market: { close: round(market.closes.at(-1)), average: round(marketMa.at(-1) * scale), average20: round(shortMa.at(-1) * scale), isUp: !days.at(-1).belowDays, belowDays: days.at(-1).belowDays, weakPeriods: weakPeriods(market.fullDates, belowOn) },

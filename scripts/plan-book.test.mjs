@@ -58,16 +58,25 @@ test('帳本那天不在股價的交易日裡：丟出錯誤沿用線上的，�
   assert.throws(() => planOn(301, { ...first, book: { ...first.book, date: '2024/01/06' } }), /帳本記到 2024\/01\/06，股價卻沒有那一天/);
 });
 
-test('漏了幾天才更新：第二天起的買單沒有公布過，持股和之後的紀錄都標出來；每天都有更新的不標', () => {
-  const [on, late] = [follow(299, 303), planOn(303, planOn(299))]; // 105 在第 300 天大跌，之後賣掉、換成別檔
-  const added = (plan) => plan.holdings.filter((h) => h.entryDate > fullDates[299]);
-  assert.ok(added(on).length > 0);
-  assert.deepEqual([added(on).some((h) => h.isUnpublished), codes(added(late)), added(late).every((h) => h.isUnpublished)], [false, codes(added(on)), true]);
-  const next = planOn(304, late); // 記在帳本裡，隔天還看得到
-  assert.deepEqual(next.holdings.filter((h) => h.isUnpublished).map((h) => h.code), codes(added(late)));
-  assert.equal(planOn(303, null).holdings.some((h) => h.isUnpublished), false); // 從頭模擬的不標
-  // 那幾天該公布的賣單也沒有公布：記下是哪一份操作單補上的，之後照舊
-  assert.deepEqual([on, late, next].map((plan) => plan.closed.find((t) => t.code === '105').lateExit), [undefined, fullDates[302], fullDates[302]]);
+test('漏了幾天才更新：沒公布過的買賣單沒有人照著做，所以不成交；到最後一天再公布，隔天才賣、才買', () => {
+  const [on, late] = [follow(299, 303), planOn(303, planOn(299))]; // 105 在第 300 天大跌，每天都有更新的話第 302 天開盤賣
+  const sold = (plan) => plan.closed.filter((t) => t.code === '105').map((t) => t.exitDate);
+  assert.deepEqual([sold(on), sold(late)], [[fullDates[302]], []]);
+  const waiting = late.holdings.find((h) => h.code === '105');
+  assert.equal(waiting.exitReason, 'STOP'); // 這份操作單才叫人賣
+  assert.equal(late.holdings.some((h) => h.entryDate > fullDates[299]), false); // 那幾天的買單也沒公布過
+  const next = planOn(304, late);
+  assert.deepEqual([sold(next), next.holdings.filter((h) => h.entryDate > fullDates[299]).map((h) => h.entryDate)], [[fullDates[303]], [fullDates[303]]]);
+});
+
+test('太多檔抓不到股價時先不叫人買：隔天帳本也不買，賣單照常；同一天補抓到了就恢復', () => {
+  const before = follow(299, 302); // 105 明天賣，會空出一個位子
+  assert.equal(before.candidates.some((c) => c.action === 'BUY'), true);
+  const paused = JSON.parse(JSON.stringify(buildPlan(stocks.map((s) => ({ ...s, history: cut(s.history, 302) })), cut(market, 302), undefined, null, null, follow(299, 301), { isBuyPaused: true })));
+  assert.deepEqual([paused.isBuyPaused, paused.candidates.some((c) => c.action === 'BUY')], [true, false]);
+  const after = planOn(303, paused);
+  assert.deepEqual([codes(after.holdings).includes('105'), after.holdings.some((h) => h.entryDate === fullDates[302])], [false, false]);
+  assert.deepEqual(planOn(302, paused).candidates, before.candidates);
 });
 
 test('規則定案後的成績：接著帳本算也是從定案那天的總資金開始比，和從頭模擬一樣', () => {

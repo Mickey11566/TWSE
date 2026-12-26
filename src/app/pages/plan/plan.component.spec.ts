@@ -82,29 +82,17 @@ describe('PlanComponent', () => {
   it('有股票抓不到股價時，提醒排名可能少了幾檔', () => {
     const text = render({ ...plan, missing: 46 });
     expect(text).toContain('有46檔電子股今天抓不到股價，排名可能少了幾檔');
-    expect(text).toContain('下面要買的可能排錯。先不要買，等下次更新');
+    expect(text).not.toContain('先不買新股。手上的');
+    TestBed.resetTestingModule();
+    expect(render({ ...plan, missing: 46, isBuyPaused: true })).toContain('今天有46檔電子股抓不到股價，排名可能是錯的，所以先不買新股。手上的股票照常處理。');
     TestBed.resetTestingModule();
     expect(render({ ...plan, missing: 0 })).not.toContain('抓不到股價');
   });
 
-  it('抓不到處置股名單、又有要買的，提醒下單前自己查；沒公布過買單的持股標成補算的', () => {
-    const unknown = render({ ...plan, isRestrictedUnknown: true, holdings: [{ ...holding('補算的股票', null), isUnpublished: true }] });
-    expect(unknown).toContain('今天抓不到處置股名單。下單前先查');
-    expect(unknown).toContain('補算的：前一天網站沒更新，沒公布過買單');
+  it('抓不到處置股名單、又有要買的，提醒下單前自己查', () => {
+    expect(render({ ...plan, isRestrictedUnknown: true })).toContain('今天抓不到處置股名單。下單前先查');
     TestBed.resetTestingModule();
-    const normal = render({ ...plan, isRestrictedUnknown: false });
-    expect(normal).not.toContain('抓不到處置股名單');
-    expect(normal).not.toContain('補算的');
-  });
-
-  it('網站漏了幾天沒更新、賣單沒公布過的：叫還抱著的人補賣；買單也沒公布過的、以前補過的不列', () => {
-    const late = (name: string, more: object) => ({ code: '5000', name, entryDate: '2025/10/01', entryPrice: 50, exitDate: '2026/01/02', exitPrice: 45, returnPercent: -10.9, exitReason: 'STOP' as const, lateExit: '2026/01/05', ...more });
-    const closed = [late('要補賣的', {}), late('沒公布過的', { entryDate: '2025/12/30', isUnpublished: true }), late('上次補過的', { entryDate: '2025/09/01', lateExit: '2026/01/02' })];
-    const text = render({ ...plan, holdings: [], candidates: [], closed });
-    expect(text).toContain('開盤賣出要補賣的50002026/01/02就該賣，但前一天網站沒更新、沒有公布。手上還有的話，開盤賣掉。');
-    expect(text).not.toContain('開盤賣出沒公布過的');
-    expect(text).not.toContain('開盤賣出上次補過的');
-    expect(text).not.toContain('不用動作。');
+    expect(render({ ...plan, isRestrictedUnknown: false })).not.toContain('抓不到處置股名單');
   });
 
   it('勝率含反彈單時，另外寫一般持股的', () => {
