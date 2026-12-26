@@ -351,8 +351,11 @@ async function build() {
   const dataDate = results.map((r) => r.history.fullDates.at(-1)).sort().at(-1) ?? '';
   // 寧可維持原樣，也不要讓網頁的資料往回退
   if (live?.dataDate > dataDate) throw new Error(`股價只到 ${dataDate}，線上已經是 ${live.dataDate}`);
-  // 暫時抓不到的先沿用線上的紀錄，才不會憑空消失；404 是 Yahoo 已經沒有這檔，不用等
-  const lost = new Set(failed.filter(({ item, error }) => known.has(item.code) && !error.message.endsWith('HTTP 404')).map(({ item }) => item.code));
+  // 404 是 Yahoo 沒有這檔：剛上市的、已經下市的不算；上市很久還在交易的突然沒有，就是抓不到
+  const isGoneFromYahoo = ({ item, error }) => error.message.endsWith('HTTP 404') && (!listed.has(item.code) || (listedOn.get(item.code) ?? '') > `${shiftMonth(dataDate.slice(0, 7), -2)}/01`);
+  const unread = failed.filter((f) => !isGoneFromYahoo(f)).map(({ item }) => item.code);
+  // 暫時抓不到的先沿用線上的紀錄，才不會憑空消失
+  const lost = new Set(unread.filter((code) => known.has(code)));
   const trades = [...results.flatMap((r) => r.trades), ...(liveTrades?.trades ?? []).filter((t) => lost.has(t.code))];
   trades.sort((a, b) => b.signalDate.localeCompare(a.signalDate) || a.code.localeCompare(b.code));
   const [market, noShortSelling, restricted] = await Promise.all([
@@ -361,9 +364,7 @@ async function build() {
     restrictedStocks(),
   ]);
   const info = { generatedAt: new Date().toISOString(), dataDate };
-  // 404 是 Yahoo 沒有這檔：剛上市的、已經下市的不算；上市很久還在交易的突然沒有，就是抓不到
-  const isGoneFromYahoo = ({ item, error }) => error.message.endsWith('HTTP 404') && (!listed.has(item.code) || (listedOn.get(item.code) ?? '') > `${shiftMonth(dataDate.slice(0, 7), -2)}/01`);
-  const missing = failed.filter((f) => !isGoneFromYahoo(f)).length;
+  const missing = unread.length;
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed.length}），${trades.length} 筆紀錄`);
   await save(CLOSED_FILE, { days: closedDays });
   await save(ACTIONS_FILE, actions);

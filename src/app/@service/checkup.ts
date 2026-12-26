@@ -134,6 +134,20 @@ function isOnlyOffering({ fullDates, shareCounts, volumes }: StockHistory, date:
   return !!shareCounts && day > 0 && before >= 0 && shareCounts[before] === shareCounts[day];
 }
 
+/** 買進後有沒有哪次減資也配息：一次一次看停牌前後，官方參考價比「只換股、退還現金」的低，就是還扣了股利 */
+function isPaidAtCut({ closes, volumes, refunds, priceRates, shareCounts }: StockHistory, entry: number): boolean {
+  if (!refunds || !priceRates || !shareCounts) return false;
+  for (let day = entry + 1, before = entry; day < closes.length; day++) {
+    if (!(volumes[day] > 0)) continue;
+    const refund = (refunds[before] - refunds[day]) * shareCounts[before]; // 這次每股退還多少
+    const previous = closes[before] / priceRates[before]; // 停止交易前的收盤價
+    const reference = closes[before] / priceRates[day];
+    if (refund > 0.005 && reference < (((previous - refund) * shareCounts[day]) / shareCounts[before]) * 0.995) return true;
+    before = day;
+  }
+  return false;
+}
+
 /** 使用前要注意的事：日期是猜的、資料不夠新、規則沒測過這種股票等 */
 function buildNotes(input: CheckupInput, history: StockHistory, entry: number, entryPrice: number, shares: number, { plan, chips, revenue }: CheckupData): string[] {
   const { fullDates, closes, highs, lows, volumes } = history;
@@ -253,9 +267,6 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
   const shareChange = shareChangeOf(input, history, entry);
   /** 現在的均價和股數，算賺賠用；配股、減資後要用換算過的 */
   const now = { price: shareChange?.price ?? input.price, shares: shareChange?.shares ?? input.shares };
-  /** 減資那天也配息的，股利算在股價裡，還原係數看不出來：換算後的股價比「只換股、退還現金」低，就是還扣了股利 */
-  const then = closes[entry] / (history.priceRates?.[entry] ?? 1);
-  const hasCutDividend = !!shareChange?.refund && closes[entry] < toNow(history, entry, then) * 0.995;
   /** 官方沒有紀錄的減資、分割也算在還原係數裡，要扣掉才知道有沒有配息 */
   const leveledCount = shareCountOf(history, entry) / (allBars.shareCounts?.[entry] ?? 1);
   const { verdict } = days.at(-1)!;
@@ -292,7 +303,7 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     stopBasis: stopBasis(h, chip.state, hasWarning),
     bufferPercent: round((1 - stopPrice / lastPrice) * 100, 1),
     profit: profitAt(now, lastPrice),
-    hasDividend: hasCutDividend || adjusts[entry] * leveledCount < adjusts[last] * 0.999,
+    hasDividend: isPaidAtCut(history, entry) || adjusts[entry] * leveledCount < adjusts[last] * 0.999,
     stopProfit: profitAt(now, stopPrice),
     chip: {
       state: chip.state,
