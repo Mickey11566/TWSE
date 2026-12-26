@@ -6,6 +6,7 @@ import { isMarketWeak } from '../../@service/clarify-report';
 import { compareCodes, compareRow, extractAiSignals } from '../../@service/signal-compare';
 import { COMPARE_LEGENDS } from '../../shared/legend';
 import { LegendComponent } from '../../shared/legend.component';
+import { TableScrollComponent } from '../../shared/table-scroll.component';
 import { StockInfoService, yahooUrl } from '../../@service/stock-info.service';
 import { TechnicalAnalysisService } from '../../@service/technical-analysis.service';
 import type { Report } from '../../models/report.model';
@@ -45,7 +46,7 @@ const STANCE_CLASS: Record<Stance, string> = {
   selector: 'app-signal-compare',
   standalone: true,
   host: { class: 'block' },
-  imports: [LegendComponent],
+  imports: [LegendComponent, TableScrollComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './signal-compare.component.html',
 })

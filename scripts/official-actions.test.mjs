@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadCash, loadOtcBars, loadUpcoming, mergeActions, parseActions, pendingActions, updateActions } from './official-actions.mjs';
+import { loadCash, loadExchange, loadOtcBars, loadUpcoming, mergeActions, parseActions, pendingActions, updateActions } from './official-actions.mjs';
 
 const EX_FIELDS = ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息', '漲停價格', '跌停價格', '開盤競價基準', '減除股利參考價'];
 const CUT_FIELDS = ['恢復買賣日期', '股票代號', '名稱', '停止買賣前收盤價格', '恢復買賣參考價', '漲停價格', '跌停價格', '開盤競價基準'];
@@ -109,6 +109,28 @@ test('收錄過的減資再看一次：日期不變，不會又記到後來的�
   const getJson = async (url) => Object.entries(reports).find(([name]) => url.includes(name))[1];
   const { resized } = await updateActions(saved, 'TWSE', '2026/12/24', { getJson, tradingDays: ['2026/11/30', '2026/12/01', '2026/12/22', '2026/12/23', '2026/12/24'], closesOf: async () => new Map([['2323', 12]]), waitMs: 0 });
   assert.deepEqual(resized, saved.resized);
+});
+
+test('減資的明細：1 股換成幾股、退還多少現金；上市另外查、上櫃寫在同一列，查不到就不知道', async () => {
+  const fields = ['股票代號：', '股票名稱：', '停止買賣日期：', '每壹仟股換發新股票：', '每股退還股款：'];
+  const reply = (...row) => async (url) => (assert.match(url, /TWTAVUDetail\?STK_NO=2323&FILE_DATE=20260930/), { stat: 'OK', fields, data: [row] });
+  assert.deepEqual(await loadExchange('2323', '2323  ,20260930', reply('2323  ', '中環', '115/10/01', '900.00000000 股', '1.000000 元/股')), [0.9, 1]);
+  assert.equal(await loadExchange('2323', '2323  ,20260930', reply('2380  ', '虹光', '115/06/17', '276.58 股', '0 元/股')), undefined);
+  assert.equal(await loadExchange('2323', '2323  ,20260930', async () => ({ stat: '很抱歉，沒有符合條件的資料!' })), undefined);
+  const otc = '<table><tr><th>每壹仟股換發新股票:</th><td>900.27194000&nbsp股</td></tr><tr><th>每股退還股款:</th><td>0.99728061&nbsp元/股</td></tr></table>';
+  assert.deepEqual(await loadExchange('6167', otc), [0.900272, 0.99728061]);
+});
+
+test('減資收錄時附上明細；那天查不到明細，下次更新補在同一天', async () => {
+  const cutFields = [...CUT_FIELDS, '減資原因', '詳細資料'];
+  const TWTAUU = report(cutFields, [[...CUT, '退還股款', '2323  ,20260930']]);
+  const detail = { stat: 'OK', fields: ['股票代號：', '每壹仟股換發新股票：', '每股退還股款：'], data: [['2323  ', '900.00 股', '1.00 元/股']] };
+  const first = await run({ TWTAUU, TWTAVUDetail: { stat: '忙碌中' } }, '2026/10/12');
+  assert.deepEqual(first.result.resized, { '2026/10/12': { 2323: [11, 10.9, 10.88] } });
+  const reports = { TWT49U: report(EX_FIELDS, [CASH]), TWTAUU, TWTB8U: report(CUT_FIELDS, [CUT.with(0, '114/08/25').with(1, '2327')]), TWTAVUDetail: detail };
+  const getJson = async (url) => Object.entries(reports).find(([name]) => url.includes(name))[1];
+  const next = await updateActions(first.result, 'TWSE', '2026/10/13', { getJson, tradingDays: ['2026/10/12', '2026/10/13'], closesOf: async () => new Map([['2323', 12]]), waitMs: 0 });
+  assert.deepEqual(next.resized, { '2026/10/12': { 2323: [11, 10.9, 10.88, null, null, [0.9, 1]] } });
 });
 
 test('恢復交易以後都還沒有人成交：先不收錄，下次再看', async () => {

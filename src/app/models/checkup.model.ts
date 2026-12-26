@@ -19,6 +19,7 @@ export interface CheckupShareChange {
   date: string; // 最近一次是哪天
   count: number; // 買進時的 1 股是現在的幾股
   basis: ShareBasis; // 這次把輸入的數字當作哪一種
+  refund: number; // 減資時，原本每股退還多少元；沒有退還是 0
   price: number; // 現在的均價
   shares: number; // 現在的股數
 }

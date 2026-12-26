@@ -80,31 +80,34 @@ function keepRealMoves(history: StockHistory): StockHistory {
 
 /** 那天的 1 股，到現在變成幾股；沒有配股、減資、分割就是 1 */
 const shareCountOf = ({ shareCounts }: StockHistory, i: number) => shareCounts?.[i] ?? 1;
+/** 那天的 1 元均價，換算成現在的；減資退還的現金要先扣掉，和券商一樣 */
+const toNow = (history: StockHistory, i: number, price: number) => price / shareCountOf(history, i) - (history.refunds?.[i] ?? 0);
+const toThen = (history: StockHistory, i: number, price: number) => (price + (history.refunds?.[i] ?? 0)) * shareCountOf(history, i);
 const isSameCount = (a: number, b: number) => Math.abs(a / b - 1) < 0.002;
 
-/** 第 entry 天以後，最近一次股數改變是哪天 */
+/** 第 entry 天以後，最近一次股數改變是哪天；減資前會停止交易，寫恢復交易那天 */
 function changedOn(history: StockHistory, entry: number): string {
   let day = history.fullDates.length - 1;
   while (day > entry + 1 && isSameCount(shareCountOf(history, day - 1), shareCountOf(history, day))) day--;
-  return history.fullDates[day];
+  const date = history.fullDates[day];
+  return history.actions?.shareChanges.find((d) => d >= date) ?? date;
 }
 
 /**
  * 均價和股數是配股、減資、分割「之前」還是「之後」的：看比較像買進那天的股價，還是換算以後的
  * 除權當天股價就掉下來，但新股要好幾週才入帳，這段時間券商庫存頁還是原本的數字；直接拿來比，會變成假的大賠
  */
-function basisOf({ price, basis }: CheckupInput, history: StockHistory, entry: number, count: number): ShareBasis {
-  if (isSameCount(count, 1)) return 'BEFORE';
+function basisOf({ price, basis }: CheckupInput, history: StockHistory, entry: number): ShareBasis {
+  if (isSameCount(shareCountOf(history, entry), 1)) return 'BEFORE';
   if (basis?.date === changedOn(history, entry)) return basis.kind; // 之後又配股過，就要重新判斷
   const then = history.closes[entry] / (history.priceRates?.[entry] ?? 1); // 買進那天真正的收盤價
   const distance = (p: number) => Math.abs(Math.log(p / then));
-  return distance(price * count) < distance(price) ? 'AFTER' : 'BEFORE';
+  return distance(toThen(history, entry, price)) < distance(price) ? 'AFTER' : 'BEFORE';
 }
 
 /** 均價換算成 history 裡那天的股價水準，才能和收盤價比 */
 function entryPriceOf(input: CheckupInput, history: StockHistory, entry: number): number {
-  const count = shareCountOf(history, entry);
-  const paid = basisOf(input, history, entry, count) === 'AFTER' ? input.price * count : input.price; // 當時付的價格
+  const paid = basisOf(input, history, entry) === 'AFTER' ? toThen(history, entry, input.price) : input.price; // 當時付的價格
   return paid * (history.priceRates?.[entry] ?? 1);
 }
 
@@ -112,9 +115,16 @@ function entryPriceOf(input: CheckupInput, history: StockHistory, entry: number)
 function shareChangeOf(input: CheckupInput, history: StockHistory, entry: number): CheckupShareChange | null {
   const count = shareCountOf(history, entry);
   if (isSameCount(count, 1)) return null;
-  const basis = basisOf(input, history, entry, count);
+  const basis = basisOf(input, history, entry);
   const isBefore = basis === 'BEFORE';
-  return { date: changedOn(history, entry), count: round(count, 3), basis, price: round(isBefore ? input.price / count : input.price), shares: Math.round(isBefore ? input.shares * count : input.shares) };
+  return {
+    date: changedOn(history, entry),
+    count: round(count, 3),
+    refund: round((history.refunds?.[entry] ?? 0) * count),
+    basis,
+    price: round(isBefore ? toNow(history, entry, input.price) : input.price),
+    shares: Math.round(isBefore ? input.shares * count : input.shares),
+  };
 }
 
 /** 這天的除權只有現金增資，沒有配股 */
@@ -136,7 +146,8 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
   const offeredOn = history.actions?.shareChanges.filter((date) => date > fullDates[entry] && isOnlyOffering(history, date)).at(-1);
   const exDate = history.actions?.next ?? '';
   const chipDate = chips?.flow[input.code] ? chips.weeks.at(-1)! : null;
-  const range = `${comma(round(lows[entry]))}～${comma(round(highs[entry]))}`;
+  const then = history.priceRates?.[entry] ?? 1;
+  const range = `${comma(round(lows[entry] / then))}～${comma(round(highs[entry] / then))}`; // 當時的股價，和券商的成交紀錄一樣
   const lastTraded = volumes.map((v) => v > 0).lastIndexOf(true); // 停止交易的股票，Yahoo 會每天照抄最後的價格
   const isStopped = volumes.length - 1 - lastTraded >= IDLE_DAYS;
   const notes: [boolean, string][] = [
@@ -210,13 +221,11 @@ function walk({ fullDates, opens, closes, adjusts }: StockHistory, entry: number
   return { h, days, breach, signal: stopSignal ?? marketSignal, isMarketSignal: stopSignal === null && marketSignal !== null, missed };
 }
 
-/** 沒填日期時從最近一次開始算；如果是更早買的，最高價不同，結論可能更糟：找出最近的那一次 */
+/** 沒填日期時從最近一次開始算；如果是更早買的，最高價不同，結論可能更糟：找出最糟的結論，和最近哪一天買會這樣 */
 function worseDateOf(entries: number[], verdict: CheckupVerdict, dates: string[], verdictOf: (entry: number) => CheckupVerdict): CheckupWorseDate | null {
-  for (const entry of entries.slice(0, -1).reverse()) {
-    const other = verdictOf(entry);
-    if (SEVERITY.indexOf(other) > SEVERITY.indexOf(verdict)) return { date: dates[entry], verdict: other };
-  }
-  return null;
+  const others = entries.slice(0, -1).reverse().map((entry) => ({ date: dates[entry], verdict: verdictOf(entry) }));
+  const worst = Math.max(...others.map((o) => SEVERITY.indexOf(o.verdict)));
+  return worst > SEVERITY.indexOf(verdict) ? others.find((o) => o.verdict === SEVERITY[worst])! : null;
 }
 
 /** @returns 健檢結果；沒辦法檢查時回傳原因 */

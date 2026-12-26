@@ -50,6 +50,9 @@
                 <span class="ml-1 text-xs text-muted">反彈單，抱滿 {{ rules.rebound.holdDays }} 天了，賺賠都賣；今天收盤 {{ h.lastPrice | number }}</span>
               </li>
             }
+            @if (d.missing && (buys().length || reboundBuys().length)) {
+              <li class="text-xs font-bold text-amber-900">今天有 {{ d.missing }} 檔電子股抓不到股價，下面要買的可能排錯。先不要買，等下次更新。</li>
+            }
             @if (d.isRestrictedUnknown && (buys().length || reboundBuys().length)) {
               <li class="text-xs font-bold text-amber-900">今天抓不到處置股名單。下單前先查那檔有沒有被處置，有的話跳過。</li>
             }
@@ -108,7 +111,7 @@
             <div class="border-b border-[#e8dedd] p-4">
               <h2 class="text-base font-bold text-[#4a1c1c]">急跌反彈單</h2>
               <ul class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-body">
-                <li>大家恐慌賣出時，跌最深的股票常常先反彈。最多 {{ rules.rebound.slots }} 檔，每檔總資金的 {{ rules.rebound.sizePercent }}%。</li>
+                <li>大家恐慌賣出時，跌最深的股票常常先反彈。最多 {{ rules.rebound.slots }} 檔，每檔總資金的 {{ rules.rebound.sizePercent }}%；剩下的錢不到一半就不買。</li>
                 <li>買進那天算第 1 天，第 {{ rules.rebound.holdDays }} 天收盤後，<b>隔天開盤就賣</b>。中間不停損，也不續抱。</li>
                 <li><b>開盤就買</b>，等到收盤才買成績會變差。開盤就漲停買不到，改買下一檔；開盤就跌停賣不掉，隔天再賣。</li>
                 <li>風險高：{{ d.startDate.slice(0, 4) }} 年以後做過 {{ r.stats.trades }} 筆，平均 {{ signed(r.stats.averagePercent) }}{{ r.stats.averagePercent }}%、勝率 {{ r.stats.winRate | number: "1.0-0" }}%，但 19 年裡最差的一筆賠了快三成。不想做就跳過。</li>
@@ -161,7 +164,7 @@
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[3fr_1fr]">
         <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-2" [expected]="expectedScore" [simulated]="simulated(d)" [from]="d.startDate.slice(0, 7)">
           <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-body">
-            <li><b>以後大概</b>：用 2008～2026 年共 19 年估的，包含金融海嘯和盤整的年份。</li>
+            <li><b>以後大概</b>：規則是看過 2008～2026 年才挑的，直接拿那段成績會太高。所以規則和數字都隨機挑 {{ expected.sets }} 組，取中間值。只看 2008～2021 年（沒有近幾年的大漲）是 {{ expected.withoutBoom.annual }}、{{ expected.withoutBoom.drawdown }}，同期 0050 是 {{ expected.withoutBoom.marketAnnual }}、{{ expected.withoutBoom.marketDrawdown }}。</li>
             <li>
               <b>{{ d.startDate.slice(0, 7) }} 起模擬</b>：剛好遇到電子股大漲，所以特別高。@if (bestYear(); as best) { 光 {{ best.year }} 年就{{ best.total < 0 ? "賠" : "賺" }} {{ best.total < 0 ? -best.total : (best.total | number: "1.0-0") }}%。 }
               @if (d.stats.best; as best) { 其中{{ best.name }}一檔影響很大，不買它剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}%。 }
@@ -247,7 +250,7 @@
           </table>
         </div>
         <ul class="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">
-          <li><b>法人</b>：外資加投信，近 {{ rules.chip.flowWeeks }} 週的買賣超，占最近 {{ rules.chip.volumeDays }} 個交易日成交量幾 %。</li>
+          <li><b>法人</b>：外資加投信，近 {{ rules.chip.flowWeeks }} 週的買賣超，占最近 {{ rules.chip.volumeDays }} 個交易日成交量幾 %（成交量不含鉅額交易）。</li>
           <li><b>融資使用率</b>：融資餘額 ÷ 融資上限。越高代表散戶借錢買的越多，下跌時容易被迫賣出。</li>
         </ul>
         <h3 class="mt-3 text-xs font-bold text-[#4a1c1c]">四種警訊：有任何一種，上面的回落幅度都再少 {{ rules.warning.tightenPercent }}%<span class="ml-1 font-normal text-muted">（同時有好幾種也只少一次）</span></h3>
@@ -265,7 +268,7 @@
           <p class="mt-1 text-xs text-muted">
             @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
             @if (d.missing) { <b class="text-amber-900">有 {{ d.missing }} 檔電子股今天抓不到股價，排名可能少了幾檔，要買的先等明天。</b> }
-            收盤離一年來最高的收盤價 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
+            收盤離一年來最高的收盤價 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面：波動由小到大、日均成交額由小到大，兩個名次加起來越小越前面。上市要滿 {{ rules.yearHighDays }} 個交易日。
           </p>
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
             <h3 class="font-bold text-[#4a1c1c]">建議資金怎麼算</h3>
@@ -425,7 +428,7 @@
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <h2 class="border-b border-[#e8dedd] p-4 text-base font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，賣出日新的在上面</span></h2>
         <p class="px-4 py-3 text-xs text-muted">有些股票後來減資、配股或現金增資，買賣價已經換算成現在的水準，會和當天的報價不同；報酬不受影響。</p>
-        <div class="overflow-x-auto">
+        <app-table-scroll [columns]="['賣出', '原因']">
           <table class="w-full whitespace-nowrap text-sm">
             <thead class="bg-[#f8f4f3] text-xs text-muted">
               <tr>
@@ -448,7 +451,7 @@
               }
             </tbody>
           </table>
-        </div>
+        </app-table-scroll>
         @if (d.closed.length > closedLimit()) {
           <button (click)="closedLimit.set(closedLimit() + closedPageSize)" class="tap w-full border-t border-[#e8dedd] py-3 text-xs font-bold text-[#4a1c1c]">
             再顯示 {{ closedPageSize }} 筆（還有 {{ d.closed.length - closedLimit() }} 筆）
@@ -507,7 +510,7 @@
             </tbody>
           </table>
           <p class="mt-2">
-            <b>估計以後的成績，請用年化 {{ expected.annual }}、回撤 {{ expected.drawdown }}。</b>上面的表是定案的數字，有一部分是挑出來的。把規則裡的 27 個數字同時隨機調整約 25%，{{ expected.sets }} 組的中間值就是這組；2026/12/23 以前的版本用同樣方法算是 {{ expected.previous }}。
+            <b>估計以後的成績，請用年化 {{ expected.annual }}、回撤 {{ expected.drawdown }}。</b>上面的表是定案的規則，規則就是看這段歷史挑的，所以偏高。只把數字隨機調整，中間值是 {{ expected.numbersOnly }}；連規則要不要用也隨機，{{ expected.sets }} 組的中間值才是這組（含後來下市的股票、每次漏掉 15% 的買單）。這是另一個 AI 審查者沒看這裡的程式、自己重寫一套算的；他算上面的表，結果也一樣。
           </p>
           <p class="mt-1"><b>換成別的市場也成立</b>（這段用 Yahoo 的股價算）：上櫃、非電子、2001～2007 年台股、韓國、日本、美國、香港共 10 組股票，新規則比 2026/12/23 以前的版本，9 組年化變高、10 組回撤變小。最後才拿來檢查、完全沒看過的香港，年化多 0.6%、回撤少 0.9%。</p>
           <p class="mt-1 text-muted">含股利、已扣手續費和稅，滑價依成交額抓單邊 0.1%～0.5%，回撤用每日淨值算。2026/12/26 改用證交所公布的股價重算，不會每天更新。</p>

@@ -89,7 +89,7 @@
           <div class="mt-3 border-t border-[#f2e9e8] pt-3" aria-live="polite">
             <p><span class="rounded px-2.5 py-1 text-sm font-bold text-white" [class]="verdicts[r.verdict].tone">{{ verdicts[r.verdict].label }}</span></p>
             <p class="mt-2 text-base font-bold">{{ reason(r) }}</p>
-            @if (r.worseDate; as w) { <p class="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">沒填日期，先當作 {{ r.entryDate }} 買的。如果是 {{ w.date }} 或更早買的，結論會變成「{{ verdicts[w.verdict].label }}」，請按「修改」填上第一次買進的日期。</p> }
+            @if (r.worseDate; as w) { <p class="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">沒填日期，先當作 {{ r.entryDate }} 買的。如果是更早買的（例如 {{ w.date }}），結論會變成「{{ verdicts[w.verdict].label }}」，請按「修改」填上第一次買進的日期。</p> }
             @if (r.shareChange; as c) {
               <p class="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 {{ shareNote(input, c) }}
@@ -120,7 +120,7 @@
               <dd class="text-muted">{{ isJustRaised(r) ? "今天剛提高，比收盤高" : r.verdict === "HOLD" ? "還有 " + r.bufferPercent + "%" : "只升不降" }}</dd>
             </div>
             <!-- 已經跌破的，賣不到出場價，就不顯示 -->
-            @if (r.verdict === "HOLD") {
+            @if (r.verdict === "HOLD" && !isJustRaised(r)) {
               <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
                 <dt class="text-muted">如果跌到出場價才賣</dt>
                 <dd class="mt-0.5 font-mono text-base font-bold" [class]="tone(r.stopProfit.amount)">約 {{ signed(r.stopProfit.amount) }}{{ r.stopProfit.amount | number }} 元</dd>

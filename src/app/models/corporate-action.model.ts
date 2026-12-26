@@ -1,8 +1,9 @@
 /**
- * 股數有變的那天：[之前最後的收盤價, 當天收盤價, 官方參考價, 只扣股利的參考價, 每股配現金多少元]
- * 後兩個不一定有：第四個有現金增資才有；第五個上櫃的都有，上市的從 2025/09 起才有，沒有的看 Yahoo 扣了多少
+ * 股數有變的那天：[之前最後的收盤價, 當天收盤價, 官方參考價, 只扣股利的參考價, 每股配現金多少元, 減資的換股]
+ * 後三個不一定有：第四個有現金增資才有；第五個上櫃的都有，上市的從 2025/09 起才有，沒有的看 Yahoo 扣了多少；
+ * 第六個減資才有：[原本 1 股換成幾股, 每股退還多少元]。退還現金的不能用參考價算股數（中環 2026/10/12 是 0.9 股，參考價會算成 1.011）
  */
-export type ShareChange = [previous: number, close: number, reference: number, afterDividend?: number | null, cash?: number];
+export type ShareChange = [previous: number, close: number, reference: number, afterDividend?: number | null, cash?: number | null, exchange?: [shares: number, refund: number]];
 
 /** 一檔股票的重要日子，畫面提醒用；日期都是 YYYY/MM/DD */
 export interface ActionDates {

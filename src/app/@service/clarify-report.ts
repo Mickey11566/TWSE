@@ -12,8 +12,11 @@ const RECENT_SELL_DAYS = 7;
 /** 報表裡和實際規則不同的說明：第一格的字 → 改成這句 */
 const CORRECTIONS: Record<string, string> = {
   'Regime 閘': '只算大盤在 60 日線上（0050 > 60MA）的日子。策略在 60 日線下也可能買，最多平常的四成，那些不會列在這裡。',
-  '⚠️ 與上方差異': '「今日訊號」是當天評分最高的名單，已經持有的也會列。當日新入選的在這裡只有 1 天，可能不在 2 次以上的名單裡，兩者算法不同。',
+  與上方差異: '「今日訊號」是當天評分最高的名單，已經持有的也會列。當日新入選的在這裡只有 1 天，可能不在 2 次以上的名單裡，兩者算法不同。',
 };
+
+/** 報表說 GUARD「最穩健」，但它自己的回撤是三個策略裡最大的，所以拿掉 */
+const WRONG_CLAIM = '，最穩健';
 
 /** 回測模擬裡某檔股票的現況 */
 interface Account {
@@ -42,7 +45,7 @@ export function clarifyReport(report: Report, source: Report = report, plan: Pla
   const signals = signalNote(date, isMarketWeak(source), plan?.dataDate?.replaceAll('/', '-') === date ? plan.market : null);
   const accounts = simulatedAccounts(report, date);
   const hasHoldings = holdingsOf(report) !== null;
-  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection(s, date, signals, accounts, hasHoldings))) };
+  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection({ ...s, blocks: s.blocks.map(dropClaim) }, date, signals, accounts, hasHoldings))) };
 }
 
 function clarifySection(
@@ -201,6 +204,12 @@ function recentSells(block: ReportBlock, date: string): ReportBlock {
 }
 
 /** 說明和實際規則不同的那幾列，換成對的 */
+function dropClaim(block: ReportBlock): ReportBlock {
+  if (block.kind !== 'table') return block;
+  const rows = block.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, runs: cell.runs.map((r) => ({ ...r, text: r.text.replace(WRONG_CLAIM, '') })) })) }));
+  return { ...block, table: { ...block.table, rows } };
+}
+
 function correctBlock(block: ReportBlock): ReportBlock {
   if (block.kind !== 'table') return block;
   const rows = block.table.rows.map((row) => {

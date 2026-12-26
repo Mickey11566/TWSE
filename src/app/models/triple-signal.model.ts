@@ -61,6 +61,7 @@ export interface StockHistory {
   rawVolumes?: number[]; // 當時實際的成交股數，和張數門檻、法人買賣超比時用這個
   priceRates?: number[]; // 當時的股價乘上這個，就是 closes 的水準（後來配股、減資、現金增資的影響）
   shareCounts?: number[]; // 那天的 1 股是現在的幾股（配股、減資、分割；不含現金增資）
+  refunds?: number[]; // 那天以後減資退還的現金，換成現在每股幾元；平常是 0
   adjusts: number[]; // 還原係數（還原價 ÷ 原始價），含配息並抹平減資等異常跳空
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
   warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊

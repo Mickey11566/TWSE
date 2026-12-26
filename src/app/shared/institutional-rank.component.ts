@@ -8,6 +8,7 @@ import { FOREIGN_NOTE, missingNote } from '../@service/chip-label';
 import { freshnessNote } from '../@service/data-freshness';
 import { InstitutionalService } from '../@service/institutional.service';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
+import { TableScrollComponent } from './table-scroll.component';
 import type {
   Category,
   Column,
@@ -40,7 +41,7 @@ const COLUMNS: Record<Category, Column[]> = {
 @Component({
   selector: 'app-institutional-rank',
   standalone: true,
-  imports: [DecimalPipe, FormsModule],
+  imports: [DecimalPipe, FormsModule, TableScrollComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @let r = result();
@@ -74,12 +75,12 @@ const COLUMNS: Record<Category, Column[]> = {
       <p class="mb-3 text-xs text-muted">只列 {{ days() }} 天都有資料的股票。來源每天只抓約 85 檔熱門股，另有 {{ r.hidden }} 檔缺幾天，沒有列出。</p>
     }
     @if (category() === 'main_force') { <p class="mb-3 text-xs text-muted">分點數：期間內，有幾家券商分點排進當天買超或賣超的前 15 名。</p> }
-    @if (!excludeEtf()) { <p class="mb-3 text-xs text-muted">ETF 只收代號 4、5 碼的；6 碼的（例如 009816、006208）來源沒有收，不在名單裡。</p> }
+    @if (!excludeEtf()) { <p class="mb-3 text-xs text-muted">6 碼都是數字的 ETF（例如 009816、006208）來源沒有收，不在名單裡。</p> }
     @if (warning(); as w) {
       <p class="mb-3 rounded-md border border-[#f3cec7] bg-[#fbeae7] px-3 py-2 text-xs font-semibold text-[#8f2d1e]">{{ w }}</p>
     }
 
-    <div class="max-h-[480px] overflow-auto">
+    <app-table-scroll boxClass="max-h-[480px]">
       <table class="w-full text-sm">
         <thead class="sticky top-0 bg-[#faf6f5] text-xs text-muted">
           <tr>
@@ -115,7 +116,7 @@ const COLUMNS: Record<Category, Column[]> = {
           }
         </tbody>
       </table>
-    </div>
+    </app-table-scroll>
   `,
 })
 export class InstitutionalRankComponent {

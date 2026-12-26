@@ -87,6 +87,15 @@ describe('官方除權、減資：股數有變', () => {
     expect(fixed(chart([44.4, 48.8]), rights)[0]).toEqual([44.4, 48.8]);
   });
 
+  it('減資後的股數、退還的現金用官方公布的；參考價已經扣掉現金，不能拿來算股數', () => {
+    const cut = actions({ resized: { [dateOf(4)]: { 2474: [11, 10.9, 10.88, null, null, [0.9, 1]] } }, rights: { [dateOf(1)]: { 2474: [22, 11, 11] } } });
+    const json = chart([22, 11, 11, 11, 10.9], undefined, [900, 900, 0, 0, 900]);
+    fixed(json, cut);
+    const { shareCount, refund } = json.chart.result[0].indicators.quote[0] as { shareCount?: number[]; refund?: number[] };
+    expect(shareCount!.map((v) => Number(v.toFixed(4)))).toEqual([1.8, 0.9, 1, 1, 1]); // 更早先配股變成 2 股，再減成 1.8 股
+    expect(refund!.map((v) => Number(v.toFixed(4)))).toEqual([1.1111, 1.1111, 0, 0, 0]); // 每股退 1 元，換成現在的 0.9 股
+  });
+
   it('現金減資：退還的現金 Yahoo 扣在停止交易的第一天，改到恢復交易那天', () => {
     // 中環 2026/10：停止交易前 11 元、參考價 10.88、恢復交易收 10.9（漲 0.2%）；Yahoo 換算成 12.222，還原價先漲 10.9% 再跌 10.8%
     const cut = actions({ resized: { [dateOf(4)]: { 2474: [11, 10.9, 10.88] } } });

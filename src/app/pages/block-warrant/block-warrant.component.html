@@ -73,7 +73,7 @@
 
         <app-legend class="px-4 py-3" title="欄位說明" [groups]="legends" />
         <p class="px-4 pb-2.5 text-xs text-muted">排序：先照判定（同向買入、偏買、避險換倉、出貨避開、不明），同一種再照鉅額金額，大的在上面。</p>
-        <div class="max-h-[640px] overflow-auto">
+        <app-table-scroll boxClass="max-h-[640px]">
           <table class="w-full text-sm">
             <thead class="sticky top-0 z-10 bg-[#faf6f5] text-xs text-muted">
               <tr class="[&>th]:whitespace-nowrap [&>th]:px-2 [&>th]:py-2 [&>th]:font-semibold">
@@ -134,7 +134,7 @@
               }
             </tbody>
           </table>
-        </div>
+        </app-table-scroll>
         <p class="border-t border-[#e8dedd] px-4 py-3 text-xs leading-relaxed text-muted">
           同向買入條件：鉅額方向為買、認購連買 ≥ {{ d.params.streak_min }} 日、量能 ≥ {{ d.params.vol_mult }} 倍。
           鉅額方向由溢折價（±{{ d.params.prem_th * 100 }}%）與同日法人買賣超（±{{ d.params.inst_ratio }} 倍）推估，並非公開揭露的事實。
@@ -144,7 +144,7 @@
       <section class="rounded-xl border border-[#e8dedd] bg-white p-4 shadow-xs sm:p-5">
         <h2 class="text-base font-bold text-[#4a1c1c]">多窗共振</h2>
         <p class="mt-1 text-xs text-muted">同一判定出現在 2 個以上偵查窗較可信。「·」代表該窗沒有鉅額成交。排序：同向買入的窗數多的在上面，再看避險換倉。</p>
-        <div class="mt-3 overflow-x-auto">
+        <app-table-scroll class="mt-3">
           <table class="w-full text-sm">
             <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-muted">
               <tr class="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-2 [&>th]:text-left">
@@ -173,7 +173,7 @@
               }
             </tbody>
           </table>
-        </div>
+        </app-table-scroll>
       </section>
 
       @if (details(); as section) { <app-report-section [section]="section" /> }

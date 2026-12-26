@@ -5,7 +5,7 @@
 } @else {
   <div class="space-y-6">
     @if (isWeak()) {
-      <p class="rounded-xl border border-amber-300 bg-amber-50 px-4.5 py-3 text-sm text-body"><b>現在大盤在季線下</b>，AI 策略照它的規則會減碼或不買。這一頁只比較三種訊號，不是買進建議。</p>
+      <p class="rounded-xl border border-amber-300 bg-amber-50 px-4.5 py-3 text-sm text-body"><b>現在大盤在季線下</b>，AI 策略照它的規則，最多只買平常的四成，或完全不買；現在是哪一種，看各策略頁的「今日 AI 交易執行單」。這一頁只比較三種訊號，不是買進建議。</p>
     }
     <section class="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="依對照結果篩選">
       @for (r of results; track r.key) {
@@ -35,7 +35,7 @@
         </p>
       </div>
       <app-legend class="px-4 py-3" [groups]="legends" />
-      <div class="overflow-x-auto">
+      <app-table-scroll>
         <table class="w-full text-sm">
           <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-muted">
             <tr class="[&>th]:whitespace-nowrap [&>th]:px-4 [&>th]:py-2 [&>th]:text-left [&>th]:font-semibold">
@@ -80,10 +80,10 @@
             }
           </tbody>
         </table>
-      </div>
+      </app-table-scroll>
       <p class="border-t border-[#e8dedd] px-4 py-3 text-xs leading-relaxed text-muted">
         收錄 AI 入選與候補，以及鉅額權證主窗判定為同向買入或偏買的股票。紅字為偏多、綠字為偏空；候補、不明、單一金叉與盤整不算多空。
-        三個來源的資料日可能不同，盤中的股價會包含當天未收盤的資料。
+        三個來源的資料日可能不同；股價只用收盤價，盤中不會變。
         @if (!isLoadingRadar() && missingRadar() > 0) { 有 {{ missingRadar() }} 檔抓不到股價，對照結果只看另外兩方。 }
       </p>
     </section>

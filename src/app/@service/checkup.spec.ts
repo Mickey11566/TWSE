@@ -149,7 +149,7 @@ describe('持股健檢：買進後配股、減資、分割', () => {
   it('新股還沒入帳、照原本的均價和股數輸入：自動換算，不會變成假的大賠', () => {
     const r = check(bars(), { price: 300, shares: 1000 });
     expect([r.verdict, r.lossPrice, r.highPrice, r.priceNow]).toEqual(['HOLD', 90, 105, 100]);
-    expect(r.shareChange).toEqual({ date: DATES[PAST + 1], count: 3, basis: 'BEFORE', price: 100, shares: 3000 });
+    expect(r.shareChange).toEqual({ date: DATES[PAST + 1], count: 3, refund: 0, basis: 'BEFORE', price: 100, shares: 3000 });
     expect(r.profit).toEqual(profitAt({ price: 100, shares: 3000 }, 104));
   });
 
@@ -169,6 +169,19 @@ describe('持股健檢：買進後配股、減資、分割', () => {
     expect([r.entryDate, r.verdict]).toEqual([DATES[PAST], 'HOLD']);
   });
 
+  it('現金減資：股數變少，退還的現金從均價扣掉，和券商一樣', () => {
+    // 100 元買 1000 股；10 股換 9 股、每股退 20 元，參考價是 (100 - 20) ÷ 0.9 = 88.89 元
+    const list = <T>(before: T, after: T) => Array.from({ length: PAST + 3 }, (_, i) => (i < PAST + 1 ? before : after));
+    const more = { shareCounts: list(0.9, 1), refunds: list(20 / 0.9, 0), priceRates: list(80 / 90, 1), actions: { shareChanges: [DATES[PAST + 2]], next: null } };
+    const cut = history([88.89, 90, 91], { more });
+    const r = check({ ...cut, closes: cut.closes.map((c) => (c === 100 ? 88.89 : c)) }, { price: 100 });
+    expect(r.shareChange).toEqual({ date: DATES[PAST + 2], count: 0.9, refund: 20, basis: 'BEFORE', price: 88.89, shares: 900 });
+    expect(r.profit).toEqual(profitAt({ price: 88.89, shares: 900 }, 91));
+    // 照券商換算後的輸入：不會再換一次
+    const after = check({ ...cut, closes: cut.closes.map((c) => (c === 100 ? 88.89 : c)) }, { price: 88.89, shares: 900 });
+    expect([after.shareChange!.basis, after.profit]).toEqual(['AFTER', r.profit]);
+  });
+
   it('只有現金增資的：股數不變，均價照原本的算賺賠，出場價跟著股價調低', () => {
     const list = <T>(before: T, after: T) => Array.from({ length: PAST + 3 }, (_, i) => (i < PAST + 1 ? before : after));
     // 買進時 125 元，現金增資讓以前的股價都變成八成（100 元）
@@ -186,6 +199,10 @@ describe('持股健檢：日期、最高價、開盤價', () => {
     expect(check(bars).verdict).toBe('OVERDUE'); // 126 跌破 127.5、125 收紅，那天之後就該賣了
     const guessed = check(bars, { date: null });
     expect([guessed.verdict, guessed.entryDate, guessed.worseDate]).toEqual(['HOLD', DATES[PAST + 4], { date: DATES[PAST - 1], verdict: 'OVERDUE' }]);
+    // 稍早買的（第 4 天）只是在等收紅，更早買的早就該賣：寫最糟的那個
+    const steps = history([150, 125, 126, 100, 120, 101, 100], { redDays: [2] });
+    expect(check(steps, { date: DATES[PAST + 3] }).verdict).toBe('WAIT');
+    expect(check(steps, { date: null }).worseDate).toEqual({ date: DATES[PAST - 1], verdict: 'OVERDUE' });
     expect(check(history([101, 102]), { date: null, price: 100 }).worseDate).toBeNull();
   });
 
@@ -298,7 +315,7 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     bars.adjusts = bars.closes.map((_, i) => (i <= PAST ? 2 : 1));
     const r = check(bars, { price: 200, shares: 500 });
     expect([r.verdict, r.lossPrice, r.stopPrice, r.highPrice]).toEqual(['HOLD', 180, 180, 202]);
-    expect(r.shareChange).toEqual({ date: DATES[PAST + 1], count: 0.5, basis: 'AFTER', price: 200, shares: 500 });
+    expect(r.shareChange).toEqual({ date: DATES[PAST + 1], count: 0.5, refund: 0, basis: 'AFTER', price: 200, shares: 500 });
     expect(r.notes.join()).not.toContain('和均價差很多');
     const before = check(bars, { price: 100, shares: 1000 }); // 填減資前的，換算以後完全一樣
     expect([before.stopPrice, before.profit, before.shareChange!.basis]).toEqual([180, r.profit, 'BEFORE']);

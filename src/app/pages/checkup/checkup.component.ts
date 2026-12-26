@@ -224,7 +224,8 @@ export class CheckupComponent {
 
   /** 買進後配股、減資、分割過的，說明均價怎麼換算 */
   shareNote({ price, shares }: CheckupInput, c: CheckupShareChange): string {
-    const what = `${c.date} 配股、減資或分割過，買進時的 1 股是現在的 ${comma(c.count)} 股。`;
+    const refund = c.refund ? `，每股退還 ${comma(c.refund)} 元（已經從均價扣掉）` : '';
+    const what = `${c.date} 配股、減資或分割過，買進時的 1 股是現在的 ${comma(c.count)} 股${refund}。`;
     return c.basis === 'BEFORE'
       ? `${what}你輸入的 ${comma(price)} 元、${comma(shares)} 股是原本的數字，已經換算成約 ${comma(c.price)} 元、${comma(c.shares)} 股來算。`
       : `${what}你輸入的 ${comma(price)} 元、${comma(shares)} 股看起來已經是換算過的，直接拿來算。`;

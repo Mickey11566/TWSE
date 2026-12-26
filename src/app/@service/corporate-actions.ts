@@ -25,6 +25,8 @@ interface Bars {
   shareRates: number[];
   /** 那天的 1 股是現在的幾股；現金增資要另外出錢認購，手上的股數不會變，所以不算 */
   shareCounts: number[];
+  /** 那天以後減資退還的現金，換成現在每股幾元；券商會從均價扣掉 */
+  refunds: number[];
 }
 
 /** Yahoo 換算超過這個比例，才看是不是只換算了一段 */
@@ -105,7 +107,7 @@ function segmentStart({ closes, all }: Bars, last: number, later: number, own: n
  * 股數有變的那天：以前的股價改成「官方參考價 ÷ 除權前收盤價」倍
  * @returns [之前最後一個交易日, 當天, 那天配現金讓股價變成幾倍]；沒辦法核對時是 null
  */
-function fixShareChange(bars: Bars, date: string, [previous, close, reference, afterDividend, dividend]: ShareChange, isRights: boolean): [number, number, number] | null {
+function fixShareChange(bars: Bars, date: string, [previous, close, reference, afterDividend, dividend, exchange]: ShareChange, isRights: boolean): [number, number, number] | null {
   const { dates, closes, volumes, rates } = bars;
   const day = dates.indexOf(date);
   // 沒有成交量的是照抄前一天的價格，不能拿來核對
@@ -115,7 +117,7 @@ function fixShareChange(bars: Bars, date: string, [previous, close, reference, a
   if (before < 0 || !isTraded(day)) return null;
 
   // 除權那天也配現金的，現金的部分留在還原係數；減資退還的現金，券商會直接從均價扣掉，所以算在股價裡
-  const cash = dividend === undefined ? rates[before]! / rates[day]! : 1 - dividend / previous;
+  const cash = dividend == null ? rates[before]! / rates[day]! : 1 - dividend / previous;
   const cashFactor = isRights && cash < 1 - NOISE && cash > 1 - MAX_CASH ? cash : 1;
   // 現金增資比例很大時，市場不會跌到官方參考價：漲超過漲停，代表那天的基準沒有扣掉現金增資
   const base = close / reference > MAX_RISE ? (afterDividend ?? reference) : reference;
@@ -134,13 +136,15 @@ function fixShareChange(bars: Bars, date: string, [previous, close, reference, a
       own = 1;
     }
   }
-  // 只扣股利的參考價，和扣掉現金以後的股價比，就是配股讓 1 股變成幾股
-  const shares = Number(((previous * cashFactor) / (afterDividend ?? reference)).toFixed(3));
+  // 只扣股利的參考價，和扣掉現金以後的股價比，就是配股讓 1 股變成幾股；減資用官方公布的
+  const [shares, refund] = exchange ?? [Number(((previous * cashFactor) / (afterDividend ?? reference)).toFixed(3)), 0];
   // 除權只會讓股數變多；算出來變少的，是現金增資的認購價比市價高
   const isChanged = isRights ? shares > 1 + SAME_SHARES : Math.abs(shares - 1) > SAME_SHARES;
   for (let i = 0; i <= before; i++) {
     bars.shareRates[i] *= official;
-    if (isChanged) bars.shareCounts[i] *= shares;
+    if (!isChanged) continue;
+    bars.refunds[i] += refund / (shares * bars.shareCounts[i]);
+    bars.shareCounts[i] *= shares;
   }
   scale(bars, 0, before, official / own); // 一律照官方的，Yahoo 常常差 0.05% 左右
   // 停止交易的那幾天，Yahoo 照抄的價格要跟著改
@@ -149,7 +153,7 @@ function fixShareChange(bars: Bars, date: string, [previous, close, reference, a
 }
 
 /**
- * 直接修改 Yahoo 的回應，並加上 rawVolume（當時實際的成交股數）、priceRate、shareCount；要在 parseYahooChart 之前做
+ * 直接修改 Yahoo 的回應，並加上 rawVolume（當時實際的成交股數）、priceRate、shareCount、refund；要在 parseYahooChart 之前做
  * @param market 上市 TWSE、上櫃 TPEX；官方清單收錄到哪一天，兩個市場可能不同
  */
 export function applyActions(json: any, code: string, market: keyof CorporateActions['through'], actions: CorporateActions | null): any {
@@ -168,6 +172,7 @@ export function applyActions(json: any, code: string, market: keyof CorporateAct
     // 今天剛配股、分割，官方數字還沒到的，applyCloses 已經先照 Yahoo 的倍數算
     shareRates: quote.priceRate ?? closes.map(() => 1),
     shareCounts: quote.shareCount ?? closes.map(() => 1),
+    refunds: closes.map(() => 0),
   };
   const { dates, rates } = bars;
   const yahooStep = (before: number, day: number) => rates[before]! / rates[day]!;
@@ -193,6 +198,7 @@ export function applyActions(json: any, code: string, market: keyof CorporateAct
   quote.rawVolume = bars.volumes.map((volume, i) => (volume ?? 0) * bars.shareRates[i]);
   quote.priceRate = bars.shareRates;
   quote.shareCount = bars.shareCounts;
+  quote.refund = bars.refunds;
 
   const cashDates = Object.keys(actions.cash).filter((date) => actions.cash[date][code]);
   /** 照抄前一天的（沒有人成交），股價還沒扣掉股利 */

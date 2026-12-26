@@ -81,6 +81,16 @@ describe('clarifyReport', () => {
     expect(table.kind === 'table' && table.table.rows.map((r) => cellText(r.cells[1]))).toEqual([jasmine.stringContaining('策略在 60 日線下也可能買') as unknown as string, '照舊']);
   });
 
+  it('報表原文的標題有表情符號也對得到；和成績不符的「最穩健」拿掉', () => {
+    const html = '<div class="container"><p>報表日期: 2026-12-24</p><h2>📋 說明</h2><table><tr><th>項目</th><th>內容</th></tr><tr><td>⚠️ 與上方差異</td><td>今日訊號是新買進（已排除持倉）</td></tr><tr><td>GUARD<br>弱勢去風險，不加碼，最穩健</td><td>-28.6%</td></tr></table></div>';
+    const table = clarifyReport(parseReport(html)).sections[0].blocks.find((b) => b.kind === 'table')!;
+    const text = table.kind === 'table' ? table.table.rows.map((r) => r.cells.map(cellText).join()).join() : '';
+    expect(text).toContain('已經持有的也會列');
+    expect(text).not.toContain('已排除持倉');
+    expect(text).toContain('弱勢去風險，不加碼');
+    expect(text).not.toContain('最穩健');
+  });
+
   it('拿掉新聞欄（來源停更，每檔都是中性），其他欄不受影響', () => {
     const html = '<div class="container"><p>報表日期: 2026-12-23</p><h2>執行單</h2><table><tr><th>股票代號</th><th>操作狀態</th><th>📰 新聞</th><th>🏛️ 籌碼</th></tr><tr><td>2330</td><td>🟢 #1</td><td>⚪ 中性</td><td>🟢 大買</td></tr></table></div>';
     const block = clarifyReport(parseReport(html)).sections[0].blocks.find((b) => b.kind === 'table')!;

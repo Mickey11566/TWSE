@@ -44,6 +44,9 @@ const DETAIL_CASH = '(每股配發現金股利)除息';
 const KIND = '權/息';
 const AFTER_DIVIDEND = '減除股利參考價';
 const CASH = '息值'; // 只有櫃買中心的除權息表有
+const [CUT_REASON, CUT_DETAIL] = ['減資原因', '詳細資料']; // 減資的明細：上市寫「代號, 日期」要另外查，上櫃直接附上內容
+const CUT = (code, day) => `https://www.twse.com.tw/rwd/zh/reducation/TWTAVUDetail?STK_NO=${code}&FILE_DATE=${day}&response=json`;
+const [CUT_SHARES, CUT_REFUND] = ['每壹仟股換發新股票', '每股退還股款'];
 
 /** 還沒到的除權息 */
 const FORECASTS = [
@@ -64,7 +67,7 @@ function toDate(text) {
   return `${Number(year) + 1911}/${month}/${day}`;
 }
 
-/** 一份報表 → [{ date, code, previous, reference, afterDividend, cash, isCash }]；格式不對或數字對不起來就丟出錯誤 */
+/** 一份報表 → [{ date, code, previous, reference, afterDividend, cash, detail, isCash }]；格式不對或數字對不起來就丟出錯誤 */
 export function parseActions(json) {
   const { fields, data } = json?.tables?.[0] ?? json ?? {};
   if (!data?.length) throw new Error(`沒有資料（${json?.stat}）`);
@@ -73,7 +76,7 @@ export function parseActions(json) {
     if (at < 0) throw new Error(`找不到欄位 ${key}`);
     return at;
   });
-  const [kind, afterDividend, cash] = [KIND, AFTER_DIVIDEND, CASH].map((f) => fields.indexOf(f));
+  const [kind, afterDividend, cash, detail] = [KIND, AFTER_DIVIDEND, CASH, CUT_DETAIL].map((f) => fields.indexOf(f));
   // 證交所忙的時候，數字會跑到隔壁欄：參考價一定在漲跌停之間（不含現金增資的那個參考價才是漲跌停的基準）
   checkRows(data, (row) => {
     const base = afterDividend < 0 ? number(row[reference]) : number(row[afterDividend]);
@@ -86,6 +89,7 @@ export function parseActions(json) {
     reference: number(row[reference]),
     afterDividend: afterDividend < 0 ? number(row[reference]) : number(row[afterDividend]),
     ...(cash >= 0 && { cash: number(row[cash]) }),
+    ...(fields.includes(CUT_REASON) && { detail: row[detail] }),
     isCash: kind >= 0 && /^除?息$/.test(row[kind].trim()),
   }));
 }
@@ -101,6 +105,27 @@ export async function loadCash(code, date, getJson) {
     return cash;
   } catch (e) {
     console.warn(`${code} ${date} 的除權明細抓不到，先照 Yahoo 扣的算：${e.message}`);
+    return undefined;
+  }
+}
+
+/** 減資的明細：[原本 1 股換成幾股, 每股退還多少元]。查不到就回傳 undefined：先照參考價算股數，下次再查 */
+export async function loadExchange(code, detail, getJson) {
+  try {
+    let values;
+    if (detail.includes('<')) {
+      values = [CUT_SHARES, CUT_REFUND].map((name) => new RegExp(`${name}:</th><td>([\\d.,]+)`).exec(detail)[1]);
+    } else {
+      const [stock, day] = detail.split(',').map((part) => part.trim());
+      const { fields, data } = await getJson(CUT(stock, day));
+      if (stock !== code || data[0][0].trim() !== code) throw new Error(`拿到的是 ${data[0][0]} 的`);
+      values = [CUT_SHARES, CUT_REFUND].map((name) => /^[\d.,]+/.exec(data[0][fields.findIndex((f) => f.startsWith(name))].trim())[0]);
+    }
+    const [shares, refund] = values.map(number);
+    if (!(shares > 0 && shares <= 1000 && refund >= 0)) throw new Error(`看不懂 ${values}`);
+    return [round(shares / 1000), refund];
+  } catch (e) {
+    console.warn(`${code} 的減資明細抓不到，先照參考價算股數：${e.message}`);
     return undefined;
   }
 }
@@ -174,8 +199,17 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
         add('cash', action, round(reference / previous));
         continue;
       }
-      const isSaved = Object.entries(next[key]).some(([date, { [action.code]: saved }]) => date >= action.date && saved?.[0] === previous && saved[2] === reference);
-      const trade = isSaved ? null : await firstTrade(action);
+      const savedOn = Object.keys(next[key]).find((date) => date >= action.date && next[key][date][action.code]?.[0] === previous && next[key][date][action.code][2] === reference);
+      if (action.detail) {
+        const old = next[key][savedOn]?.[action.code];
+        const trade = old ? { date: savedOn, code: action.code, close: old[1] } : await firstTrade(action);
+        if (!trade || old?.[5]) continue;
+        await new Promise((r) => setTimeout(r, waitMs));
+        const exchange = await loadExchange(action.code, action.detail, getJson);
+        add(key, trade, [previous, trade.close, reference, ...(exchange ? [null, null, exchange] : [])]);
+        continue;
+      }
+      const trade = savedOn ? null : await firstTrade(action);
       if (!trade) continue;
       const isListedRights = market === 'TWSE' && key === 'rights';
       if (isListedRights) await new Promise((r) => setTimeout(r, waitMs));

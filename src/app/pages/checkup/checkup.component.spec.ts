@@ -162,7 +162,7 @@ describe('CheckupComponent', () => {
   });
 
   it('配股過：寫出怎麼換算，判斷錯了可以按一下改；改過的記在瀏覽器裡', async () => {
-    const shareChange = { date: '2026/09/02', count: 3, basis: 'BEFORE', price: 2058.33, shares: 3000 } as const;
+    const shareChange = { date: '2026/09/02', count: 3, refund: 0, basis: 'BEFORE', price: 2058.33, shares: 3000 } as const;
     const card = await renderResult({ shareChange, priceNow: 2058.33, lossPrice: 1852.5, lastPrice: 2100, highPrice: 2200, stopPrice: 1870 }, { price: 6175 });
     expect(card).toContain('2026/09/02配股、減資或分割過，買進時的1股是現在的3股。你輸入的6,175元、1,000股是原本的數字，已經換算成約2,058.33元、3,000股來算。');
     expect(card).not.toContain('已經扣掉配息');
@@ -176,7 +176,7 @@ describe('CheckupComponent', () => {
 
   it('沒填日期、更早買的話結論會更糟：在結論下面就說', async () => {
     const card = await renderResult({ isDateGuessed: true, entryDate: '2026/12/24', worseDate: { date: '2026/05/11', verdict: 'OVERDUE' } });
-    expect(card).toContain('沒填日期，先當作2026/12/24買的。如果是2026/05/11或更早買的，結論會變成「早就該賣，下個交易日開盤賣」，請按「修改」填上第一次買進的日期。');
+    expect(card).toContain('沒填日期，先當作2026/12/24買的。如果是更早買的（例如2026/05/11），結論會變成「早就該賣，下個交易日開盤賣」，請按「修改」填上第一次買進的日期。');
   });
 
   it('大盤弱的賣出訊號過了期限：說是過期，不說狀況變了', async () => {

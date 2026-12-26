@@ -248,7 +248,7 @@ describe('股價資料', () => {
   });
 
   it('Yahoo 把今天列成兩列：合成一天，開盤用前面的、收盤用後面的，高低和成交量取最大範圍', () => {
-    const json = chart(steady(40));
+    const json: ReturnType<typeof chart> = JSON.parse(JSON.stringify(chart(steady(40)))); // 開盤、收盤、還原價原本是同一個陣列，要分開
     const [{ timestamp, indicators }] = json.chart.result;
     const [quote] = indicators.quote as Record<string, (number | null)[]>[];
     const add = (list: (number | null)[], value: number | null) => list.push(value);
@@ -258,7 +258,7 @@ describe('股價資料', () => {
     add(quote['high'], 104);
     add(quote['low'], 98);
     add(quote['volume'], 700);
-    if (indicators.adjclose[0].adjclose.length < 41) add(indicators.adjclose[0].adjclose, 103);
+    add(indicators.adjclose[0].adjclose, 103);
     const h = parseYahooChart(mergeSameDay(json))!;
     expect([h.fullDates.length, h.fullDates.at(-1)]).toEqual([40, '2026/12/23']);
     expect([h.opens, h.highs, h.lows, h.closes, h.volumes].map((list) => list.at(-1))).toEqual([100, 104, 98, 103, 1000]);

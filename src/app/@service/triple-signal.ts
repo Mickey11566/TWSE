@@ -99,9 +99,10 @@ export function parseYahooChart(res: any, closedDays: string[] = [], listedOn = 
         low: (q.low?.[i] ?? close) as number,
         volume: (q.volume?.[i] ?? 0) as number,
         hasOpen: q.open?.[i] > 0,
-        rawVolume: (q.rawVolume?.[i] ?? q.volume?.[i] ?? 0) as number, // 這三個是 corporate-actions.ts 算好的
+        rawVolume: (q.rawVolume?.[i] ?? q.volume?.[i] ?? 0) as number, // 這四個是 corporate-actions.ts 算好的
         priceRate: (q.priceRate?.[i] ?? 1) as number,
         shareCount: (q.shareCount?.[i] ?? 1) as number,
+        refund: (q.refund?.[i] ?? 0) as number,
         adjust: close && adjusted?.[i] ? (adjusted[i] as number) / close : 1,
       };
     })
@@ -127,6 +128,7 @@ export function parseYahooChart(res: any, closedDays: string[] = [], listedOn = 
     rawVolumes: bars.map((b) => b.rawVolume),
     priceRates: bars.map((b) => b.priceRate),
     shareCounts: bars.map((b) => b.shareCount),
+    refunds: bars.map((b) => b.refund),
     dates: bars.map((b) => b.date.slice(5).split('/').map(Number).join('/')),
     warned: bars.map((_, i) => warningsAt(i).length > 0),
     volatility: calcVolatility(bars, daily.adjusts),

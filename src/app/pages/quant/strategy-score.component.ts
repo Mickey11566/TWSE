@@ -25,7 +25,7 @@ import type { StrategyScore } from '../../models/quant.model';
     <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
       <p class="text-xs font-semibold text-muted">勝率（已出場 {{ s.trades }} 筆）</p>
       <p class="mt-2 font-mono text-3xl font-extrabold">{{ s.winRate }}</p>
-      <p class="mt-2 text-xs text-muted">平均每筆 <b class="font-mono" [class.price-up]="s.averagePercent.startsWith('+')" [class.price-down]="s.averagePercent.startsWith('-')">{{ s.averagePercent }}</b>。含大盤太恐慌、金額算出來是 0 沒有真的下單的，這些都算沒賺</p>
+      <p class="mt-2 text-xs text-muted">平均每筆 <b class="font-mono" [class.price-up]="s.averagePercent.startsWith('+')" [class.price-down]="s.averagePercent.startsWith('-')">{{ s.averagePercent }}</b>@if (s.strategy !== 'guard') { 。含大盤太恐慌、金額算出來是 0 沒有真的下單的，這些都算沒賺 }</p>
     </article>
     <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
       <p class="text-xs font-semibold text-muted">模擬持股</p>

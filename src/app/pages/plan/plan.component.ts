@@ -33,10 +33,17 @@ const LONG_TERM = [
 ];
 
 /**
- * 估計以後的成績用這組：定案的數字有一部分是挑出來的，所以把 27 個數字同時隨機調整約 25%，取 240 組的中間值
- * previous 是 2026/12/23 以前的版本，用同樣的方法算
+ * 估計以後的成績用這組：定案的規則是看過這段歷史才挑的，直接拿來用會太高。
+ * 規則要不要用、數字用多少都隨機挑，取 sets 組的中間值；2026/12/27 由沒看過這套程式的審查者獨立算的（18.4%、-24.7%）
+ * numbersOnly 只隨機調整數字；withoutBoom 只看 2008～2021 年，沒有 2022 年以後的大漲
  */
-const EXPECTED = { annual: '+24%', drawdown: '-19%', previous: '+20%、-23%', sets: 240 };
+const EXPECTED = {
+  annual: '+18%',
+  drawdown: '-25%',
+  sets: 600,
+  numbersOnly: '+21%、-20%',
+  withoutBoom: { annual: '+14%', drawdown: '-23%', marketAnnual: '+10%', marketDrawdown: '-52%' } satisfies Score,
+};
 
 /** 下單晚了、漏了，會差多少；算法和 plan-text.ts 的 RULE_VALUES 一樣，改規則時要一起重算 */
 const LATE_VALUES = [
