@@ -118,9 +118,9 @@ describe('持股健檢：結論', () => {
     expect(r.notes.join()).toContain('晚上 7 點左右會更新');
   });
 
-  it('列出最近 5 天每天的結論，看得出怎麼變的', () => {
+  it('列出最近 5 天每天的結論，新的在前面，看得出怎麼變的', () => {
     const r = check(history([120, 110, 101, 100, 99, 98], { redDays: [4] }));
-    expect(r.recent.map((d) => [d.close, d.stopPrice, d.verdict])).toEqual([[110, 102, 'HOLD'], [101, 102, 'WAIT'], [100, 102, 'WAIT'], [99, 102, 'SELL'], [98, 102, 'OVERDUE']]);
+    expect(r.recent.map((d) => [d.close, d.stopPrice, d.verdict])).toEqual([[98, 102, 'OVERDUE'], [99, 102, 'SELL'], [100, 102, 'WAIT'], [101, 102, 'WAIT'], [110, 102, 'HOLD']]);
   });
 });
 

@@ -810,13 +810,13 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const date = this.tradesRecalculatedAt() ? null : this.dailyDataDate();
     const day = date ? `下個交易日 ${shortDate(nextTradingDay(date))}` : '下個交易日';
     const holding = [
-      { key: 'X', title: `準備出場：${day}開盤賣出`, trades: list.filter((t) => t.status === 'EXITING') },
+      { key: 'X', title: `準備出場：${day}開盤賣出，入選日新的在上面`, trades: list.filter((t) => t.status === 'EXITING') },
       { key: 'P', title: `待進場：${day}${act}，由上往下優先`, trades: pending },
-      { key: 'W', title: '已跌破出場價：先等收紅再賣', trades: list.filter((t) => t.status === 'WAITING') },
-      { key: 'H', title: '持有中', trades: list.filter((t) => t.status === 'OPEN') },
+      { key: 'W', title: '已跌破出場價：先等收紅再賣，入選日新的在上面', trades: list.filter((t) => t.status === 'WAITING') },
+      { key: 'H', title: '持有中，入選日新的在上面', trades: list.filter((t) => t.status === 'OPEN') },
     ];
     if (filter === 'HOLDING') return this.nonEmptyGroups(holding);
-    return this.nonEmptyGroups([...holding, { key: 'C', title: '已出場', trades: closed }]);
+    return this.nonEmptyGroups([...holding, { key: 'C', title: '已出場，出場日新的在上面', trades: closed }]);
   });
 
   private nonEmptyGroups<T extends { trades: TradeRecord[] }>(groups: T[]): T[] {

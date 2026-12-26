@@ -40,6 +40,7 @@
         }
         @case ("table") {
           @let table = block.table;
+          @if (table.order) { <p class="text-xs text-muted">排序：{{ table.order }}</p> }
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead class="border-b border-[#e8dedd] bg-[#faf6f5] text-xs text-muted">
@@ -74,30 +75,7 @@
             </table>
           </div>
         }
-        @case ("heatmap") {
-          <div class="overflow-x-auto">
-            <table class="w-full min-w-[720px] border-separate border-spacing-0.5 text-center font-mono text-xs">
-              <thead class="text-muted">
-                <tr>
-                  <th class="px-2 py-1.5">年</th>
-                  @for (m of months; track m) { <th class="px-2 py-1.5">{{ m }} 月</th> }
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of block.rows; track row.year) {
-                  <tr>
-                    <th class="px-2 py-1.5 text-body">{{ row.year }}</th>
-                    @for (value of row.months; track $index) {
-                      <td class="rounded px-2 py-1.5 text-[#241c1c]" [style.background]="heatColor(value)">
-                        {{ value === null ? "" : (value > 0 ? "+" : "") + value.toFixed(1) + "%" }}
-                      </td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
+        @case ("heatmap") { <app-month-heatmap [rows]="block.rows" /> }
         @case ("image") {
           <img [src]="assetBase() + block.src" [alt]="block.alt" class="w-full rounded-lg border border-[#ede4e3]" />
         }

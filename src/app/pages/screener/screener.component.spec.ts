@@ -24,8 +24,8 @@ describe('ScreenerComponent', () => {
     app.trades.set([{ ...trade, status: 'PENDING' }, { ...trade, status: 'EXITING' }]);
     const titles = () => app.tradeGroups().map((g) => g.title);
     app.dailyDataDate.set('2026/12/24');
-    expect(titles()).toEqual(['準備出場：下個交易日 12/28（一）開盤賣出', '待進場：下個交易日 12/28（一）收盤買進，由上往下優先']);
+    expect(titles()).toEqual(['準備出場：下個交易日 12/28（一）開盤賣出，入選日新的在上面', '待進場：下個交易日 12/28（一）收盤買進，由上往下優先']);
     app.tradesRecalculatedAt.set('12/28 14:00');
-    expect(titles()[0]).toBe('準備出場：下個交易日開盤賣出');
+    expect(titles()[0]).toBe('準備出場：下個交易日開盤賣出，入選日新的在上面');
   });
 });

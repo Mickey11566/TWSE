@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { catchError, map, of } from 'rxjs';
 import { BLOCK_WARRANT_BASE, BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
+import { newestFirst } from '../../@service/newest-first';
 import { ReportService } from '../../@service/report.service';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { BLOCK_LEGENDS } from '../../shared/legend';
@@ -44,6 +45,7 @@ export class BlockWarrantComponent {
       .load(`${BLOCK_WARRANT_BASE}report.html`)
       .pipe(
         map((r) => r.sections.find((s) => s.title.includes('逐筆明細')) ?? null),
+        map((section) => section && newestFirst(section)),
         catchError(() => of(null)),
       ),
   );

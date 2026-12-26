@@ -6,6 +6,7 @@ import { headingLabel, isShortColumn, legendsOf, lightLabel, STAT_HINTS } from '
 import { LegendComponent } from './legend.component';
 import { InstitutionalRankComponent } from './institutional-rank.component';
 import { LineChartComponent } from './line-chart.component';
+import { MonthHeatmapComponent } from './month-heatmap.component';
 import type { ReportSection, Tone } from '../models/report.model';
 import type { StockInfo } from '../models/stock-info.model';
 
@@ -13,7 +14,7 @@ import type { StockInfo } from '../models/stock-info.model';
 @Component({
   selector: 'app-report-section',
   standalone: true,
-  imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent],
+  imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent, MonthHeatmapComponent],
   host: { class: 'block' },
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './report-section.component.html',
@@ -33,17 +34,9 @@ export class ReportSectionComponent {
   readonly lightLabel = lightLabel;
   readonly stockCodeOf = stockCodeOf;
   readonly yahooUrl = yahooUrl;
-  readonly months = Array.from({ length: 12 }, (_, i) => i + 1);
 
   toneClass(tone: Tone): string {
     return tone ? `price-${tone}` : '';
-  }
-
-  /** 月報酬底色：漲紅跌綠，幅度越大越深（20% 封頂） */
-  heatColor(value: number | null): string {
-    if (value === null) return 'transparent';
-    const alpha = (Math.min(Math.abs(value), 20) / 20) * 0.55;
-    return value >= 0 ? `rgba(194, 63, 45, ${alpha})` : `rgba(22, 128, 95, ${alpha})`;
   }
 
   hasData(): boolean {

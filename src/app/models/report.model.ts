@@ -23,6 +23,8 @@ export interface ReportTable {
   rows: { cells: ReportCell[]; muted: boolean }[];
   /** 每一欄是否為數字（靠右對齊） */
   numeric: boolean[];
+  /** 怎麼排的，例如「出場日新的在上面」；沒有特別意義的不寫 */
+  order?: string;
 }
 
 export interface ReportStat {
@@ -47,6 +49,10 @@ export interface ReportChart {
 export interface HeatmapRow {
   year: string;
   months: (number | null)[];
+  /** 全年報酬 %；沒給就把每個月接起來算 */
+  total?: number;
+  /** 同期 0050 的全年報酬 % */
+  market?: number;
 }
 
 export type ReportBlock =

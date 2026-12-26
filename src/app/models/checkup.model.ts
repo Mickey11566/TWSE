@@ -60,7 +60,7 @@ export interface CheckupResult {
   belowDays: number | null; // 大盤連續在季線下幾天；讀不到大盤資料是 null
   stopIfWarned: number | null; // 如果出現警訊，出場價會提高到多少；不會變就是 null
   stopIfWeak: number | null; // 如果籌碼轉弱，出場價會提高到多少；不會變就是 null
-  recent: CheckupDay[]; // 最近幾天的結論，舊的在前面
+  recent: CheckupDay[]; // 最近幾天的結論，新的在前面
   notes: string[]; // 使用前要注意的事
 }
 

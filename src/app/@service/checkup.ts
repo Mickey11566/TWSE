@@ -228,7 +228,7 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     belowDays: plan?.market.belowDays ?? null,
     stopIfWarned: hasWarning ? null : raisedStop(trailingPercentOf(chip.state, true)),
     stopIfWeak: chip.state === 'WEAK' ? null : raisedStop(trailingPercentOf('WEAK', hasWarning)),
-    recent: days.slice(-RECENT_DAYS),
+    recent: days.slice(-RECENT_DAYS).reverse(),
     notes: buildNotes(input, history, entry, entryPrice, data),
   };
 }

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
-import { PlanComponent } from './plan.component';
+import { PlanComponent, yearRows } from './plan.component';
 import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanRebound, ReboundCandidate, ReboundHolding } from '../../models/plan.model';
 
 const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHolding => ({
@@ -30,6 +30,19 @@ const plan: PlanData = {
   live: { days: 0, percent: 0, marketPercent: 0 },
 };
 
+describe('yearRows', () => {
+  it('每月淨值換成一年一列，最新的年份在最前面；沒有資料的月份是空的', () => {
+    const rows = yearRows([
+      { month: '2025/11', equity: 1.1, market: 1 },
+      { month: '2025/12', equity: 0.99, market: 1.2 },
+      { month: '2026/02', equity: 1.98, market: 0.6 },
+    ]);
+    expect(rows.map((r) => [r.year, Math.round(r.total), Math.round(r.market)])).toEqual([['2026', 100, -50], ['2025', -1, 20]]);
+    expect(rows[1].months.map((m) => m && Math.round(m))).toEqual([...Array(10).fill(null), 10, -10]);
+    expect(rows[0].months.map((m) => m && Math.round(m)).slice(0, 3)).toEqual([null, 100, null]);
+  });
+});
+
 describe('PlanComponent', () => {
   /** 回傳畫面文字，去掉空白方便比對 */
   function render(body: unknown): string {
@@ -50,7 +63,20 @@ describe('PlanComponent', () => {
     expect(text).toContain('開盤賣出要賣的');
     expect(text).toContain('收盤買進要買的2000參考價50，投入總資金的8.3%');
     expect(text).not.toContain('收盤買進排隊的');
-    expect(text).toContain('不買大賺的剩+20.0%');
+    expect(text).toContain('其中大賺的一檔影響很大，不買它剩+20.0%');
+  });
+
+  it('以後大概的成績和這幾年的模擬分開寫，說得出為什麼差很多', () => {
+    const months = [{ month: '2021/12', equity: 1.1, market: 1.05 }, { month: '2022/01', equity: 2.2, market: 1.155 }];
+    const text = render({ ...plan, months });
+    expect(text).toContain('以後大概2021/01起模擬同期0050平均年化報酬+24%+30.0%+20.0%');
+    expect(text).toContain('剛好遇到電子股大漲，所以特別高。光2022年就賺100%。');
+    expect(text).toContain('每月報酬2021/01起模擬');
+    expect(text).toContain('2022+100.0%+10.0%+100.0%2021+10.0%+5.0%+10.0%');
+  });
+
+  it('舊資料沒有每月淨值時，不顯示熱圖', () => {
+    expect(render(plan)).not.toContain('每月報酬');
   });
 
   it('下個交易日除權息的持股和買單，先說清楚不是下跌；還沒到的只標日期', () => {
@@ -262,19 +288,19 @@ describe('PlanComponent', () => {
     expect(text).toContain('26.0%占太多');
   });
 
-  it('列出每條規則拿掉會差多少', () => {
+  it('列出每條規則拿掉會差多少，差最多的在最上面', () => {
     const text = render(plan);
-    expect(text).toContain('挑波動小的（改成隨機挑）少4.4%多5.2%');
-    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.6%少0.5%');
-    expect(text).toContain('急跌反彈單少1.4%一樣');
+    expect(text).toContain('挑波動小的（改成隨機挑）少2.6%多4.6%看大盤季線（季線下也買）少2.1%多9.3%等收紅再賣少1.6%多1.7%');
+    expect(text).toContain('籌碼偏強放寬停利、多買一點少1.0%少0.5%');
+    expect(text).toContain('急跌反彈單少1.1%少0.1%');
   });
 
   it('列出下單晚了、忍不住自己改會差多少', () => {
     const text = render(plan);
-    expect(text).toContain('買單晚1天少0.2%一樣');
-    expect(text).toContain('賣單拖到收盤才賣少1.6%多1.6%');
-    expect(text).toContain('漲20%就先賣少5.7%少0.1%');
-    expect(text).toContain('跌破出場價不賣，再看10天少2.2%多4.7%');
+    expect(text).toContain('買單晚1天少0.1%少0.2%');
+    expect(text).toContain('賣單拖到收盤才賣少1.8%多1.7%買單、賣單都晚1天少0.7%多0.9%');
+    expect(text).toContain('漲20%就先賣少5.4%少0.3%');
+    expect(text).toContain('跌破出場價不賣，再看10天少2.1%多4.4%');
   });
 
   it('規則定案後的成績另外列出；第一天還沒有資料', () => {

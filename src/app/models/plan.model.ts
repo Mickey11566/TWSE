@@ -184,6 +184,13 @@ export interface PlanBook {
   changed: StopChange[]; // 平常是空的
 }
 
+/** 某個月最後一個交易日的總資金和 0050（含息），都以回測第一天為 1 */
+export interface PlanMonth {
+  month: string; // YYYY/MM
+  equity: number;
+  market: number;
+}
+
 /** 每日排程算好的操作單（scripts/plan.mjs 產生） */
 export interface PlanData {
   generatedAt: string;
@@ -207,6 +214,7 @@ export interface PlanData {
     best: { code: string; name: string; returnPercent: number; annualWithout: number } | null;
   };
   marketStats: PlanStats; // 同期 0050 買進持有（含息）
+  months?: PlanMonth[]; // 由舊到新，最後一個月算到 dataDate；舊資料沒有
   live: { days: number; percent: number; marketPercent: number }; // 規則定案後的交易日數、累積報酬、同期 0050
   book?: PlanBook; // 舊資料沒有
 }

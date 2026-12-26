@@ -1,3 +1,4 @@
+import { newestFirst } from './newest-first';
 import { cellText } from './report-parser';
 import type { Report, ReportBlock, ReportSection, ReportTable, TextRun, Tone } from '../models/report.model';
 
@@ -19,14 +20,14 @@ export function reportDate(report: Report): string {
 }
 
 /**
- * 補上容易誤會的說明：執行單是「訊號」不是持股，交易紀錄是「模擬」不是真的下單。
- * 只改顯示的文字，不動報表的數字
+ * 補上容易誤會的說明：執行單是「訊號」不是持股，交易紀錄是「模擬」不是真的下單；有日期的表格改成新的在上面。
+ * 只改顯示的文字和順序，不動報表的數字
  */
 export function clarifyReport(report: Report): Report {
   const date = reportDate(report);
   const accounts = simulatedAccounts(report, date);
   const hasHoldings = holdingsOf(report) !== null;
-  return { ...report, sections: report.sections.map((s) => clarifySection(s, date, accounts, hasHoldings)) };
+  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection(s, date, accounts, hasHoldings))) };
 }
 
 function clarifySection(

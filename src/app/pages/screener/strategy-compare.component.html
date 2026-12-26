@@ -10,7 +10,7 @@
       和 0050 比：年化{{ me.annualPercent >= market.annualPercent ? "較高" : "較低" }}，最大回撤{{ me.maxDrawdownPercent >= market.maxDrawdownPercent ? "較小" : "較大" }}。
     }
   </p>
-  <p class="mt-1 text-xs text-muted">{{ data().months[0] }} ～ {{ data().months.at(-1) }}，只比完整月份</p>
+  <p class="mt-1 text-xs text-muted">{{ data().months[0] }} ～ {{ data().months.at(-1) }}，只比完整月份。排序：平均每筆高的在上面</p>
 
   <div class="mt-3 overflow-x-auto">
     <table class="w-full text-xs">

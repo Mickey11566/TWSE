@@ -60,6 +60,7 @@
         <p class="text-sm" role="status">
           @if (summary(); as s) {
             已檢查 <b>{{ s.total }}</b> 檔：續抱 <b>{{ s.hold }}</b>、等收紅 <b>{{ s.wait }}</b>、該賣 <b>{{ s.sell }}</b>。
+            @if (entries().length > 1) { 該賣的排在最上面。 }
             @if (s.total) { 帳面合計 <b class="font-mono" [class]="tone(s.profit)">{{ signed(s.profit) }}{{ s.profit | number: "1.0-0" }}</b> 元 }
           }
         </p>
@@ -141,14 +142,14 @@
                 </ul>
               </section>
               <section>
-                <h3 class="text-sm font-bold text-[#4a1c1c]">最近 {{ r.recent.length }} 天的結論</h3>
+                <h3 class="text-sm font-bold text-[#4a1c1c]">最近 {{ r.recent.length }} 天的結論<span class="ml-1.5 text-xs font-normal text-muted">新的在上面</span></h3>
                 <table class="mt-1.5 w-full text-xs">
                   <thead class="text-muted">
                     <tr><th class="py-1 text-left font-semibold">日期</th><th class="text-right font-semibold">收盤</th><th class="text-right font-semibold">出場價</th><th class="pl-3 text-left font-semibold">結論</th></tr>
                   </thead>
                   <tbody>
                     @for (day of r.recent; track day.date) {
-                      <tr class="border-t border-[#f2e9e8]" [class.font-bold]="$last">
+                      <tr class="border-t border-[#f2e9e8]" [class.font-bold]="$first">
                         <td class="py-1 font-mono">{{ day.date.slice(5) }}</td>
                         <td class="text-right font-mono">{{ day.close | number: "1.0-2" }}</td>
                         <td class="text-right font-mono">{{ day.stopPrice | number: "1.0-2" }}</td>

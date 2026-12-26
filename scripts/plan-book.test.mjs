@@ -58,6 +58,19 @@ test('同一天重算一次：持股不變，明天要做的事用最新的資�
   assert.deepEqual(again, first);
 });
 
+test('每月報酬：算過的月份不會被改寫，只往下接；上次公布的沒有每月淨值就從頭補', () => {
+  const before = follow(296, 312);
+  const fixed = stocks.map((s) => (s.code === '101' ? { ...s, history: history(closesOf(280, 0.8), 2) } : s)); // 更早以前的股價被修正過
+  const after = planOn(313, before, fixed);
+  assert.deepEqual(after.months.slice(0, -1), before.months.slice(0, -1));
+  assert.notDeepEqual(planOn(313, null, fixed).months.slice(0, -1), before.months.slice(0, -1));
+  const { months, ...old } = before;
+  assert.deepEqual(planOn(313, old).months, planOn(313, before).months);
+  // 最後一個月算到最新一天，0050 接起來等於累積報酬
+  assert.equal(months.at(-1).month, fullDates[311].slice(0, 7));
+  assert.equal(Number(((months.at(-1).market - 1) * 100).toFixed(1)), before.marketStats.totalPercent);
+});
+
 test('以前買過、已經賣掉的股票下市：持股和歷史紀錄都不變', () => {
   const before = follow(296, 312);
   const left = stocks.filter((s) => s.code !== '105');

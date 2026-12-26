@@ -10,21 +10,23 @@ import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { PRICE_WARNING } from '../../@service/triple-signal';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
+import { MonthHeatmapComponent } from '../../shared/month-heatmap.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { CHIP_NAMES, IMPULSE_VALUES, RULE_VALUES, chipDetail, chipTone, priceTone, signed, warningText } from '../../shared/plan-text';
 import { StockLinkComponent } from '../../shared/stock-link.component';
-import type { PlanCandidate, PlanData, PlanHolding, PlanTradeReason } from '../../models/plan.model';
+import type { PlanCandidate, PlanData, PlanHolding, PlanMonth, PlanTradeReason } from '../../models/plan.model';
+import type { HeatmapRow } from '../../models/report.model';
 
-/** 長期驗證成績：2026/12/24 用上市電子股 19 年股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
+/** 長期驗證成績：上市電子股 2008～2026 年，2026/12/26 用證交所公布的股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
-  { name: '操作單（這一頁）', annual: '+27.0%', drawdown: '-19%', isMine: true },
-  { name: '操作單，不做急跌反彈單', annual: '+25.5%', drawdown: '-19%', isMine: false },
-  { name: '操作單，跌破隔天就賣、不看警訊', annual: '+23.3%', drawdown: '-19%', isMine: false },
-  { name: '操作單，不看籌碼', annual: '+24.7%', drawdown: '-21%', isMine: false },
-  { name: '操作單，連電信三雄也買', annual: '+26.3%', drawdown: '-16%', isMine: false },
-  { name: '台股雷達三條件', annual: '+18.3%', drawdown: '-19%', isMine: false },
-  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+16.7%', drawdown: '-21%', isMine: false },
-  { name: '大盤（0050，2010 年前用加權指數）', annual: '+12.8%', drawdown: '-56%', isMine: false },
+  { name: '操作單（這一頁）', annual: '+25.7%', drawdown: '-19%', isMine: true },
+  { name: '操作單，不做急跌反彈單', annual: '+24.5%', drawdown: '-19%', isMine: false },
+  { name: '操作單，跌破隔天就賣、不看警訊', annual: '+22.4%', drawdown: '-22%', isMine: false },
+  { name: '操作單，不看籌碼', annual: '+23.5%', drawdown: '-22%', isMine: false },
+  { name: '操作單，連電信三雄也買', annual: '+24.9%', drawdown: '-17%', isMine: false },
+  { name: '台股雷達三條件', annual: '+18.0%', drawdown: '-21%', isMine: false },
+  { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.4%', drawdown: '-22%', isMine: false },
+  { name: '大盤（0050）', annual: '+13.0%', drawdown: '-56%', isMine: false },
 ];
 
 /**
@@ -35,27 +37,47 @@ const EXPECTED = { annual: '+24%', drawdown: '-19%', previous: '+20%、-23%', se
 
 /** 下單晚了、漏了，會差多少；算法和 plan-text.ts 的 RULE_VALUES 一樣，改規則時要一起重算 */
 const LATE_VALUES = [
-  { name: '買單晚 1 天', annual: -0.2, drawdown: 0 },
-  { name: '買單、賣單都晚 1 天', annual: -0.9, drawdown: 1 },
-  { name: '賣單拖到收盤才賣', annual: -1.6, drawdown: 1.6 },
-  { name: '漏掉三成的買單', annual: -0.8, drawdown: 0.5 },
-  { name: '每檔買一樣多，不照建議資金', annual: -1, drawdown: 0.3 },
+  { name: '買單晚 1 天', annual: -0.1, drawdown: -0.2 },
+  { name: '買單、賣單都晚 1 天', annual: -0.7, drawdown: 0.9 },
+  { name: '賣單拖到收盤才賣', annual: -1.8, drawdown: 1.7 },
+  { name: '漏掉三成的買單', annual: -0.7, drawdown: 0.4 },
+  { name: '每檔買一樣多，不照建議資金', annual: -0.6, drawdown: 0.5 },
 ];
+
+/** 年化差最多的排最上面 */
+const biggestFirst = <T extends { annual: number }>(rows: T[]) => [...rows].sort((a, b) => a.annual - b.annual);
 
 /** 1234.5 → 1,234.5 */
 const comma = (value: number) => value.toLocaleString('en-US');
 
 /** 最差會遇到什麼：同一份 19 年回測，改規則時要一起重算 */
-const WORST = { months: 14, period: '2018/06～2019/08', losingYears: 2, years: 19, worst12Months: '-12%', losingStreak: 10, worstDay: '-8.1%', worstDrawdown: '-23%', worstTrade: '-28%' };
+const WORST = { months: 17, period: '2017/11～2019/04', losingYears: 3, years: 19, worst12Months: '-13%', losingStreak: 11, worstDay: '-8.0%', worstDrawdown: '-24%', worstTrade: '-28%' };
 
 const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿', DELISTED: '下市' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
+
+/** 每個月底的總資金 → 一年一列的月報酬 %，最新的年份在最前面 */
+export function yearRows(months: PlanMonth[]): (HeatmapRow & { total: number; market: number })[] {
+  const percent = (now: number, before: number) => (now / before - 1) * 100;
+  const start = { month: '', equity: 1, market: 1 };
+  const years = [...new Set(months.map((m) => m.month.slice(0, 4)))];
+  return years
+    .map((year) => {
+      const first = months.findIndex((m) => m.month.startsWith(year));
+      const list = months.filter((m) => m.month.startsWith(year));
+      const [before, last] = [months[first - 1] ?? start, list.at(-1)!];
+      const values = Array<number | null>(12).fill(null);
+      list.forEach((m, i) => (values[Number(m.month.slice(5)) - 1] = percent(m.equity, (list[i - 1] ?? before).equity)));
+      return { year, months: values, total: percent(last.equity, before.equity), market: percent(last.market, before.market) };
+    })
+    .reverse();
+}
 
 /** 操作單：照規則每天要買什麼、賣什麼，以及一份從空手開始的模擬持股 */
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, PageHeaderComponent, StockLinkComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, MonthHeatmapComponent, PageHeaderComponent, StockLinkComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
   host: { '(document:visibilitychange)': 'refreshNow()' },
@@ -76,9 +98,9 @@ export class PlanComponent {
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
-  readonly ruleValues = Object.values(RULE_VALUES);
-  readonly lateValues = LATE_VALUES;
-  readonly impulseValues = Object.values(IMPULSE_VALUES);
+  readonly ruleValues = biggestFirst(Object.values(RULE_VALUES));
+  readonly lateValues = biggestFirst(LATE_VALUES);
+  readonly impulseValues = biggestFirst(Object.values(IMPULSE_VALUES));
   readonly worst = WORST;
   readonly exitReasons = EXIT_REASONS;
   readonly actions = ACTIONS;
@@ -115,6 +137,14 @@ export class PlanComponent {
     const plan = this.data();
     return !!plan && isChipStale(plan.chipDate ?? null, plan.dataDate);
   });
+
+  /** 模擬持股，買進日新的在上面；同一天買的照原本的順序 */
+  readonly holdings = computed(() => [...(this.data()?.holdings ?? [])].sort((a, b) => b.entryDate.localeCompare(a.entryDate)));
+
+  /** 每月報酬；舊資料沒有就不顯示 */
+  readonly years = computed(() => yearRows(this.data()?.months ?? []));
+  /** 賺最多的那一年，用來說明模擬成績為什麼特別高 */
+  readonly bestYear = computed(() => [...this.years()].sort((a, b) => b.total - a.total)[0]);
 
   /** 下個交易日開盤要賣、要買的 */
   readonly sells = computed(() => this.data()?.holdings.filter((h) => h.exitReason) ?? []);

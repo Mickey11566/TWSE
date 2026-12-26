@@ -104,7 +104,7 @@ describe('CheckupComponent', () => {
     await render([holding('5274', '信驊'), holding('1519', '華城'), holding('2603', '長榮')]);
     expect(checked.length).toBe(3);
     expect([...element().querySelectorAll('article')].map((e) => e.id)).toEqual(['checkup-2603', 'checkup-1519', 'checkup-5274']);
-    expect(text('section[aria-label=健檢總結]')).toContain('已檢查2檔：續抱1、等收紅0、該賣1。帳面合計+14,327元');
+    expect(text('section[aria-label=健檢總結]')).toContain('已檢查2檔：續抱1、等收紅0、該賣1。該賣的排在最上面。帳面合計+14,327元');
     expect(text('#checkup-5274')).toContain('抓不到這檔的股價');
   });
 

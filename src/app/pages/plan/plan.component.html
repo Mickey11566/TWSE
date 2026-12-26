@@ -102,7 +102,7 @@
                 <li>大家恐慌賣出時，跌最深的股票常常先反彈。最多 {{ rules.rebound.slots }} 檔，每檔總資金的 {{ rules.rebound.sizePercent }}%。</li>
                 <li>買進那天算第 1 天，第 {{ rules.rebound.holdDays }} 天收盤後，<b>隔天開盤就賣</b>。中間不停損，也不續抱。</li>
                 <li><b>開盤就買</b>，等到收盤才買成績會變差。開盤就漲停買不到，改買下一檔；開盤就跌停賣不掉，隔天再賣。</li>
-                <li>風險高：{{ d.startDate.slice(0, 4) }} 年以後做過 {{ r.stats.trades }} 筆，平均 {{ signed(r.stats.averagePercent) }}{{ r.stats.averagePercent }}%、勝率 {{ r.stats.winRate | number: "1.0-0" }}%，但 19 年裡最差的一筆賠了三成。不想做就跳過。</li>
+                <li>風險高：{{ d.startDate.slice(0, 4) }} 年以後做過 {{ r.stats.trades }} 筆，平均 {{ signed(r.stats.averagePercent) }}{{ r.stats.averagePercent }}%、勝率 {{ r.stats.winRate | number: "1.0-0" }}%，但 19 年裡最差的一筆賠了快三成。不想做就跳過。</li>
               </ul>
             </div>
             <div class="overflow-x-auto">
@@ -148,23 +148,40 @@
         }
       }
 
-      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
-          <p class="text-xs font-semibold text-muted">平均年化報酬（{{ d.startDate.slice(0, 7) }} 起回測）</p>
-          <p class="mt-2 font-mono text-3xl font-extrabold" [class]="tone(d.stats.annualPercent)">{{ signed(d.stats.annualPercent) }}{{ d.stats.annualPercent | number: "1.1-1" }}%</p>
-          <p class="mt-2 text-xs text-muted">
-            同期 0050 {{ signed(d.marketStats.annualPercent) }}{{ d.marketStats.annualPercent | number: "1.1-1" }}%
-            @if (d.stats.best; as best) { · 不買{{ best.name }}剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}% }
-            <br /><b>長期約 {{ expected.annual }}，以這個為準</b>
-          </p>
-        </article>
-        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
-          <p class="text-xs font-semibold text-muted">最大回撤（{{ d.startDate.slice(0, 7) }} 起回測）</p>
-          <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.stats.maxDrawdownPercent | number: "1.1-1" }}%</p>
-          <p class="mt-2 text-xs text-muted">
-            從最高點最多跌多少 · 同期 0050 {{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%
-            <br /><b>長期約 {{ expected.drawdown }}，以這個為準</b>
-          </p>
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[3fr_1fr]">
+        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs sm:col-span-2 lg:col-span-1 lg:row-span-2">
+          <h2 class="text-sm font-bold text-[#4a1c1c]">成績：要估計以後，看<span class="rounded bg-[#fbe9e6] px-1.5 py-0.5 text-[#b82e1f]">以後大概</span>這一欄</h2>
+          <table class="mt-3 w-full text-right">
+            <thead class="text-xs text-muted">
+              <tr>
+                <th class="pb-1 text-left font-semibold"></th>
+                <th class="rounded-t bg-[#fdf4f2] px-2 pt-1.5 pb-1 font-bold text-[#4a1c1c]">以後大概</th>
+                <th class="px-2 pb-1 font-semibold">{{ d.startDate.slice(0, 7) }} 起模擬</th>
+                <th class="pb-1 font-semibold">同期 0050</th>
+              </tr>
+            </thead>
+            <tbody class="font-mono">
+              <tr>
+                <th class="py-1.5 text-left font-sans text-xs font-semibold text-body">平均年化報酬</th>
+                <td class="bg-[#fdf4f2] px-2 text-3xl font-extrabold price-up">{{ expected.annual }}</td>
+                <td class="px-2 text-lg font-bold">{{ signed(d.stats.annualPercent) }}{{ d.stats.annualPercent | number: "1.1-1" }}%</td>
+                <td class="text-lg text-muted">{{ signed(d.marketStats.annualPercent) }}{{ d.marketStats.annualPercent | number: "1.1-1" }}%</td>
+              </tr>
+              <tr>
+                <th class="py-1.5 text-left font-sans text-xs font-semibold text-body" title="總資金從最高點最多跌多少">最大回撤</th>
+                <td class="rounded-b bg-[#fdf4f2] px-2 text-3xl font-extrabold">{{ expected.drawdown }}</td>
+                <td class="px-2 text-lg font-bold">{{ d.stats.maxDrawdownPercent | number: "1.1-1" }}%</td>
+                <td class="text-lg text-muted">{{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%</td>
+              </tr>
+            </tbody>
+          </table>
+          <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-body">
+            <li><b>以後大概</b>：用 2008～2026 年共 19 年估的，包含金融海嘯和盤整的年份。</li>
+            <li>
+              <b>{{ d.startDate.slice(0, 7) }} 起模擬</b>：剛好遇到電子股大漲，所以特別高。@if (bestYear(); as best) { 光 {{ best.year }} 年就{{ best.total < 0 ? "賠" : "賺" }} {{ best.total < 0 ? -best.total : (best.total | number: "1.0-0") }}%。 }
+              @if (d.stats.best; as best) { 其中{{ best.name }}一檔影響很大，不買它剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}%。 }
+            </li>
+          </ul>
         </article>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-muted">勝率（已出場 {{ d.closed.length }} 筆）</p>
@@ -180,6 +197,17 @@
           <p class="mt-2 text-xs text-muted">現金 {{ d.cashPercent | number: "1.0-0" }}%@if (d.rebound?.holdings?.length; as count) {，另有反彈單 {{ count }} 檔 }</p>
         </article>
       </section>
+
+      @if (years().length) {
+        <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
+          <h2 class="text-sm font-bold text-[#4a1c1c]">每月報酬<span class="ml-2 text-xs font-normal text-muted">{{ d.startDate.slice(0, 7) }} 起模擬，和同期 0050 比；最新的年份在上面</span></h2>
+          <app-month-heatmap class="mt-3" [rows]="years()" />
+          <p class="mt-2 text-xs leading-relaxed text-muted">
+            紅底是賺、綠底是賠，顏色越深幅度越大（20% 以上同色）；最後一個月算到 {{ d.dataDate }}。
+            這張表是每一筆都照單買到的結果；上面的 {{ signed(d.stats.annualPercent) }}{{ d.stats.annualPercent | number: "1.1-1" }}% 假設有 15% 的買單沒買到，所以會和這張表接起來的不一樣。
+          </p>
+        </section>
+      }
 
       @if (d.live; as live) {
         <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 text-sm shadow-xs">
@@ -262,7 +290,7 @@
               @if (d.candidates[0]; as first) {
                 <li><b>例如{{ first.name }}</b>：{{ sizingExample(first) }}。</li>
               }
-              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化少約 2%，回撤多 2%。但不要集中在少數幾檔：只買 3 檔，回撤會從 -19% 變成 -24%。</li>
+              <li><b>不想算也可以</b>：每檔都買 {{ unitPercent | number: "1.1-1" }}%，長期年化少約 1%，回撤多約 1%。但不要集中在少數幾檔：只買 3 檔，回撤平均多 9%，大約 -28%。</li>
             </ul>
           </div>
         </div>
@@ -313,14 +341,14 @@
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <div class="border-b border-[#e8dedd] p-4">
           <h2 class="text-sm font-bold text-[#4a1c1c]">模擬持股</h2>
-          <p class="mt-1 text-xs text-muted">從 {{ d.startDate }} 空手開始，每天照規則操作的結果。這些是之前就該買的，現在不要追。</p>
+          <p class="mt-1 text-xs text-muted">從 {{ d.startDate }} 空手開始，每天照規則操作的結果。這些是之前就該買的，現在不要追。排序：買進日新的在上面。</p>
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
             <h3 class="font-bold text-[#4a1c1c]">判斷基準</h3>
             <ul class="mt-1 list-disc space-y-0.5 pl-4">
               <li><b>只看收盤價</b>，盤中碰到不算。收盤跌破出場價，<b>先等到收紅那天</b>（收盤高於開盤），隔天開盤再賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
               <li><b>出場價</b>用兩個裡面較高的：買進價 × {{ stopLossRate }}（停損 {{ rules.stopLossPercent }}%），或從買進後最高收盤價回落 {{ rules.trailingPercent }}%。只升不降，除息時才會扣掉股利。</li>
               <li><b>回落幾 % 看籌碼</b>：偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，讓它繼續漲；偏弱縮到 {{ rules.chip.weakTrailingPercent }}%，早點保住獲利。有警訊再少 {{ rules.warning.tightenPercent }}%。</li>
-              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 27% 降到 19%～22%。</li>
+              <li><b>沒有固定停利價</b>：回測過漲 20% 或 30% 就賣，會大漲的股票太早賣掉，長期年化從 26% 降到 18%～22%。</li>
               <li><b>單一股票占太多</b>：漲到總資金的 {{ rules.maxWeightPercent }}% 以上，可以賣到剩 {{ rules.maxWeightPercent }}%。回測年化幾乎不變，但一檔出事時傷害較小（最多曾占到 50%）。</li>
             </ul>
           </div>
@@ -340,7 +368,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (h of d.holdings; track h.code) {
+                @for (h of holdings(); track h.code) {
                   <tr class="border-t border-[#f2e9e8]">
                     <td class="px-4 py-2.5">
                       <app-stock-link [code]="h.code" [name]="h.name" />
@@ -406,7 +434,7 @@
       </section>
 
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
-        <h2 class="border-b border-[#e8dedd] p-4 text-sm font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，新的在前面</span></h2>
+        <h2 class="border-b border-[#e8dedd] p-4 text-sm font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，賣出日新的在上面</span></h2>
         <p class="px-4 py-3 text-xs text-muted">有些股票後來減資或配股，買賣價已經換算成現在的水準，會和當天的報價不同；報酬不受影響。</p>
         <div class="overflow-x-auto">
           <table class="w-full whitespace-nowrap text-sm">
@@ -492,8 +520,8 @@
           <p class="mt-2">
             <b>估計以後的成績，請用年化 {{ expected.annual }}、回撤 {{ expected.drawdown }}。</b>上面的表是定案的數字，有一部分是挑出來的。把規則裡的 27 個數字同時隨機調整約 25%，{{ expected.sets }} 組的中間值就是這組；2026/12/23 以前的版本用同樣方法算是 {{ expected.previous }}。
           </p>
-          <p class="mt-1"><b>換成別的市場也成立</b>：上櫃、非電子、2001～2007 年台股、韓國、日本、美國、香港共 10 組股票，新規則比 2026/12/23 以前的版本，9 組年化變高、10 組回撤變小。最後才拿來檢查、完全沒看過的香港，年化多 0.6%、回撤少 0.9%。</p>
-          <p class="mt-1 text-muted">含股利、已扣手續費和稅，滑價依成交額抓單邊 0.1%～0.5%，回撤用每日淨值算。這是 2026/12/24 的研究結果，不會每天更新。</p>
+          <p class="mt-1"><b>換成別的市場也成立</b>（這段用 Yahoo 的股價算）：上櫃、非電子、2001～2007 年台股、韓國、日本、美國、香港共 10 組股票，新規則比 2026/12/23 以前的版本，9 組年化變高、10 組回撤變小。最後才拿來檢查、完全沒看過的香港，年化多 0.6%、回撤少 0.9%。</p>
+          <p class="mt-1 text-muted">含股利、已扣手續費和稅，滑價依成交額抓單邊 0.1%～0.5%，回撤用每日淨值算。2026/12/26 改用證交所公布的股價重算，不會每天更新。</p>
         </details>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
@@ -536,7 +564,7 @@
               }
             </tbody>
           </table>
-          <p class="mt-2 text-muted">把規則裡的數字隨機調整 60 組，取平均。</p>
+          <p class="mt-2 text-muted">排序：年化差最多的在上面。把規則裡的數字隨機調整 240 組，取平均。</p>
         </ng-template>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body" open>
@@ -546,7 +574,7 @@
             <li>{{ worst.years }} 年裡有 <b>{{ worst.losingYears }} 年賠錢</b>；最差的連續 12 個月是 {{ worst.worst12Months }}。</li>
             <li>最多<b>連賠 {{ worst.losingStreak }} 筆</b>，單日最多跌 {{ worst.worstDay }}，單筆最多賠 {{ worst.worstTrade }}。</li>
             <li>總資金從最高點<b>跌超過 {{ rules.checkDrawdownPercent }}%，先停下來</b>檢查規則是不是失效了；回測最差是 {{ worst.worstDrawdown }}。</li>
-            <li><b>以後大概會遇到什麼</b>：把過去每天的漲跌，60 天一段隨機重排 2 萬次（年化先調低到 {{ expected.annual }}），任一年賠錢的機率約 12%；5 年內回撤超過 20% 的機率約 34%，超過 30% 約 3%。</li>
+            <li><b>以後大概會遇到什麼</b>：把過去每天的漲跌，60 天一段隨機重排 2 萬次（年化先調低到 {{ expected.annual }}），任一年賠錢的機率約 13%；5 年內回撤超過 20% 的機率約 29%，超過 30% 約 2%。</li>
           </ul>
         </details>
 
@@ -554,11 +582,11 @@
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼大盤急跌時要買跌最深的（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>原因</b>：急跌時很多人被迫賣（例如融資追繳），價格跌過頭，幾天內常常彈回來一些。這時大盤在季線下，資金本來就閒著。</li>
-            <li><b>成績</b>：年化從 {{ longTerm[1].annual }} 變 {{ longTerm[0].annual }}，最大回撤一樣是 {{ longTerm[0].drawdown }}，最久沒有創新高從 15 個月縮短到 {{ worst.months }} 個月。四個年代的年化都變高。</li>
-            <li><b>不只是大盤反彈</b>：同樣的日子改買隨機的股票、強勢股或權值股，年化只多 0.2%～0.4%，回撤還大 2%～3%。</li>
-            <li><b>有算進下市的公司</b>：用證交所當年的完整名單重算，276 筆平均 +5.9%、勝率 70%；只算現在還上市的是 +5.7%，差不多。</li>
-            <li><b>不靠特定數字</b>：跌幅、檔數、金額、抱幾天換 72 種，年化全部變高；抱 5 天比抱 3 天多賺一點。每檔只投入 {{ rules.rebound.sizePercent }}% 是為了不放大回撤：買到 8%，年化再多 1%，但回撤平均也多 0.5%。上櫃、韓國、日本、美國電子股的年化也都變高。</li>
-            <li><b>限制</b>：19 年只觸發 24 次，最久隔了快 4 年。最多連賠 4 筆，最差一筆賠近三成。用在上市非電子股，回撤會多 2%。</li>
+            <li><b>成績</b>：年化從 {{ longTerm[1].annual }} 變 {{ longTerm[0].annual }}，最大回撤一樣是 {{ longTerm[0].drawdown }}。四個年代的年化都變高；規則的數字隨機調整 240 組，年化也全部變高。</li>
+            <li><b>不只是大盤反彈</b>：同樣的日子改買隨機的股票、強勢股或權值股，年化只多 0%～0.5%，回撤還大 0.7%～2%。</li>
+            <li><b>有算進下市的公司</b>：用證交所當年的完整名單重算，269 筆平均 +5.7%、勝率 70%；只算現在還上市的是 +5.5%，差不多。</li>
+            <li><b>不靠特定數字</b>：跌幅、檔數、金額、抱幾天換 72 種，年化全部變高；抱 5 天比抱 3 天多賺一點。每檔只投入 {{ rules.rebound.sizePercent }}% 是為了不放大回撤：買到 8%，年化再多 0.6%，但回撤平均也多 0.6%。上櫃、韓國、日本、美國電子股的年化也都變高。</li>
+            <li><b>限制</b>：19 年只觸發 25 次，最久隔了快 4 年。最多連賠 4 筆，最差一筆賠近三成。用在上市非電子股，回撤會多 2%。</li>
           </ul>
         </details>
 
@@ -566,7 +594,7 @@
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼跌破後要等收紅再賣（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>原因</b>：跌破出場價那天，大家一起賣，常常跌過頭；晚一兩天，等有人接手再賣，價格通常比較好。</li>
-            <li><b>成績</b>：把全部規則的數字隨機調整 60 組，加上這條後，年化平均多 1.6%、回撤少 1.8%；87% 年化變高、90% 回撤變小。</li>
+            <li><b>成績</b>：把全部規則的數字隨機調整 240 組，加上這條後，年化平均多 1.6%、回撤少 1.7%；87% 年化變高、85% 回撤變小。</li>
             <li><b>沒看過的資料也有效</b>：2001～2007 年的上市電子股，年化從 17.8% 變 21.5%，回撤從 -26% 變 -23%。韓國電子股年化也變高，但回撤沒有變小；日本幾乎沒差。</li>
             <li><b>最多等幾天</b>：等 {{ rules.exitWaitDays }} 天比等 3 天好，9 組市場有 8 組年化變高；再等更久差不多。</li>
             <li><b>限制</b>：2022 年以後用這條，年化反而少一點，好處主要在其他年代。等的時候也可能繼續跌，最差的一筆從 -25% 變 -28%。</li>
@@ -577,7 +605,7 @@
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼有警訊要縮緊停利（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>原因</b>：營收開始衰退、漲太多、有人大量賣，都是股票要轉弱的前兆，早一點賣可以少吐回獲利。</li>
-            <li><b>成績</b>：把全部規則的數字隨機調整 240 組，加上這條後，年化平均多 0.9%、回撤少 0.8%，75% 的組合年化變高。</li>
+            <li><b>成績</b>：把全部規則的數字隨機調整 240 組，加上這條後，年化平均多 1.3%、回撤少 1.6%，85% 的組合年化變高。</li>
             <li><b>換股票也有效</b>：上市非電子、上櫃電子、上櫃非電子，年化多 0.4%～0.6%、回撤少 1.7%～2.7%。</li>
             <li><b>不是運氣</b>：把別檔股票的警訊套過來重做 12 次，年化 12 次都變差。</li>
             <li><b>限制</b>：沒有營收資料、只看股價的市場（2001～2007 年台股、韓國、日本、美國），效果大約打平。</li>
@@ -588,7 +616,7 @@
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">為什麼大盤弱時要先賣賠錢的（2008～2026 年回測）</summary>
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>原因</b>：大盤跌破季線兩週還站不回去，手上還在賠的股票很難自己好起來，早點賣掉把錢留下來。賺錢的續抱，讓強勢股有機會撐過去。</li>
-            <li><b>成績</b>：把全部規則的數字隨機調整 60 組，加上這條後，年化平均多 0.6%、回撤少 0.6%。改成滿 8～20 天也都變好。</li>
+            <li><b>成績</b>：把全部規則的數字隨機調整 240 組，加上這條後，年化平均多 0.5%、回撤少 0.8%。改成滿 8～20 天也都變好。</li>
             <li><b>換市場</b>：另外 8 組（上櫃、非電子、2001～2007 年台股、日本、美國、韓國）裡，6 組回撤變小、5 組年化變高；上櫃電子兩項都差一點，韓國年化少 0.5%。</li>
           </ul>
         </details>
@@ -599,14 +627,14 @@
             <li><b>成績</b>：年化從 {{ longTerm[3].annual }} 變 {{ longTerm[0].annual }}，最大回撤從 {{ longTerm[3].drawdown }} 縮小到 {{ longTerm[0].drawdown }}。</li>
             <li><b>原因</b>：抱著的股票，融資使用率越高，之後表現越差；法人持續買的，比較會續漲。</li>
             <li><b>不是運氣</b>：把別檔股票的籌碼套過來重做 20 次，年化和回撤全部輸給真的。</li>
-            <li><b>不靠特定數字</b>：把全部規則的數字隨機調整 120 組，有看籌碼的，90% 年化比較高、63% 回撤比較小。最有用的是「偏弱就縮緊」；偏強放寬、多買 1.3 倍只是多一點報酬、也多一點風險。</li>
+            <li><b>不靠特定數字</b>：把全部規則的數字隨機調整 240 組，有看籌碼的，88% 年化比較高，平均多 1.8%；回撤平均沒有差別。「偏弱就縮緊」會讓回撤變小，偏強放寬、多買 1.3 倍則是多一點報酬、也多一點風險。</li>
             <li><b>限制</b>：拿上櫃股票來試，年化也變好，但回撤有時會變大。</li>
           </ul>
         </details>
 
         <details class="mt-3 border-t border-[#ede4e3] pt-3 text-xs text-body">
           <summary class="font-semibold text-[#4a1c1c] hover:opacity-70">試過但沒採用的方法</summary>
-          <p class="mt-2">標準是年化提高、回撤也縮小，而且換數字、換一群股票也成立。</p>
+          <p class="mt-2">標準是年化提高、回撤也縮小，而且換數字、換一群股票也成立。這一段是 2026/12/24 用 Yahoo 的股價算的。</p>
           <ul class="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed">
             <li><b>TradingView 熱門策略 40 種</b>：Supertrend、UT Bot、Squeeze Momentum、一目均衡表、海龜、Minervini、機器學習分類等，用同一批股票、同樣成本跑 19 年。年化最高的「一年新高＋跌破 50 日線」和改版前差不多，但回撤 -34%；多數不到 13%，近一半賠錢。</li>
             <li><b>別的大盤條件</b>：改看美股、VIX、匯率、外資買超、新高家數、電子業營收、避開 5～10 月等 60 多種，沒有一種在各組股票都比季線好。</li>
@@ -629,7 +657,7 @@
           <ul class="mt-2 list-disc space-y-1 pl-4 leading-relaxed">
             <li>{{ d.startDate.slice(0, 4) }} 年以後的年化特別高，不能當成以後的預期。</li>
             @if (d.stats.best; as best) {
-              <li>獲利靠少數大漲的股票：{{ d.startDate.slice(0, 4) }} 年以後最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 21%。</li>
+              <li>獲利靠少數大漲的股票：{{ d.startDate.slice(0, 4) }} 年以後最賺的是 <app-stock-link [code]="best.code" [name]="best.name" />（+{{ best.returnPercent | number: "1.0-0" }}%），少了它年化剩 {{ best.annualWithout | number: "1.0-0" }}%。長期資料拿掉最賺的 5 檔，年化剩 20%。</li>
             }
             <li>不買{{ excludedNames }}：起伏太小，會占住位置好幾年。代價是大跌時少了緩衝，長期回撤從 {{ longTerm[4].drawdown }} 變成 {{ longTerm[0].drawdown }}，不過年化多 0.7%。</li>
             <li>不是每段時間都比較好：2017～2021 年年化約 15%，比三條件的 20% 差。</li>
@@ -638,7 +666,7 @@
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
             <li>沒有算股利的所得稅和二代健保補充保費，實際會少一點。</li>
             <li>規則是看過歷史資料後選的，成績偏樂觀。</li>
-            <li>成績只算現在還上市的公司，但影響不大：把 2008 年以後下市的 71 檔電子股補進來重算，年化少約 0.5%，回撤一樣，沒有一檔抱到倒閉。</li>
+            <li>成績只算現在還上市的公司，但影響不大：把 2008 年以後下市的 71 檔電子股補進來重算，年化少約 0.4%，回撤幾乎一樣，沒有一檔抱到倒閉。</li>
           </ul>
         </details>
         <p class="mt-3 text-2xs text-muted">以上依回測結果整理，不是投資建議。</p>

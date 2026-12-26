@@ -22,7 +22,7 @@
 
     <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8dedd] px-4 py-3">
-        <h2 class="text-base font-bold text-[#4a1c1c]">三方訊號對照</h2>
+        <h2 class="text-base font-bold text-[#4a1c1c]">三方訊號對照<span class="ml-2 text-xs font-normal text-muted">衝突的在最上面，再來是越多來源偏多的</span></h2>
         <p class="text-xs text-muted" aria-live="polite">
           @if (isLoadingRadar()) {
             台股雷達計算中 {{ loadedCount() }} / {{ codes().length }}
