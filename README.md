@@ -228,7 +228,7 @@ WordPress.com 免費／個人方案不能裝外掛、不能嵌 iframe，所以�
 - **不要寫行內程式**：`<script>` 內容、`onclick` 屬性都會被擋。`angular.json` 的 `inlineCritical` 也因此關掉。
 - **API 代理**：只放行畫面會用到的網址。`cloudflare/proxy.js` 和 WordPress 外掛要一起改，`npm run test:scripts` 會檢查兩邊相同。
 - **部署金鑰**：只給 `deploy_cloudflare.yml` 最後的上傳步驟。`wrangler` 的版本鎖在 `package-lock.json`，不要改回 `npx wrangler@3` 這種每次抓最新版的寫法。
-- **三把金鑰**：失效時對應的功能會停，都會寄信通知。GitHub 的兩把沒有設到期日（2026/12/25 確認過）；Cloudflare 那把有沒有到期日，在 https://dash.cloudflare.com/profile/api-tokens 看：
+- **三把金鑰**：都沒有到期日（GitHub 兩把 2026/12/25、Cloudflare 那把 2026/12/26 確認過），平常不用管。萬一失效，對應的功能會停，都會寄信通知。不要在 Cloudflare 按 Roll，那會換掉金鑰，要把新的存回 Actions secrets 才能再部署：
 
   | 金鑰 | 放在哪裡 | 用來做什麼 | 失效後會怎樣 |
   |---|---|---|---|
