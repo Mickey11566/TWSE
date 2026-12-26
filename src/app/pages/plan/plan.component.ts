@@ -8,14 +8,16 @@ import { freshnessNote, isChipStale } from '../../@service/data-freshness';
 import { PLAN_RULES, PLAN_SIZING } from '../../@service/plan-rules';
 import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { PRICE_WARNING } from '../../@service/triple-signal';
+import { yearRows } from '../../@service/year-rows';
 import { BackToTopComponent } from '../../shared/back-to-top.component';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
 import { MonthHeatmapComponent } from '../../shared/month-heatmap.component';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { CHIP_NAMES, IMPULSE_VALUES, RULE_VALUES, chipDetail, chipTone, priceTone, signed, warningText } from '../../shared/plan-text';
+import { LONG_TERM_MARKET, ScoreCardComponent } from '../../shared/score-card.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
-import type { PlanCandidate, PlanData, PlanHolding, PlanMonth, PlanTradeReason } from '../../models/plan.model';
-import type { HeatmapRow } from '../../models/report.model';
+import type { PlanCandidate, PlanData, PlanHolding, PlanTradeReason } from '../../models/plan.model';
+import type { Score } from '../../models/score.model';
 
 /** 長期驗證成績：上市電子股 2008～2026 年，2026/12/26 用證交所公布的股價算的固定數字，不會每天更新；全部用同樣較高的滑價 */
 const LONG_TERM = [
@@ -26,7 +28,7 @@ const LONG_TERM = [
   { name: '操作單，連電信三雄也買', annual: '+24.9%', drawdown: '-17%', isMine: false },
   { name: '台股雷達三條件', annual: '+18.0%', drawdown: '-21%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.4%', drawdown: '-22%', isMine: false },
-  { name: '大盤（0050）', annual: '+13.1%', drawdown: '-52%', isMine: false },
+  { name: '大盤（0050）', annual: LONG_TERM_MARKET.marketAnnual, drawdown: LONG_TERM_MARKET.marketDrawdown, isMine: false },
 ];
 
 /**
@@ -56,28 +58,11 @@ const WORST = { months: 17, period: '2017/11～2019/04', losingYears: 3, years: 
 const EXIT_REASONS: Record<PlanTradeReason, string> = { STOP: '停損', TRAILING: '從高點回落', MARKET: '大盤弱，先賣賠錢的', REBOUND: '反彈單抱滿', DELISTED: '下市' };
 const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDING: '已持有', WAIT: '先等' };
 
-/** 每個月底的總資金 → 一年一列的月報酬 %，最新的年份在最前面 */
-export function yearRows(months: PlanMonth[]): (HeatmapRow & { total: number; market: number })[] {
-  const percent = (now: number, before: number) => (now / before - 1) * 100;
-  const start = { month: '', equity: 1, market: 1 };
-  const years = [...new Set(months.map((m) => m.month.slice(0, 4)))];
-  return years
-    .map((year) => {
-      const first = months.findIndex((m) => m.month.startsWith(year));
-      const list = months.filter((m) => m.month.startsWith(year));
-      const [before, last] = [months[first - 1] ?? start, list.at(-1)!];
-      const values = Array<number | null>(12).fill(null);
-      list.forEach((m, i) => (values[Number(m.month.slice(5)) - 1] = percent(m.equity, (list[i - 1] ?? before).equity)));
-      return { year, months: values, total: percent(last.equity, before.equity), market: percent(last.market, before.market) };
-    })
-    .reverse();
-}
-
 /** 操作單：照規則每天要買什麼、賣什麼，以及一份從空手開始的模擬持股 */
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, MonthHeatmapComponent, PageHeaderComponent, StockLinkComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, MonthHeatmapComponent, PageHeaderComponent, ScoreCardComponent, StockLinkComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
   host: { '(document:visibilitychange)': 'refreshNow()' },
@@ -98,6 +83,7 @@ export class PlanComponent {
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
+  readonly expectedScore: Score = { annual: EXPECTED.annual, drawdown: EXPECTED.drawdown, ...LONG_TERM_MARKET };
   readonly ruleValues = biggestFirst(Object.values(RULE_VALUES));
   readonly lateValues = biggestFirst(LATE_VALUES);
   readonly impulseValues = biggestFirst(Object.values(IMPULSE_VALUES));
@@ -140,6 +126,12 @@ export class PlanComponent {
 
   /** 模擬持股，買進日新的在上面；同一天買的照原本的順序 */
   readonly holdings = computed(() => [...(this.data()?.holdings ?? [])].sort((a, b) => b.entryDate.localeCompare(a.entryDate)));
+
+  /** 從模擬起點到現在的成績，和同期 0050 */
+  simulated({ stats, marketStats }: PlanData): Score {
+    const text = (value: number) => `${signed(value)}${value.toFixed(1)}%`;
+    return { annual: text(stats.annualPercent), drawdown: text(stats.maxDrawdownPercent), marketAnnual: text(marketStats.annualPercent), marketDrawdown: text(marketStats.maxDrawdownPercent) };
+  }
 
   /** 每月報酬；舊資料沒有就不顯示 */
   readonly years = computed(() => yearRows(this.data()?.months ?? []));

@@ -75,15 +75,6 @@ const STREAK: LegendGroup = {
   ],
 };
 
-const HEATMAP: LegendGroup = {
-  title: '月報酬底色',
-  note: '顏色越深，漲跌幅越大（20% 以上同色）。',
-  items: [
-    { mark: '紅底', style: 'up', text: '當月賺錢' },
-    { mark: '綠底', style: 'down', text: '當月賠錢' },
-  ],
-};
-
 /** 指標卡片下方的一句話說明 */
 export const STAT_HINTS: Record<string, string> = {
   年化報酬率: '換算成平均每年的報酬',
@@ -153,31 +144,28 @@ export const COMPARE_LEGENDS: LegendGroup[] = [
 export function legendsOf(section: ReportSection): LegendGroup[] {
   const heads = new Set<string>();
   const stats = new Set<string>();
-  let heatmap = false;
   for (const block of section.blocks) {
     if (block.kind === 'table') block.table.head.forEach((h) => heads.add(h));
     if (block.kind === 'stats') block.items.forEach((s) => stats.add(s.label));
-    if (block.kind === 'heatmap') heatmap = true;
   }
   return [
     ...(heads.has('操作狀態') ? [STATUS, SHADE] : []),
     ...(heads.has('籌碼') ? [CHIP] : []),
     ...(heads.has('新聞') ? [NEWS] : []),
-    ...(heads.has('出場原因') || (heads.has('原因') && heads.has('出場日')) ? [EXIT] : []),
+    ...(['出場原因', '觸發原因'].some((h) => heads.has(h)) ? [EXIT] : []),
     ...(stats.has('大盤 Regime') ? [REGIME] : []),
     ...(stats.has('近 5 筆走勢') ? [STREAK] : []),
-    ...(heatmap ? [HEATMAP] : []),
   ];
 }
 
 const LIGHT_LABELS: Record<string, Record<string, string>> = {
   操作狀態: { '🟢': '入選', '🟡': '候補', '⚪': '觀察', '⛔': '剔除' },
-  原因: { '🟢': '停利', '🔴': '停損', '⚪': '時間到期', '🟡': '移動停利' },
+  觸發原因: { '🟢': '停利', '🔴': '停損', '⚪': '時間到期', '🟡': '移動停利' },
 };
 
 /** 這些欄位的字很短，斷行會很難讀 */
 export function isShortColumn(head: string): boolean {
-  return ['操作狀態', '模擬有沒有買', '區間執行計畫', '籌碼', '新聞', '原因', '出場原因'].includes(head);
+  return ['操作狀態', '模擬有沒有買', '區間執行計畫', '籌碼', '新聞', '觸發原因', '出場原因'].includes(head);
 }
 
 /** 報表只給燈號、沒有文字時，補上中文 */
@@ -188,9 +176,9 @@ export function lightLabel(head: string, cell: ReportCell): string {
   return labels[Array.from(text)[0]] ?? '';
 }
 
-/** 模擬交易「今日訊號」的小標只有燈號，補上中文 */
+/** 模擬頁的執行單，小標只有燈號，補上中文 */
 export function headingLabel(section: ReportSection, text: string): string {
-  if (!section.title.includes('今日訊號')) return text;
+  if (!section.title.includes('交易執行單')) return text;
   if (text === '🟢') return '🟢 次一交易日計畫';
   if (text === '🔴') return '🔴 近 7 日出場';
   return text;

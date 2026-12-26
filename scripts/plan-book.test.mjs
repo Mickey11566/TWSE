@@ -66,9 +66,9 @@ test('每月報酬：算過的月份不會被改寫，只往下接；上次公�
   assert.notDeepEqual(planOn(313, null, fixed).months.slice(0, -1), before.months.slice(0, -1));
   const { months, ...old } = before;
   assert.deepEqual(planOn(313, old).months, planOn(313, before).months);
-  // 最後一個月算到最新一天，0050 接起來等於累積報酬
+  // 最後一個月算到最新一天；0050 從模擬開始的前一天算起（每天漲 0.1%）
   assert.equal(months.at(-1).month, fullDates[311].slice(0, 7));
-  assert.equal(Number(((months.at(-1).market - 1) * 100).toFixed(1)), before.marketStats.totalPercent);
+  assert.equal(months.at(-1).market, Number((1.001 ** (311 - fullDates.indexOf(before.startDate) + 1)).toFixed(5)));
 });
 
 test('以前買過、已經賣掉的股票下市：持股和歷史紀錄都不變', () => {

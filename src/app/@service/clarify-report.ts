@@ -43,11 +43,22 @@ function clarifySection(
       .map((b) => addAccountColumn(dropColumn(b, '新聞'), accounts, other));
     return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
   }
-  if (hasColumn(section, '執行日')) return { ...section, blocks: [signalNote(date), ...section.blocks] };
+  if (hasColumn(section, '執行日')) {
+    // 「來源：orders_….json」是給工程師看的
+    const blocks = section.blocks.filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))));
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
+  }
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
     return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
   }
   if (section.title.includes('模擬帳戶')) return { ...section, blocks: [HOLDINGS_NOTE, ...section.blocks] };
+  const months = section.blocks.find((b) => b.kind === 'heatmap');
+  if (months?.kind === 'heatmap') {
+    const from = [...months.rows].sort((a, b) => a.year.localeCompare(b.year))[0];
+    const start = `${from.year}/${String(from.months.findIndex((v) => v !== null) + 1).padStart(2, '0')}`;
+    const text = `紅底是賺、綠底是賠，顏色越深幅度越大（20% 以上同色）；最後一個月算到 ${date.replaceAll('-', '/')}。`;
+    return { ...section, note: `${start} 起模擬，和同期 0050 比；最新的年份在上面`, blocks: [...section.blocks, { kind: 'text', runs: [{ text, tone: '', bold: false }] }] };
+  }
   return section;
 }
 

@@ -30,38 +30,20 @@
         <p class="rounded-xl border border-[#f3cec7] bg-[#fbeae7] p-5 text-sm font-semibold text-[#8f2d1e]">報表載入失敗，請重新整理再試一次。</p>
       }
       @default {
-        @if (s.cards.length) {
-          <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            @for (card of s.cards; track card.key) {
-              <a [routerLink]="['/quant', card.key]" class="flex flex-col rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs transition-colors hover:border-[#4a1c1c]">
-                <h2 class="text-sm font-bold text-[#8f2d1e]">{{ card.tag }}</h2>
-                <p class="mt-2 text-xs leading-relaxed text-muted">{{ card.desc }}</p>
-                @if (card.stats.length) {
-                  <dl class="mt-auto grid grid-cols-3 gap-2 pt-4">
-                    @for (stat of card.stats; track stat.label) {
-                      <div>
-                        <dt class="text-2xs text-muted">{{ stat.label }}</dt>
-                        <dd class="font-mono text-lg font-bold" [class.price-up]="stat.tone === 'up'" [class.price-down]="stat.tone === 'down'">{{ stat.value }}</dd>
-                      </div>
-                    }
-                  </dl>
-                }
-              </a>
-            }
-          </section>
-        }
+        @if (s.cards.length) { <app-strategy-cards [cards]="s.cards" /> }
         @if (s.key === "compare" && s.report) {
           <app-signal-compare [report]="s.report" />
         } @else {
           @if (s.key !== "overview" && s.report) {
             <nav class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" aria-label="本頁段落">
               <span class="font-semibold text-muted">跳到：</span>
+              @if (s.score) { <button (click)="jumpTo('score')" class="font-semibold text-[#4a1c1c] underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">成績</button> }
               @for (section of s.report.sections; track $index) {
-                <button (click)="jumpTo($index)" class="font-semibold text-[#4a1c1c] underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ shortTitle(section.title) }}</button>
+                <button (click)="jumpTo('section-' + $index)" class="font-semibold text-[#4a1c1c] underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ shortTitle(section.title) }}</button>
               }
             </nav>
           }
-          @if (s.key === "surge-pro") { <app-long-term-note /> }
+          @if (s.score; as score) { <app-strategy-score id="score" class="scroll-mt-28" [score]="score" /> }
           @for (section of s.report?.sections; track $index) {
             <app-report-section class="scroll-mt-28" [id]="'section-' + $index" [section]="section" [assetBase]="base" [stocks]="stocks()" />
           }

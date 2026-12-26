@@ -184,7 +184,7 @@ export interface PlanBook {
   changed: StopChange[]; // 平常是空的
 }
 
-/** 某個月最後一個交易日的總資金和 0050（含息），都以回測第一天為 1 */
+/** 某個月最後一個交易日的總資金和 0050（含息），都以模擬開始前為 1 */
 export interface PlanMonth {
   month: string; // YYYY/MM
   equity: number;

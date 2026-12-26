@@ -67,6 +67,8 @@ export type ReportBlock =
 
 export interface ReportSection {
   title: string;
+  /** 標題旁邊的小字 */
+  note?: string;
   blocks: ReportBlock[];
 }
 

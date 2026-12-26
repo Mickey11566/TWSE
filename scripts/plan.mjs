@@ -276,14 +276,15 @@ const toTrade = (h) => ({
 });
 
 /**
- * 每個月最後一個交易日的總資金和 0050，都以一開始為 1；畫月報酬用
+ * 每個月最後一個交易日的總資金和 0050，都以模擬開始前為 1；畫月報酬用
+ * @param marketStart 模擬開始前一天的 0050；從這裡算起，每年的報酬才和一般說的全年一樣
  * @param saved 上次公布的；那時算過的月份照舊，不會跟著舊資料變動
  * @param curve 每天的總資金，最後一筆對到 dates 的最後一天
  */
-function monthEnds(dates, marketCurve, curve, saved = []) {
+function monthEnds(dates, marketCurve, marketStart, curve, saved = []) {
   const equityOf = new Map(saved.map(({ month, equity }) => [month, equity]));
   curve.forEach((equity, i) => equityOf.set(dates[dates.length - curve.length + i].slice(0, 7), round(equity, 5)));
-  const marketOf = new Map(dates.map((date, i) => [date.slice(0, 7), round(marketCurve[i] / marketCurve[0], 5)]));
+  const marketOf = new Map(dates.map((date, i) => [date.slice(0, 7), round(marketCurve[i] / marketStart, 5)]));
   return [...equityOf].map(([month, equity]) => ({ month, equity, market: marketOf.get(month) }));
 }
 
@@ -378,9 +379,8 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
   const marketCurve = marketCloses.slice(-dates.length);
   const growth = (now, before) => round((now / before - 1) * 100, 1);
   // 同一天重算時帳本沒有往下走，但今天的收盤價可能補正過，所以最後一天一定重算；上次的帳本還沒有每月淨值就從頭模擬一次
-  const months = book && previous.months
-    ? monthEnds(dates, marketCurve, main.curve.length ? main.curve : [main.equity], previous.months)
-    : monthEnds(dates, marketCurve, book ? simulate(days).curve : main.curve);
+  const endsOf = (curve, saved) => monthEnds(dates, marketCurve, marketCloses.at(-dates.length - 1), curve, saved);
+  const months = book && previous.months ? endsOf(main.curve.length ? main.curve : [main.equity], previous.months) : endsOf(book ? simulate(days).curve : main.curve);
   return {
     startDate: dates[0],
     chipDate: chips?.weeks.findLast((w) => w < dates.at(-1)) ?? null,

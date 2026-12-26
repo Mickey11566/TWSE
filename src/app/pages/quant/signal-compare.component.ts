@@ -43,6 +43,7 @@ const STANCE_CLASS: Record<Stance, string> = {
 @Component({
   selector: 'app-signal-compare',
   standalone: true,
+  host: { class: 'block' },
   imports: [LegendComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './signal-compare.component.html',

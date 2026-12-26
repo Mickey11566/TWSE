@@ -97,7 +97,7 @@
         @if (r.isActive || r.holdings.length) {
           <section class="overflow-hidden rounded-xl border border-amber-300 bg-white shadow-xs">
             <div class="border-b border-[#e8dedd] p-4">
-              <h2 class="text-sm font-bold text-[#4a1c1c]">急跌反彈單</h2>
+              <h2 class="text-base font-bold text-[#4a1c1c]">急跌反彈單</h2>
               <ul class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-body">
                 <li>大家恐慌賣出時，跌最深的股票常常先反彈。最多 {{ rules.rebound.slots }} 檔，每檔總資金的 {{ rules.rebound.sizePercent }}%。</li>
                 <li>買進那天算第 1 天，第 {{ rules.rebound.holdDays }} 天收盤後，<b>隔天開盤就賣</b>。中間不停損，也不續抱。</li>
@@ -149,32 +149,7 @@
       }
 
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[3fr_1fr]">
-        <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs sm:col-span-2 lg:col-span-1 lg:row-span-2">
-          <h2 class="text-sm font-bold text-[#4a1c1c]">成績：要估計以後，看<span class="rounded bg-[#fbe9e6] px-1.5 py-0.5 text-[#b82e1f]">以後大概</span>這一欄</h2>
-          <table class="mt-3 w-full text-right">
-            <thead class="text-xs text-muted">
-              <tr>
-                <th class="pb-1 text-left font-semibold"></th>
-                <th class="rounded-t bg-[#fdf4f2] px-2 pt-1.5 pb-1 font-bold text-[#4a1c1c]">以後大概</th>
-                <th class="px-2 pb-1 font-semibold">{{ d.startDate.slice(0, 7) }} 起模擬</th>
-                <th class="pb-1 font-semibold">同期 0050</th>
-              </tr>
-            </thead>
-            <tbody class="font-mono">
-              <tr>
-                <th class="py-1.5 text-left font-sans text-xs font-semibold text-body">平均年化報酬</th>
-                <td class="bg-[#fdf4f2] px-2 text-3xl font-extrabold price-up">{{ expected.annual }}</td>
-                <td class="px-2 text-lg font-bold">{{ signed(d.stats.annualPercent) }}{{ d.stats.annualPercent | number: "1.1-1" }}%</td>
-                <td class="text-lg text-muted">{{ signed(d.marketStats.annualPercent) }}{{ d.marketStats.annualPercent | number: "1.1-1" }}%</td>
-              </tr>
-              <tr>
-                <th class="py-1.5 text-left font-sans text-xs font-semibold text-body" title="總資金從最高點最多跌多少">最大回撤</th>
-                <td class="rounded-b bg-[#fdf4f2] px-2 text-3xl font-extrabold">{{ expected.drawdown }}</td>
-                <td class="px-2 text-lg font-bold">{{ d.stats.maxDrawdownPercent | number: "1.1-1" }}%</td>
-                <td class="text-lg text-muted">{{ d.marketStats.maxDrawdownPercent | number: "1.1-1" }}%</td>
-              </tr>
-            </tbody>
-          </table>
+        <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-2" [expected]="expectedScore" [simulated]="simulated(d)" [from]="d.startDate.slice(0, 7)">
           <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-body">
             <li><b>以後大概</b>：用 2008～2026 年共 19 年估的，包含金融海嘯和盤整的年份。</li>
             <li>
@@ -182,7 +157,7 @@
               @if (d.stats.best; as best) { 其中{{ best.name }}一檔影響很大，不買它剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}%。 }
             </li>
           </ul>
-        </article>
+        </app-score-card>
         <article class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
           <p class="text-xs font-semibold text-muted">勝率（已出場 {{ d.closed.length }} 筆）</p>
           <p class="mt-2 font-mono text-3xl font-extrabold">{{ d.stats.winRate | number: "1.0-1" }}%</p>
@@ -200,7 +175,7 @@
 
       @if (years().length) {
         <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
-          <h2 class="text-sm font-bold text-[#4a1c1c]">每月報酬<span class="ml-2 text-xs font-normal text-muted">{{ d.startDate.slice(0, 7) }} 起模擬，和同期 0050 比；最新的年份在上面</span></h2>
+          <h2 class="text-base font-bold text-[#4a1c1c]">每月報酬<span class="ml-2 text-xs font-normal text-muted">{{ d.startDate.slice(0, 7) }} 起模擬，和同期 0050 比；最新的年份在上面</span></h2>
           <app-month-heatmap class="mt-3" [rows]="years()" />
           <p class="mt-2 text-xs leading-relaxed text-muted">
             紅底是賺、綠底是賠，顏色越深幅度越大（20% 以上同色）；最後一個月算到 {{ d.dataDate }}。
@@ -211,7 +186,7 @@
 
       @if (d.live; as live) {
         <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 text-sm shadow-xs">
-          <h2 class="font-bold text-[#4a1c1c]">規則定案後的成績<span class="ml-2 text-xs font-normal text-muted">{{ rules.decidedOn }} 起</span></h2>
+          <h2 class="text-base font-bold text-[#4a1c1c]">規則定案後的成績<span class="ml-2 text-xs font-normal text-muted">{{ rules.decidedOn }} 起</span></h2>
           @if (live.days) {
             <p class="mt-1.5">
               操作單 <b class="font-mono" [class]="tone(live.percent)">{{ signed(live.percent) }}{{ live.percent | number: "1.1-1" }}%</b>，同期 0050
@@ -225,7 +200,7 @@
       }
 
       <section class="rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs">
-        <h2 class="text-sm font-bold text-[#4a1c1c]">籌碼狀態和警訊怎麼看@if (d.chipDate) { <span class="ml-2 text-xs font-normal text-muted">用到 {{ d.chipDate }} 那週，每週更新一次</span> }</h2>
+        <h2 class="text-base font-bold text-[#4a1c1c]">籌碼狀態和警訊怎麼看@if (d.chipDate) { <span class="ml-2 text-xs font-normal text-muted">用到 {{ d.chipDate }} 那週，每週更新一次</span> }</h2>
         @if (isChipStale()) { <p role="status" class="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">籌碼資料超過兩週沒更新，狀態可能不準。先照「普通」處理：從高點回落 {{ rules.trailingPercent }}% 就賣。</p> }
         <p class="mt-1 text-xs text-muted">看法人在買還是在賣、散戶借多少錢買。用來決定停利要放寬還是縮緊，不用來選股。</p>
         <div class="mt-3 overflow-x-auto">
@@ -275,7 +250,7 @@
 
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <div class="border-b border-[#e8dedd] p-4">
-          <h2 class="text-sm font-bold text-[#4a1c1c]">今天的排名</h2>
+          <h2 class="text-base font-bold text-[#4a1c1c]">今天的排名</h2>
           <p class="mt-1 text-xs text-muted">
             @if (d.market.isUp) { 剛開始照著做，就從第 1 名往下買，最多 {{ rules.slots }} 檔。 } @else { 大盤在季線下，先觀察、不買。 }
             股票離一年高點 {{ rules.nearHighPercent }}% 以內，越穩、越沒被炒熱的排越前面。
@@ -340,7 +315,7 @@
 
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
         <div class="border-b border-[#e8dedd] p-4">
-          <h2 class="text-sm font-bold text-[#4a1c1c]">模擬持股</h2>
+          <h2 class="text-base font-bold text-[#4a1c1c]">模擬持股</h2>
           <p class="mt-1 text-xs text-muted">從 {{ d.startDate }} 空手開始，每天照規則操作的結果。這些是之前就該買的，現在不要追。排序：買進日新的在上面。</p>
           <div class="mt-3 rounded-lg bg-[#faf6f5] px-3 py-2.5 text-xs leading-relaxed text-body">
             <h3 class="font-bold text-[#4a1c1c]">判斷基準</h3>
@@ -434,7 +409,7 @@
       </section>
 
       <section class="overflow-hidden rounded-xl border border-[#e8dedd] bg-white shadow-xs">
-        <h2 class="border-b border-[#e8dedd] p-4 text-sm font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，賣出日新的在上面</span></h2>
+        <h2 class="border-b border-[#e8dedd] p-4 text-base font-bold text-[#4a1c1c]">已出場 <span class="ml-1 text-xs font-normal text-muted">{{ d.closed.length }} 筆，賣出日新的在上面</span></h2>
         <p class="px-4 py-3 text-xs text-muted">有些股票後來減資或配股，買賣價已經換算成現在的水準，會和當天的報價不同；報酬不受影響。</p>
         <div class="overflow-x-auto">
           <table class="w-full whitespace-nowrap text-sm">

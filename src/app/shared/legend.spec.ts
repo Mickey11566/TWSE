@@ -8,7 +8,7 @@ const table = (head: string[], ...rows: string[][]) =>
 
 const report = parseReport(`<div class="container">
   <h2>🚀 今日執行單</h2>${table(['股票代號', '操作狀態', '🏛️ 籌碼', '📰 新聞'], ['2330', '🟢 #1', '🟠 小賣<br>-1.2%', '⚪ 中性'], ['2317', '🟡', '-', '-'], ['2603', '⛔ #3', '-', '-'])}
-  <h2>📋 今日訊號</h2><h3>🔴</h3>${table(['股票', '出場日', '原因'], ['2330', '2026-12-22', '🔴'], ['2317', '2026-12-22', '🟢 停利'])}
+  <h2>📋 今日 AI 交易執行單</h2><h3>🔴</h3>${table(['股票', '出場日', '觸發原因'], ['2330', '2026-12-22', '🔴'], ['2317', '2026-12-22', '🟢 停利'])}
   <h2>其他</h2>${table(['市場情境', '原因'], ['盤整', '減碼保護'])}
 </div>`);
 const [plan, today, other] = report.sections;
@@ -28,7 +28,7 @@ describe('圖示說明', () => {
 
     const exits = today.blocks[1];
     if (exits.kind !== 'table') return fail('應為 table');
-    expect(exits.table.rows.map((r) => lightLabel('原因', r.cells[2]))).toEqual(['停損', '']);
+    expect(exits.table.rows.map((r) => lightLabel('觸發原因', r.cells[2]))).toEqual(['停損', '']);
     expect(headingLabel(today, '🔴')).toBe('🔴 近 7 日出場');
   });
 

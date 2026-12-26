@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
-import { PlanComponent, yearRows } from './plan.component';
+import { PlanComponent } from './plan.component';
 import type { ChipState, PlanCandidate, PlanChip, PlanData, PlanHolding, PlanRebound, ReboundCandidate, ReboundHolding } from '../../models/plan.model';
 
 const holding = (name: string, exitReason: PlanHolding['exitReason']): PlanHolding => ({
@@ -30,19 +30,6 @@ const plan: PlanData = {
   live: { days: 0, percent: 0, marketPercent: 0 },
 };
 
-describe('yearRows', () => {
-  it('每月淨值換成一年一列，最新的年份在最前面；沒有資料的月份是空的', () => {
-    const rows = yearRows([
-      { month: '2025/11', equity: 1.1, market: 1 },
-      { month: '2025/12', equity: 0.99, market: 1.2 },
-      { month: '2026/02', equity: 1.98, market: 0.6 },
-    ]);
-    expect(rows.map((r) => [r.year, Math.round(r.total), Math.round(r.market)])).toEqual([['2026', 100, -50], ['2025', -1, 20]]);
-    expect(rows[1].months.map((m) => m && Math.round(m))).toEqual([...Array(10).fill(null), 10, -10]);
-    expect(rows[0].months.map((m) => m && Math.round(m)).slice(0, 3)).toEqual([null, 100, null]);
-  });
-});
-
 describe('PlanComponent', () => {
   /** 回傳畫面文字，去掉空白方便比對 */
   function render(body: unknown): string {
@@ -69,7 +56,7 @@ describe('PlanComponent', () => {
   it('以後大概的成績和這幾年的模擬分開寫，說得出為什麼差很多', () => {
     const months = [{ month: '2021/12', equity: 1.1, market: 1.05 }, { month: '2022/01', equity: 2.2, market: 1.155 }];
     const text = render({ ...plan, months });
-    expect(text).toContain('以後大概2021/01起模擬同期0050平均年化報酬+24%+30.0%+20.0%');
+    expect(text).toContain('以後大概2008～2026年估的2021/01起模擬近幾年的回測平均年化報酬+24%+30.0%同期0050+13.1%+20.0%最大回撤-19%-17.0%同期0050-52%-34.0%');
     expect(text).toContain('剛好遇到電子股大漲，所以特別高。光2022年就賺100%。');
     expect(text).toContain('每月報酬2021/01起模擬');
     expect(text).toContain('2022+100.0%+10.0%+100.0%2021+10.0%+5.0%+10.0%');
