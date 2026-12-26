@@ -3,11 +3,11 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { FOREIGN_NOTE, missingNote } from '../@service/chip-label';
+import { freshnessNote } from '../@service/data-freshness';
 import { InstitutionalService } from '../@service/institutional.service';
 import { INST_DATA_BASE as BASE, yahooUrl } from '../@service/stock-info.service';
-import { nextTradingDay, taipeiDate } from '../@service/trading-days';
 import type {
   Category,
   Column,
@@ -18,7 +18,7 @@ import type {
 } from '../models/institutional-rank.model';
 
 const TOP_N = 30;
-const EMPTY: RankResult = { rows: [], date: '', missing: [], hidden: 0, state: 'loading' };
+const EMPTY: RankResult = { rows: [], date: '', missing: [], hidden: 0, state: 'loading', meta: null };
 
 const NET: Column = { label: '買賣超(張)', key: 'net_lots', type: 'lots' };
 const CAP: Column = { label: '佔股本%', key: 'pct_cap', type: 'percent' };
@@ -73,6 +73,8 @@ const COLUMNS: Record<Category, Column[]> = {
     @if (r.hidden) {
       <p class="mb-3 text-xs text-muted">只列 {{ days() }} 天都有資料的股票。來源每天只抓約 85 檔熱門股，另有 {{ r.hidden }} 檔缺幾天，沒有列出。</p>
     }
+    @if (category() === 'main_force') { <p class="mb-3 text-xs text-muted">分點數：期間內，有幾家券商分點排進當天買超或賣超的前 15 名。</p> }
+    @if (!excludeEtf()) { <p class="mb-3 text-xs text-muted">ETF 只收代號 4、5 碼的；6 碼的（例如 009816、006208）來源沒有收，不在名單裡。</p> }
     @if (warning(); as w) {
       <p class="mb-3 rounded-md border border-[#f3cec7] bg-[#fbeae7] px-3 py-2 text-xs font-semibold text-[#8f2d1e]">{{ w }}</p>
     }
@@ -98,7 +100,7 @@ const COLUMNS: Record<Category, Column[]> = {
                 <td class="px-3 py-2 text-right font-mono" [class.price-up]="c.type === 'lots' && v > 0" [class.price-down]="c.type === 'lots' && v < 0">
                   @switch (c.type) {
                     @case ('lots') { {{ v > 0 ? '+' : '' }}{{ v | number }} }
-                    @case ('percent') { {{ v | number: '1.2-2' }}% }
+                    @case ('percent') { {{ isUnknown(row, c) ? '—' : (v | number: '1.2-2') + '%' }} }
                     @default { {{ v }} }
                   }
                 </td>
@@ -119,7 +121,7 @@ const COLUMNS: Record<Category, Column[]> = {
 export class InstitutionalRankComponent {
   private readonly http = inject(HttpClient);
 
-  private readonly meta = toSignal(inject(InstitutionalService).meta$, { initialValue: null });
+  private readonly institutional = inject(InstitutionalService);
 
   readonly yahooUrl = yahooUrl;
   readonly selectClass =
@@ -139,7 +141,9 @@ export class InstitutionalRankComponent {
   readonly result = toSignal(
     toObservable(this.query).pipe(
       switchMap((q) =>
-        this.load(q.category, q.days, q.direction).pipe(
+        // 版本說明要和排行一起重讀，傍晚前就開著的網頁才看得到「還沒到齊」
+        forkJoin([this.load(q.category, q.days, q.direction), this.institutional.readMeta()]).pipe(
+          map(([result, meta]) => ({ ...result, meta })),
           catchError(() => of<RankResult>({ ...EMPTY, state: 'error' })),
           startWith<RankResult>(EMPTY),
         ),
@@ -157,15 +161,15 @@ export class InstitutionalRankComponent {
 
   /** 資料還沒到齊的說明；主力（券商分點）沒有分版本，外資持股只影響外資那一類 */
   readonly note = computed(() => {
-    const note = missingNote(this.meta(), this.result().date);
+    const note = missingNote(this.result().meta, this.result().date);
     const isAffected = note === FOREIGN_NOTE ? this.category() === 'foreign' : this.category() !== 'main_force';
     return isAffected ? note : '';
   });
 
   readonly warning = computed(() => {
     const { date, missing } = this.result();
-    const days = date ? tradingDaysSince(date) : 0;
-    if (days >= 2) return `資料已停更：最新資料日 ${date}，之後約 ${days} 個交易日沒有更新，請勿依此判斷。`;
+    const stale = date ? freshnessNote(date.replaceAll('-', '/'), new Date(), '排行', '先不要依這個判斷。') : null;
+    if (stale?.isWarning) return stale.text;
     if (missing.length) return `此區間缺 ${missing.length} 個交易日的分點資料（${missing.join('、')}），累計值偏小。`;
     return '';
   });
@@ -174,7 +178,12 @@ export class InstitutionalRankComponent {
     return Number(row[column.key]) || 0;
   }
 
-  private load(category: Category, days: string, direction: Direction): Observable<RankResult> {
+  /** 上櫃 ETF 官方沒有公布股數，算不出占股本幾 %，不能寫成 0.00% */
+  isUnknown(row: RankRow, column: Column): boolean {
+    return column.type === 'percent' && row.market === 'TPEX' && !isStock(row.code);
+  }
+
+  private load(category: Category, days: string, direction: Direction): Observable<Omit<RankResult, 'meta'>> {
     if (category === 'main_force') {
       return this.http.get<MainForceFile>(`${BASE}/main_force_rankings.json`).pipe(
         map((file) => {
@@ -198,14 +207,6 @@ export class InstitutionalRankComponent {
       .get<RankRow[]>(`${BASE}/${name}.json`)
       .pipe(map((rows) => ({ rows, date: rows[0]?.date ?? '', missing: [], hidden: 0, state: 'ok' })));
   }
-}
-
-/** 資料日（YYYY-MM-DD）之後到昨天有幾個交易日；颱風假也會算進去，所以是約略值 */
-export function tradingDaysSince(date: string, now = new Date()): number {
-  const today = taipeiDate(now);
-  let count = 0;
-  for (let day = nextTradingDay(date.replaceAll('-', '/')); day < today; day = nextTradingDay(day)) count++;
-  return count;
 }
 
 /** 一般股票是 4 碼且不以 00 開頭；0050、0056 這類是 ETF */

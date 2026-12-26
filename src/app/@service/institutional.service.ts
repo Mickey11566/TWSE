@@ -9,16 +9,15 @@ import type { InstLatest } from '../models/stock-info.model';
 /** 法人資料是哪一版，和每檔近 20 日的增減 */
 @Injectable({ providedIn: 'root' })
 export class InstitutionalService {
-  /** 抓不到就是 null，當作不知道是哪一版 */
-  readonly meta$: Observable<InstMeta | null> = inject(HttpClient)
-    .get<InstMeta>(`${INST_DATA_BASE}/meta.json`)
-    .pipe(
-      catchError(() => of(null)),
-      shareReplay(1),
-    );
+  private readonly http = inject(HttpClient);
+
+  /** 現在是哪一版；抓不到就是 null，當作不知道。網頁開著時晚上會換版，所以每次都重讀，要和排行一起抓 */
+  readMeta(): Observable<InstMeta | null> {
+    return this.http.get<InstMeta>(`${INST_DATA_BASE}/meta.json`).pipe(catchError(() => of(null)));
+  }
 
   /** 抓不到就是 null，畫面沿用報表上的標籤 */
-  readonly chips$: Observable<ChipData | null> = forkJoin([inject(StockInfoService).latest$, this.meta$]).pipe(
+  readonly chips$: Observable<ChipData | null> = forkJoin([inject(StockInfoService).latest$, this.readMeta()]).pipe(
     map(([stocks, meta]) => toChipData(stocks, meta)),
     catchError(() => of(null)),
     shareReplay(1),

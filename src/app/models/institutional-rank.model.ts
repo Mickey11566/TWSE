@@ -29,6 +29,7 @@ export interface RankResult {
   missing: string[];
   hidden: number; // 主力才有：缺幾天資料、沒有列出來的股票數
   state: 'loading' | 'ok' | 'error';
+  meta: InstMeta | null; // 一起讀到的版本；不知道是 null
 }
 
 /** 法人資料是哪一版，每次更新都會重寫；傍晚的初版還沒含鉅額交易，外資持股也還沒公布 */

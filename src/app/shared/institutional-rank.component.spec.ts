@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { EARLY_NOTE, FOREIGN_NOTE } from '../@service/chip-label';
 import { INST_DATA_BASE } from '../@service/stock-info.service';
-import { InstitutionalRankComponent, isStock, mergeSplitRows, tradingDaysSince } from './institutional-rank.component';
+import { InstitutionalRankComponent, isStock, mergeSplitRows } from './institutional-rank.component';
 import type { Category, InstMeta } from '../models/institutional-rank.model';
 
 describe('法人籌碼排行', () => {
@@ -26,13 +26,6 @@ describe('法人籌碼排行', () => {
     expect(['2330', '0050', '00632R'].map(isStock)).toEqual([true, false, false]);
   });
 
-  it('停更幾天只算交易日：週末、國定假日、春節都不算', () => {
-    const at = (text: string) => new Date(`${text}T12:00:00+08:00`);
-    expect(tradingDaysSince('2026-12-24', at('2026-12-28'))).toBe(0); // 中間只有行憲紀念日和週末
-    expect(tradingDaysSince('2027-02-01', at('2027-02-11'))).toBe(0); // 春節
-    expect(tradingDaysSince('2026-12-24', at('2026-12-30'))).toBe(2); // 28、29 日沒更新
-  });
-
   /** 畫面上的文字；meta 給 null 代表抓不到 */
   function render(meta: InstMeta | null, category: Category = 'foreign'): string {
     TestBed.configureTestingModule({ imports: [InstitutionalRankComponent], providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
@@ -50,6 +43,18 @@ describe('法人籌碼排行', () => {
     TestBed.resetTestingModule();
     return text;
   }
+
+  it('晚一個交易日沒更新就提醒；換條件時版本說明會一起重讀', () => {
+    jasmine.clock().install();
+    try {
+      jasmine.clock().mockDate(new Date('2026-12-28T12:00:00+08:00'));
+      expect(render({ date: '2026-12-24', final: true })).not.toContain('資料只到');
+      jasmine.clock().mockDate(new Date('2026-12-28T21:00:00+08:00'));
+      expect(render({ date: '2026-12-24', final: true })).toContain('資料只到 2026/12/24，2026/12/28 的還沒更新，或那天臨時休市（例如颱風）。先不要依這個判斷。');
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
 
   it('還沒到齊要標出來；最終版、日期不同、抓不到版本、主力分點都不標', () => {
     const early = render({ date: '2026-12-24', final: false });

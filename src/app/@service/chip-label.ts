@@ -6,7 +6,7 @@ import type { Report, ReportBlock, ReportCell, ReportTable } from '../models/rep
 /** 傍晚抓到的是初版：證交所約 19:30～19:45 才補上鉅額交易，所以 20:10 會再抓一次 */
 export const EARLY_NOTE = '法人資料還是初版，沒含鉅額交易，外資持股是估的。晚上 8:30 後重新整理，就會換成最終版。';
 /** 買賣超已經是最終版，只剩外資持股；官方寫 20:00 公布，實際常常更晚 */
-export const FOREIGN_NOTE = '證交所還沒公布這天的外資持股，先用買賣超估，誤差很小。公布後會自動換成正式的。';
+export const FOREIGN_NOTE = '證交所還沒公布這天的外資持股，先用買賣超估，誤差很小。公布後會自動換成正式的（上櫃的晚上 10 點後才是最終版）。';
 
 /** 法人資料還沒到齊時，畫面上的說明；到齊了、或不知道是哪一版，就是空的 */
 export function missingNote(meta: InstMeta | null, date: string): string {
