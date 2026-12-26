@@ -158,6 +158,7 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
   let stopSignal: number | null = null; // 哪一天收盤後決定要賣（跌破出場價，而且等到收紅了）
   let marketSignal: number | null = null; // 哪一天因為大盤弱決定要賣
   let missedSignal: number | null = null; // 之前的賣出訊號，後來狀況變了、不算了
+  let breach = { day: entry, stop: 0 }; // 最近一次跌到出場價是哪天、那天的出場價
   const days: CheckupDay[] = [];
   for (let i = entry; i <= last; i++) {
     const close = closes[i] * adjusts[i];
@@ -168,8 +169,10 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
       missedSignal = stopSignal;
       stopSignal = null;
     }
+    const { stop } = h; // 今天要比的出場價；收盤後可能又提高
     // 大盤弱的那條下面另外算，因為使用者不一定當天就看到
     closeDay(h, { open: opens[i] * adjusts[i], close, chipState: dailyChip[i].state, hasWarning: warningsAt(i).length > 0, isMarketExit: false });
+    if (h.breach?.waited === 0) breach = { day: i, stop };
     if (h.exitReason) stopSignal ??= i;
 
     const weak = weakPeriodAt(fullDates[i]);
@@ -207,6 +210,8 @@ export function checkHolding(input: CheckupInput, allBars: StockHistory, data: C
     signalDate: dateOf(stopSignal ?? marketSignal),
     missedDate: dateOf(missedSignal),
     waitedDays: h.breach?.waited ?? 0,
+    breachDate: h.breach && fullDates[breach.day],
+    breachPrice: h.breach && toRaw(breach.stop),
     lastPrice,
     highPrice: toRaw(h.high),
     lossPrice: toRaw(startHolding(h.price).stop),

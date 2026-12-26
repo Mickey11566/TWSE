@@ -44,6 +44,8 @@ export interface CheckupResult {
   signalDate: string | null; // 哪天收盤後決定要賣；還沒決定是 null
   missedDate: string | null; // 之前也出現過賣出訊號，後來狀況變了、不算了
   waitedDays: number; // 等收紅等了幾個交易日，跌破當天是 0
+  breachDate: string | null; // 哪天收盤跌到出場價（之後在等收紅，或已經該賣）；沒有是 null
+  breachPrice: number | null; // 那天要比的出場價；之後出場價可能又提高
   lastPrice: number;
   highPrice: number; // 買進後的最高收盤價
   lossPrice: number; // 停損價

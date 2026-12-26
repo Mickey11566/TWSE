@@ -13,12 +13,15 @@ import { nextTradingDay, shortDate } from '../../@service/trading-days';
 import { byPriority, monthlyStats, PORTFOLIO_SLOTS, positionPercent, strategyStats } from '../../@service/portfolio';
 import { StockMetricsService } from '../../@service/stock-metrics.service';
 import { PageHeaderComponent } from '../../shared/page-header.component';
+import { signed } from '../../shared/plan-text';
+import { ScoreCardComponent } from '../../shared/score-card.component';
 import { StaleNoteComponent } from '../../shared/stale-note.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
 import { StrategyCompareComponent } from './strategy-compare.component';
-import { StrategyGuideComponent } from './strategy-guide.component';
+import { RADAR_EXPECTED, RADAR_LIQUID, StrategyGuideComponent } from './strategy-guide.component';
 import type { TradeRecord, TradeSide } from '../../models/backtest.model';
 import type { StrategyCompareData } from '../../models/portfolio.model';
+import type { Score } from '../../models/score.model';
 import type {
   ActiveTab,
   FilterType,
@@ -42,7 +45,7 @@ const OUTSIDE_NOTES: Record<string, string> = {
 @Component({
   selector: 'app-screener',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, StaleNoteComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
+  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, ScoreCardComponent, StaleNoteComponent, StockLinkComponent, StrategyCompareComponent, StrategyGuideComponent],
   templateUrl: './screener.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './screener.component.scss',
@@ -120,6 +123,18 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     const mine = data?.strategies.find((s) => s.key === 'triple');
     if (!data || !mine) return null;
     return { ...strategyStats(mine.results[this.tradeSide()]), marketAnnualPercent: monthlyStats(data.market).annualPercent };
+  });
+  /** 作多的成績卡；作空沒有長期的數字，不用這張 */
+  readonly expectedScore = RADAR_EXPECTED;
+  readonly liquidScore = RADAR_LIQUID;
+  readonly simulatedScore = computed(() => {
+    const data = this.strategyCompare();
+    const mine = this.portfolioStats();
+    if (!data || !mine || this.isShort()) return null;
+    const market = monthlyStats(data.market);
+    const text = (value: number) => `${signed(value)}${value.toFixed(1)}%`;
+    const score: Score = { annual: text(mine.annualPercent), drawdown: text(mine.maxDrawdownPercent), marketAnnual: text(market.annualPercent), marketDrawdown: text(market.maxDrawdownPercent) };
+    return { score, from: data.months[0].replace('-', '/'), to: data.months.at(-1)!.replace('-', '/') };
   });
   /** 目前的紀錄是手動用即時股價重算的話，記下重算時間；每日更新後會變回 null */
   tradesRecalculatedAt = signal<string | null>(null);
@@ -806,9 +821,7 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     }
     const pending = list.filter((t) => t.status === 'PENDING').sort(byPriority);
     const act = this.isShort() ? '開盤融券賣出' : '收盤買進';
-    // 用即時股價重算過的，不一定是哪天的股價，就不寫日期
-    const date = this.tradesRecalculatedAt() ? null : this.dailyDataDate();
-    const day = date ? `下個交易日 ${shortDate(nextTradingDay(date))}` : '下個交易日';
+    const day = this.nextDayText();
     const holding = [
       { key: 'X', title: `準備出場：${day}開盤賣出，入選日新的在上面`, trades: list.filter((t) => t.status === 'EXITING') },
       { key: 'P', title: `待進場：${day}${act}，由上往下優先`, trades: pending },
@@ -817,6 +830,25 @@ export class ScreenerComponent implements OnInit, OnDestroy {
     ];
     if (filter === 'HOLDING') return this.nonEmptyGroups(holding);
     return this.nonEmptyGroups([...holding, { key: 'C', title: '已出場，出場日新的在上面', trades: closed }]);
+  });
+
+  /** 用即時股價重算過的，不一定是哪天的股價，就不寫日期 */
+  private readonly nextDayText = computed(() => {
+    const date = this.tradesRecalculatedAt() ? null : this.dailyDataDate();
+    return date ? `下個交易日 ${shortDate(nextTradingDay(date))}` : '下個交易日';
+  });
+
+  /** 沒有要買、要賣的時候也要說，不然看不出是沒有，還是沒更新；作空是盤中就回補，沒有「準備出場」 */
+  readonly idleNote = computed(() => {
+    const filter = this.tradeStatusFilter();
+    const trades = this.sideTrades();
+    if (!trades.length || (filter !== 'ALL' && filter !== 'HOLDING')) return '';
+    const isEmpty = (status: TradeRecord['status']) => !trades.some((t) => t.status === status);
+    const none = [
+      ...(isEmpty('PENDING') ? [this.isShort() ? '沒有要放空的（待進場）' : '沒有要買的（待進場）'] : []),
+      ...(isEmpty('EXITING') && !this.isShort() ? ['沒有要賣的（準備出場）'] : []),
+    ];
+    return none.length ? `${this.nextDayText()}：${none.join('，')}` : '';
   });
 
   private nonEmptyGroups<T extends { trades: TradeRecord[] }>(groups: T[]): T[] {

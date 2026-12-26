@@ -69,6 +69,19 @@ describe('持股健檢：結論', () => {
     expect([red.verdict, red.exitReason, red.signalDate]).toEqual(['SELL', 'STOP', red.dataDate]);
   });
 
+  it('記下哪天跌到出場價、那天的出場價；等收紅時漲回出場價上面，一樣繼續等', () => {
+    // 剛好等於 90 也算跌到；隔天收黑但漲回 91
+    const waiting = check(history([95, 90, 91]));
+    expect([waiting.verdict, waiting.lastPrice, waiting.stopPrice, waiting.waitedDays]).toEqual(['WAIT', 91, 90, 1]);
+    expect([waiting.breachDate, waiting.breachPrice]).toEqual([DATES[PAST + 1], 90]);
+    expect(check(history([95, 90, 91, 92], { redDays: [3] })).verdict).toBe('SELL');
+    const flat = check(history([95]));
+    expect([flat.breachDate, flat.breachPrice]).toEqual([null, null]);
+    // 重新算續抱以後又跌破：記的是最近那一次
+    const again = check(history([89, 88, 95, 89], { redDays: [1] }));
+    expect([again.verdict, again.breachDate]).toEqual(['WAIT', DATES[PAST + 3]]);
+  });
+
   it('一直沒收紅，等滿 5 個交易日也要賣', () => {
     expect(check(history([89, 88, 87, 86, 85])).verdict).toBe('WAIT');
     expect(check(history([89, 88, 87, 86, 85, 84])).verdict).toBe('SELL');

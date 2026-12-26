@@ -110,7 +110,7 @@
             <div class="rounded-lg bg-[#faf6f5] px-3 py-2">
               <dt class="text-muted">出場價</dt>
               <dd class="mt-0.5 font-mono text-base font-bold">{{ r.stopPrice | number: "1.0-2" }}</dd>
-              <dd class="text-muted">{{ r.verdict === "HOLD" ? "還有 " + r.bufferPercent + "%" : "只升不降" }}</dd>
+              <dd class="text-muted">{{ isJustRaised(r) ? "今天剛提高，比收盤高" : r.verdict === "HOLD" ? "還有 " + r.bufferPercent + "%" : "只升不降" }}</dd>
             </div>
             <!-- 已經跌破的，賣不到出場價，就不顯示 -->
             @if (r.verdict === "HOLD") {

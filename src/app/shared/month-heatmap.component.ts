@@ -1,5 +1,6 @@
 import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { priceTone, signed } from './plan-text';
+import { TableScrollComponent } from './table-scroll.component';
 import type { HeatmapRow } from '../models/report.model';
 
 const MAX_PERCENT = 20; // 漲跌超過這麼多，顏色就不再加深
@@ -8,9 +9,11 @@ const MAX_PERCENT = 20; // 漲跌超過這麼多，顏色就不再加深
 @Component({
   selector: 'app-month-heatmap',
   standalone: true,
-  host: { class: 'block overflow-x-auto' },
+  imports: [TableScrollComponent],
+  host: { class: 'block' },
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
+    <app-table-scroll>
     <table class="w-full min-w-[720px] border-separate border-spacing-0.5 text-center font-mono text-xs">
       <thead class="text-muted">
         <tr>
@@ -34,6 +37,7 @@ const MAX_PERCENT = 20; // 漲跌超過這麼多，顏色就不再加深
         }
       </tbody>
     </table>
+    </app-table-scroll>
   `,
 })
 export class MonthHeatmapComponent {

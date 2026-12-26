@@ -71,7 +71,13 @@
               <li>
                 <span class="mr-2 rounded bg-[#8a5a00] px-2 py-0.5 text-xs font-bold text-white">先不賣</span>
                 <app-stock-link [code]="h.code" [name]="h.name" />
-                <span class="ml-1 text-xs text-muted">收盤 {{ h.lastPrice | number }}，跌破出場價 {{ h.stopPrice | number }}，等收紅再賣（已等 {{ h.waitedDays }} 天，最多 {{ rules.exitWaitDays }} 天）</span>
+                <span class="ml-1 text-xs text-muted">
+                  @if (h.waitedDays) {
+                    之前收盤跌到出場價，在等收紅再賣（已等 {{ h.waitedDays }} 天，最多 {{ rules.exitWaitDays }} 天）；今天收盤 {{ h.lastPrice | number }}
+                  } @else {
+                    今天收盤 {{ h.lastPrice | number }}，跌到出場價 {{ h.stopPrice | number }}，先等收紅再賣（最多等 {{ rules.exitWaitDays }} 天）
+                  }
+                </span>
               </li>
             }
           </ul>
@@ -270,7 +276,7 @@
           </div>
         </div>
         @if (d.candidates.length) {
-          <div class="overflow-x-auto">
+          <app-table-scroll [columns]="['籌碼', '模擬組合（買進、先等）', '收盤', '波動', '日均成交額']">
             <table class="w-full whitespace-nowrap text-sm">
               <thead class="bg-[#f8f4f3] text-xs text-muted">
                 <tr>
@@ -307,7 +313,7 @@
                 }
               </tbody>
             </table>
-          </div>
+          </app-table-scroll>
         } @else {
           <p class="p-6 text-center text-sm text-muted">今天沒有符合條件的股票。</p>
         }
@@ -329,7 +335,7 @@
           </div>
         </div>
         @if (d.holdings.length) {
-          <div class="overflow-x-auto">
+          <app-table-scroll [columns]="['出場價', '籌碼', '現價', '買進價', '占資金']">
             <table class="w-full whitespace-nowrap text-sm">
               <thead class="bg-[#f8f4f3] text-xs text-muted">
                 <tr>
@@ -383,12 +389,12 @@
                           <li class="rounded-lg border px-3 py-2" [class]="h.exitReason || isWaiting(h) ? 'border-[#1d6b47] bg-[#eef6f1]' : 'border-[#e8dedd]'">
                             <p class="text-muted">收盤跌破 <b class="font-mono text-body">{{ h.stopPrice | number }}</b></p>
                             <p class="mt-0.5 font-bold">等收紅再賣 · {{ h.stopReturnPercent > 0 ? "停利" : "停損" }}約 <span [class]="tone(h.stopReturnPercent)">{{ signed(h.stopReturnPercent) }}{{ h.stopReturnPercent | number: "1.0-0" }}%</span></p>
-                            <p class="mt-0.5 text-muted">{{ h.exitReason ? "等到了，下個交易日開盤賣" : isWaiting(h) ? "現在在這裡，已等 " + h.waitedDays + " 天，最多 " + rules.exitWaitDays + " 天" : "＝" + basis(h) }}</p>
+                            <p class="mt-0.5 text-muted">{{ h.exitReason ? "等到了，下個交易日開盤賣" : isWaiting(h) ? "已經碰到，在等收紅：等了 " + h.waitedDays + " 天，最多 " + rules.exitWaitDays + " 天" : isJustRaised(h) ? "今天剛提高，比收盤高。先不動作；下個交易日收盤沒漲回上面，就開始等收紅" : "＝" + basis(h) }}</p>
                           </li>
                           <li class="rounded-lg border px-3 py-2" [class]="h.exitReason || isWaiting(h) ? 'border-[#e8dedd]' : 'border-[#4a1c1c] bg-[#fdf7f5]'">
                             <p class="text-muted"><b class="font-mono text-body">{{ h.stopPrice | number }}</b> ～ <b class="font-mono text-body">{{ h.highPrice | number }}</b></p>
                             <p class="mt-0.5 font-bold">續抱，不用動作</p>
-                            @if (!h.exitReason && !isWaiting(h)) { <p class="mt-0.5 text-muted">現在在這裡，離出場價還有 {{ bufferPercent(h) | number: "1.0-0" }}%</p> }
+                            @if (!h.exitReason && !isWaiting(h) && !isJustRaised(h)) { <p class="mt-0.5 text-muted">現在在這裡，離出場價還有 {{ bufferPercent(h) | number: "1.0-0" }}%</p> }
                           </li>
                           <li class="rounded-lg border border-[#e8dedd] px-3 py-2">
                             <p class="text-muted">收盤超過 <b class="font-mono text-body">{{ h.highPrice | number }}</b>（創新高）</p>
@@ -402,7 +408,7 @@
                 }
               </tbody>
             </table>
-          </div>
+          </app-table-scroll>
         } @else {
           <p class="p-6 text-center text-sm text-muted">目前空手。</p>
         }
@@ -455,7 +461,7 @@
               <li><b>移動停利</b>：收盤從買進後最高點回落 {{ rules.trailingPercent }}%；籌碼偏強放寬到 {{ rules.chip.strongTrailingPercent }}%，偏弱縮到 {{ rules.chip.weakTrailingPercent }}%；有警訊再少 {{ rules.warning.tightenPercent }}%。</li>
               <li><b>什麼時候賣</b>：碰到停損或停利後，等到收盤高於開盤那天，隔天開盤賣；最多等 {{ rules.exitWaitDays }} 個交易日。</li>
               <li><b>大盤弱時</b>：0050 連續在季線下滿 {{ rules.marketExitDays }} 個交易日那天，還在賠錢的股票隔天開盤就賣，不等收紅；賺錢的照出場價續抱。</li>
-              <li><b>急跌反彈單</b>：0050 {{ rules.rebound.marketDays }} 個交易日跌超過 {{ rules.rebound.marketDropPercent }}% 時，用閒錢買 {{ rules.rebound.stockDays }} 天跌超過 {{ rules.rebound.stockDropPercent }}% 裡跌最深的 {{ rules.rebound.slots }} 檔，每檔 {{ rules.rebound.sizePercent }}%，抱 {{ rules.rebound.holdDays }} 天就賣。</li>
+              <li><b>急跌反彈單</b>：0050 {{ rules.rebound.marketDays }} 個交易日跌超過 {{ rules.rebound.marketDropPercent }}% 時，用閒錢買 {{ rules.rebound.stockDays }} 天跌超過 {{ rules.rebound.stockDropPercent }}% 裡跌最深的 {{ rules.rebound.slots }} 檔，每檔 {{ rules.rebound.sizePercent }}%。這種單隔天<b>開盤</b>就買，抱滿 {{ rules.rebound.holdDays }} 天後隔天開盤賣，中間不停損。</li>
             </ol>
           </section>
           <section>

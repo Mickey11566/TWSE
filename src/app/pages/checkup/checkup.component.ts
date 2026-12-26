@@ -206,22 +206,37 @@ export class CheckupComponent {
   /** 為什麼是這個結論 */
   reason(r: CheckupResult): string {
     const stop = comma(r.stopPrice);
+    const breachPrice = comma(r.breachPrice ?? r.stopPrice);
+    if (this.isJustRaised(r)) return `今天出現警訊或籌碼轉弱，出場價剛提高到 ${stop}，比收盤 ${comma(r.lastPrice)} 高。今天先不動作；下個交易日收盤沒有漲回 ${stop} 上面，就開始等收紅再賣。`;
     if (r.verdict === 'HOLD') return `收盤 ${comma(r.lastPrice)}，在出場價 ${stop} 上面，還有 ${r.bufferPercent}% 的空間。${r.bufferPercent < NEAR_PERCENT ? '很接近了，下個交易日收盤後再看一次。' : ''}`;
-    if (r.verdict === 'WAIT') return `收盤 ${comma(r.lastPrice)}，已經跌破出場價 ${stop}。先等收紅再賣，等了 ${r.waitedDays} 天，最多 ${this.rules.exitWaitDays} 天。`;
+    if (r.verdict === 'WAIT') {
+      if (!r.waitedDays) return `收盤 ${comma(r.lastPrice)}，跌到出場價 ${breachPrice}。先等收紅再賣，最多等 ${this.rules.exitWaitDays} 天。`;
+      const isBack = r.lastPrice > r.stopPrice ? `最新收盤 ${comma(r.lastPrice)} 回到出場價上面，但還沒收紅，照規則一樣要賣。` : '';
+      return `${r.breachDate} 收盤跌到出場價 ${breachPrice}，在等收紅再賣：等了 ${r.waitedDays} 天，最多 ${this.rules.exitWaitDays} 天。${isBack}`;
+    }
+    // 等收紅的這幾天股價可能又漲回來，所以要說是哪天跌到的
+    const on = r.breachDate ? `${r.breachDate} 收盤` : '';
     const why = {
-      STOP: `比均價低超過 ${this.rules.stopLossPercent}%`,
-      TRAILING: `從最高收盤價 ${comma(r.highPrice)} 回落太多，跌破出場價 ${stop}`,
+      STOP: `${on}比均價低 ${this.rules.stopLossPercent}% 以上`,
+      TRAILING: `${on}從最高收盤價 ${comma(r.highPrice)} 回落太多，跌到出場價 ${breachPrice}`,
       MARKET: `大盤在季線下滿 ${this.rules.marketExitDays} 天，這檔還在賠錢`,
     }[r.exitReason!];
     if (r.verdict === 'SELL') return `${why}${r.exitReason === 'MARKET' ? '' : '，也等到收紅或等滿天數了'}。`;
     return `${why}。${r.signalDate} 收盤後就該賣了，${r.exitReason === 'MARKET' ? '現在還在賠，大盤也還沒站回季線' : `到現在還在出場價 ${stop} 下面`}。`;
   }
 
+  /** 還沒跌破，但出場價今天提高到比收盤還高；明天收盤還在下面才開始等收紅 */
+  isJustRaised(r: CheckupResult): boolean {
+    return r.verdict === 'HOLD' && r.lastPrice <= r.stopPrice;
+  }
+
   /** 五項檢查的結果和這檔的數字 */
   checks(input: CheckupInput, r: CheckupResult): CheckItem[] {
     const { stopLossPercent, marketExitDays, warning } = this.rules;
-    const isBroken = r.lastPrice <= r.stopPrice;
-    const isLossHit = r.lastPrice <= r.lossPrice;
+    // 在等收紅或該賣的，最新收盤可能已經回到上面；還是算碰到了，才不會和結論相反
+    const isLossHit = r.lastPrice <= r.lossPrice || r.exitReason === 'STOP';
+    const isTrailingHit = r.exitReason === 'TRAILING' || r.lastPrice <= r.highPrice * (1 - r.chip.trailingPercent / 100) || (r.lastPrice <= r.stopPrice && r.stopBasis !== 'STOP');
+    const isBack = r.lastPrice > r.lossPrice ? `${r.breachDate} 碰到過；最新收盤 ${comma(r.lastPrice)} 回到上面了` : `收盤 ${comma(r.lastPrice)}，已經碰到`;
     const drop = Math.max(0, (1 - r.lastPrice / r.highPrice) * 100).toFixed(1);
     // 配息、減資後，停損價會跟著調整，和「均價 × 0.9」不一樣
     const isAdjusted = Math.abs(r.lossPrice / (input.price * (1 - stopLossPercent / 100)) - 1) > 0.005;
@@ -230,12 +245,12 @@ export class CheckupComponent {
       {
         title: '停損',
         status: isLossHit ? 'BAD' : 'OK',
-        detail: `比均價低 ${stopLossPercent}% 是 ${comma(r.lossPrice)}${isAdjusted ? '（已經扣掉配息或減資的影響）' : ''}，收盤 ${comma(r.lastPrice)}，${isLossHit ? '已經跌破' : '還在上面'}`,
+        detail: `比均價低 ${stopLossPercent}% 是 ${comma(r.lossPrice)}${isAdjusted ? '（已經扣掉配息或減資的影響）' : ''}，${isLossHit ? isBack : `收盤 ${comma(r.lastPrice)}，還在上面`}`,
       },
       {
         title: '停利',
-        status: isBroken && r.stopBasis !== 'STOP' ? 'BAD' : 'OK',
-        detail: `買進後最高收盤 ${comma(r.highPrice)}${r.hasDividend ? '（扣掉配息）' : ''}，現在回落 ${drop}%；回落 ${r.chip.trailingPercent}% 就準備賣${kept}`,
+        status: this.isJustRaised(r) ? 'NOTE' : isTrailingHit ? 'BAD' : 'OK',
+        detail: `買進後最高收盤 ${comma(r.highPrice)}${r.hasDividend ? '（扣掉配息）' : ''}，現在回落 ${drop}%；回落 ${r.chip.trailingPercent}% 就準備賣${kept}${r.stopBasis === 'STOP' ? '；停損價比較高，先看停損' : ''}`,
       },
       {
         title: '籌碼',
@@ -267,7 +282,7 @@ export class CheckupComponent {
       price === null ? [] : [`${reason}：出場價提高到 ${comma(price)}${price >= r.lastPrice ? '，比現在的收盤高，會變成準備賣' : ''}`];
     const isNearMarketExit = !!r.belowDays && r.belowDays < marketExitDays && r.lastPrice < r.lossPrice / (1 - this.rules.stopLossPercent / 100);
     return [
-      `收盤跌破 ${stop}（再跌 ${r.bufferPercent}%）：準備賣，等收紅`,
+      this.isJustRaised(r) ? `下個交易日收盤還在 ${stop} 以下：準備賣，等收紅` : `收盤跌到 ${stop}（再跌 ${r.bufferPercent}%）：準備賣，等收紅`,
       ...raise(`出現警訊（${r.hasRevenueData ? '營收轉弱、' : ''}漲太多、爆量）`, r.stopIfWarned),
       ...(r.hasChipData ? raise('籌碼轉成偏弱', r.stopIfWeak) : []),
       ...(isNearMarketExit ? [`0050 再 ${marketExitDays - r.belowDays!} 個交易日還在季線下，而且這檔還在賠：隔天開盤賣`] : []),

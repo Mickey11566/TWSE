@@ -16,6 +16,7 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { CHIP_NAMES, IMPULSE_VALUES, RULE_VALUES, chipDetail, chipTone, priceTone, signed, warningText } from '../../shared/plan-text';
 import { LONG_TERM_MARKET, ScoreCardComponent } from '../../shared/score-card.component';
 import { StockLinkComponent } from '../../shared/stock-link.component';
+import { TableScrollComponent } from '../../shared/table-scroll.component';
 import type { PlanCandidate, PlanData, PlanHolding, PlanTradeReason } from '../../models/plan.model';
 import type { Score } from '../../models/score.model';
 
@@ -62,7 +63,7 @@ const ACTIONS: Record<PlanCandidate['action'], string> = { BUY: '買進', HOLDIN
 @Component({
   selector: 'app-plan',
   standalone: true,
-  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, MonthHeatmapComponent, PageHeaderComponent, ScoreCardComponent, StockLinkComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, RouterLink, BackToTopComponent, CollapsibleComponent, MonthHeatmapComponent, PageHeaderComponent, ScoreCardComponent, StockLinkComponent, TableScrollComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './plan.component.html',
   host: { '(document:visibilitychange)': 'refreshNow()' },
@@ -186,6 +187,11 @@ export class PlanComponent {
   /** 已經跌破出場價，還在等收紅；舊資料沒有這個欄位 */
   isWaiting(h: PlanHolding): boolean {
     return typeof h.waitedDays === 'number';
+  }
+
+  /** 還沒跌破，但出場價今天因為警訊或籌碼轉弱，提高到比收盤還高；明天收盤還在下面才開始等收紅 */
+  isJustRaised(h: PlanHolding): boolean {
+    return !h.exitReason && !this.isWaiting(h) && h.lastPrice <= h.stopPrice;
   }
 
   /** 這檔從最高點回落幾 % 就賣 */

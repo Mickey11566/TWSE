@@ -78,12 +78,19 @@ describe('PlanComponent', () => {
     expect(text).toContain('01/13除權息');
   });
 
+  it('出場價今天才提高、比收盤還高：說清楚還不用動作，不寫「離出場價還有負幾 %」', () => {
+    const raised: PlanHolding = { ...holding('剛提高的', null), lastPrice: 88, stopPrice: 90, waitedDays: null };
+    const text = render({ ...plan, holdings: [raised], candidates: [] });
+    expect(text).toContain('今天剛提高，比收盤高。先不動作；下個交易日收盤沒漲回上面，就開始等收紅');
+    expect(text).not.toContain('離出場價還有');
+  });
+
   it('跌破出場價還在等收紅的：寫先不賣和等了幾天，不算要賣', () => {
     const waiting: PlanHolding = { ...holding('等收紅的', null), waitedDays: 1 };
     const text = render({ ...plan, holdings: [waiting], candidates: [] });
-    expect(text).toContain('先不賣等收紅的1000收盤88，跌破出場價90，等收紅再賣（已等1天，最多5天）');
+    expect(text).toContain('先不賣等收紅的1000之前收盤跌到出場價，在等收紅再賣（已等1天，最多5天）；今天收盤88');
     expect(text).toContain('收紅＝收盤價高於開盤價');
-    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%現在在這裡，已等1天，最多5天');
+    expect(text).toContain('收盤跌破90等收紅再賣·停損約-11%已經碰到，在等收紅：等了1天，最多5天');
     expect(text).not.toContain('開盤賣出');
     expect(text).not.toContain('不用動作。');
   });
@@ -231,8 +238,8 @@ describe('PlanComponent', () => {
   });
 
   it('出場價照籌碼狀態算；之前提高過的寫只升不降', () => {
-    const strong: PlanHolding = { ...holding('強的', null), highPrice: 200, stopPrice: 164, stopBasis: 'TRAILING', chip: chip('STRONG', 18) };
-    const kept: PlanHolding = { ...holding('提高過', null), code: '1001', highPrice: 200, stopPrice: 180, stopBasis: 'KEPT', chip: chip('NORMAL', 15) };
+    const strong: PlanHolding = { ...holding('強的', null), lastPrice: 190, highPrice: 200, stopPrice: 164, stopBasis: 'TRAILING', chip: chip('STRONG', 18) };
+    const kept: PlanHolding = { ...holding('提高過', null), code: '1001', lastPrice: 190, highPrice: 200, stopPrice: 180, stopBasis: 'KEPT', chip: chip('NORMAL', 15) };
     const text = render({ ...plan, holdings: [strong, kept] });
     expect(text).toContain('＝最高收盤價200×0.82');
     expect(text).toContain('新出場價＝新高×0.82');

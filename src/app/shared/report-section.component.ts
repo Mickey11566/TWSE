@@ -7,6 +7,7 @@ import { LegendComponent } from './legend.component';
 import { InstitutionalRankComponent } from './institutional-rank.component';
 import { LineChartComponent } from './line-chart.component';
 import { MonthHeatmapComponent } from './month-heatmap.component';
+import { TableScrollComponent } from './table-scroll.component';
 import type { ReportSection, Tone } from '../models/report.model';
 import type { StockInfo } from '../models/stock-info.model';
 
@@ -14,7 +15,7 @@ import type { StockInfo } from '../models/stock-info.model';
 @Component({
   selector: 'app-report-section',
   standalone: true,
-  imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent, MonthHeatmapComponent],
+  imports: [NgTemplateOutlet, LegendComponent, InstitutionalRankComponent, LineChartComponent, MonthHeatmapComponent, TableScrollComponent],
   host: { class: 'block' },
   changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './report-section.component.html',
