@@ -5,6 +5,9 @@ import type { ReportChart } from '../models/report.model';
 
 /** 固定順序，同一個策略在每張圖都是同一色（已用色盲檢查工具驗證） */
 const COLORS = ['#b82e1f', '#2a78d6', '#c98500', '#4a3aa7', '#1baf7a', '#e87ba4', '#008300'];
+/** 名稱固定的用固定的顏色；0050 是比較標準，用灰色 */
+const FIXED_COLORS: Record<string, string> = { 'SURGE PRO': COLORS[0], SURGE: COLORS[1], GUARD: COLORS[2], '0050': '#6b5f5c' };
+const colorOf = (name: string, index: number) => FIXED_COLORS[name] ?? COLORS[index % COLORS.length];
 const HEIGHT = 300;
 const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
 
@@ -49,7 +52,7 @@ const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
           <p class="mb-1 font-semibold text-body">{{ c.labels[h.index] }}</p>
           @for (s of c.series; track s.name; let i = $index) {
             <p class="flex items-center gap-2 whitespace-nowrap text-body">
-              <span class="h-0.5 w-3" [style.background]="colors[i % colors.length]"></span>
+              <span class="h-0.5 w-3" [style.background]="colorOf(s.name, i)"></span>
               {{ s.name }}
               <b class="ml-auto pl-3 font-mono text-[#241c1c]">{{ s.values[h.index] === null ? '—' : (s.values[h.index] | number: '1.1-1') }}</b>
             </p>
@@ -60,7 +63,7 @@ const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
     <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-body">
       @for (s of c.series; track s.name; let i = $index) {
         <li class="flex items-center gap-1.5">
-          <span class="w-4 border-t-2" [style.border-color]="colors[i % colors.length]" [class.border-dashed]="s.dashed"></span>
+          <span class="w-4 border-t-2" [style.border-color]="colorOf(s.name, i)" [class.border-dashed]="s.dashed"></span>
           @if (codeOf(s.name); as code) {
             <a [href]="yahooUrl(code, 'TWSE')" target="_blank" rel="noopener" class="underline decoration-[#d9c3bf] underline-offset-4 hover:decoration-[#4a1c1c]">{{ s.name }}</a>
           } @else {
@@ -70,14 +73,14 @@ const PAD = { top: 12, right: 12, bottom: 28, left: 54 };
         </li>
       }
     </ul>
-    <p class="mt-2 text-2xs text-muted">起點 = 100，圖例數字為最新值{{ c.log ? '；縱軸為對數刻度' : '' }}</p>
+    <p class="mt-2 text-2xs text-muted">{{ c.caption ?? '起點 = 100，圖例數字為最新值' + (c.log ? '；縱軸為對數刻度' : '') }}</p>
   `,
 })
 export class LineChartComponent implements OnInit {
   readonly yahooUrl = yahooUrl;
   chart = input.required<ReportChart>();
 
-  readonly colors = COLORS;
+  readonly colorOf = colorOf;
   readonly height = HEIGHT;
   readonly pad = PAD;
   readonly width = signal(800);
@@ -126,7 +129,7 @@ export class LineChartComponent implements OnInit {
           return point;
         })
         .join('');
-      return { name: s.name, d, dashed: s.dashed, color: COLORS[i % COLORS.length] };
+      return { name: s.name, d, dashed: s.dashed, color: colorOf(s.name, i) };
     }),
   );
 

@@ -1,5 +1,5 @@
 import { cellText } from './report-parser';
-import type { Report, ReportBlock, ReportSection, ReportTable } from '../models/report.model';
+import type { Report, ReportBlock, ReportChart, ReportSection, ReportTable } from '../models/report.model';
 
 /**
  * 每個策略頁的段落順序，和「操作單」一樣：每月報酬、今天的名單、模擬持股、買賣紀錄，再來才是細節。
@@ -16,6 +16,7 @@ const SHARED = ['月度報酬', '模擬帳戶'];
 /** 同一種段落、同一種欄位，兩種報表的名稱不一樣，統一成一種 */
 const TITLES: [RegExp, string][] = [
   [/^月度報酬熱圖$/, '每月報酬'],
+  [/^資金曲線 vs Benchmark$/, '資金曲線（和 0050 比）'],
   [/^今日訊號（.+）$/, '今日 AI 交易執行單'],
   [/^最近交易紀錄 \((.+)\)$/, '最近交易紀錄（$1）'],
   [/^.+ 過去兩個月$/, '最近交易紀錄（過去兩個月）'],
@@ -45,7 +46,24 @@ export function arrangeReport(report: Report, strategy: Report = report): Report
 
 function unifySection({ title, blocks }: ReportSection): ReportSection {
   const [pattern, name] = TITLES.find(([p]) => p.test(title)) ?? [/$^/, ''];
-  return { title: title.replace(pattern, name), blocks: blocks.map(unifyBlock) };
+  return { title: title.replace(pattern, name), blocks: drawCurve(blocks).map(unifyBlock) };
+}
+
+/** 報表有附資金曲線的資料時，用網站自己的圖代替報表的圖片，和模擬頁同一種；再多畫一張回撤 */
+function drawCurve(blocks: ReportBlock[]): ReportBlock[] {
+  const curve = blocks.find((b) => b.kind === 'chart');
+  if (!curve || !blocks.some((b) => b.kind === 'image')) return blocks;
+  return [...blocks.filter((b) => b.kind !== 'image'), { kind: 'heading', text: '回撤' }, { kind: 'chart', chart: drawdownOf(curve.chart) }];
+}
+
+/** 每天離之前的最高點跌了多少 % */
+export function drawdownOf(chart: ReportChart): ReportChart {
+  const series = chart.series.map((s) => {
+    let peak = 0;
+    const values = s.values.map((v) => (v === null ? null : (v / (peak = Math.max(peak, v)) - 1) * 100));
+    return { ...s, values };
+  });
+  return { ...chart, series, log: false, caption: '離之前最高點跌了多少 %，圖例數字為最新值' };
 }
 
 const rename = (name: string) => NAMES[name] ?? name;

@@ -73,6 +73,7 @@ For more information on using the Angular CLI, including detailed command refere
 - 報表 HTML 由 `report-parser.ts` 拆成資料，再用本專案的樣式重畫。
 - AI 量化策略的五個策略頁（SURGE PRO、SURGE、GUARD 和兩個模擬頁）排法都一樣，也和操作單相同：成績、每月報酬、今天的名單、模擬持股、買賣紀錄，再來才是細節。
   - 段落順序、段落和欄位的名稱在 `arrange-report.ts` 統一；模擬頁自己沒有的（成績、每月報酬、模擬持股）從同一個策略的報表拿。wocker 之後多出來的段落會排在最後面。
+  - 資金曲線和回撤由網站自己畫：報表附了每天的數字（`<script id="equityCurve">`，wocker 的 `equity_curve_json()`）。讀不到時顯示報表原本的圖片。同一個策略在每張圖都是同一個顏色（`line-chart.component.ts`）。
   - 成績卡是共用的 `score-card.component.ts`：「以後大概」是 2008～2026 年估的固定數字，「近幾年模擬」讀當天的報表，兩欄下面都附同期 0050。
     - 報表的 0050 和策略同一天起算（2019/04/11；策略要先有 60 天資料，比 0050 晚 3 個多月）。2026/12/26 以前是從 2019/01 算，0050 會多 1.1%。
     - 報表的年化用一年 252 個交易日算，操作單用日曆年（台股一年約 245 天），所以報表的數字會高 1%～2%，頁面上有註明。

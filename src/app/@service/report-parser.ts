@@ -42,6 +42,11 @@ export function parseReport(html: string): Report {
   const walk = (parent: Element): void => {
     for (const el of Array.from(parent.children)) {
       const tag = el.tagName;
+      if (el.id === 'equityCurve') {
+        const chart = parseEquityCurve(el.textContent);
+        if (chart) add({ kind: 'chart', chart }, '');
+        continue;
+      }
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'BUTTON') continue;
       // 策略總覽的結論寫死舊回測數字，會和當日報表互相矛盾，不顯示
       if (el.matches('.verdict')) continue;
@@ -206,6 +211,16 @@ function parseHeatmap(table: ReportTable): HeatmapRow[] | null {
     years.get(year)![Number(month) - 1] = Number.isFinite(value) ? value : null;
   }
   return Array.from(years, ([year, months]) => ({ year, months }));
+}
+
+/** 報表附的每日資金曲線（JSON）；格式不對就不畫，照樣顯示報表的圖片 */
+function parseEquityCurve(text: string | null): ReportChart | null {
+  try {
+    const { labels, series } = JSON.parse(text ?? '') as Pick<ReportChart, 'labels' | 'series'>;
+    return { labels, series: series.map(({ name, values }, i) => ({ name, values, dashed: i > 0 })), log: true };
+  } catch {
+    return null;
+  }
 }
 
 /** 從報表內的 Chart.js 程式碼取出數列 */

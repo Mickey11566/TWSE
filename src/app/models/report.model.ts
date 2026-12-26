@@ -43,6 +43,8 @@ export interface ReportChart {
   labels: string[];
   series: ChartSeries[];
   log: boolean;
+  /** 圖下面的說明；沒給就寫「起點 = 100」 */
+  caption?: string;
 }
 
 /** 月報酬：一列一年，12 個月 */

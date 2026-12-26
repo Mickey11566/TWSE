@@ -83,6 +83,17 @@ describe('parseReport', () => {
     expect(b.rows[1].months[0]).toBe(-2);
   });
 
+  it('讀得到報表附的每日資金曲線；格式不對就不畫', () => {
+    const blocks = (json: string) =>
+      parseReport(`<div class="container"><h2>資金曲線</h2><img src="chart.png" alt="圖"><script type="application/json" id="equityCurve">${json}</script></div>`).sections[0].blocks;
+    const labels = ['2026-12-23', '2026-12-24'];
+    expect(blocks(JSON.stringify({ labels, series: [{ name: 'GUARD', values: [100, 102.5] }, { name: '0050', values: [100, null] }] }))[1]).toEqual({
+      kind: 'chart',
+      chart: { labels, series: [{ name: 'GUARD', values: [100, 102.5], dashed: false }, { name: '0050', values: [100, null], dashed: true }], log: true },
+    });
+    expect(blocks('壞掉').map((b) => b.kind)).toEqual(['image']);
+  });
+
   it('從 Chart.js 程式碼取出數列', () => {
     const b = block(3);
     if (b.kind !== 'chart') return fail('應為 chart');

@@ -35,6 +35,17 @@ describe('arrangeReport', () => {
     expect(titles(arrangeReport(PAPER, REPORT))).toEqual(['每月報酬', '今日 AI 交易執行單', '模擬帳戶目前持股', '最近交易紀錄（過去兩個月）', '策略摘要（全期）', '選哪個策略？', '法人籌碼排行（外資）']);
   });
 
+  it('報表有附資金曲線的資料，就用網站的圖代替圖片，並加上回撤；沒有就照舊', () => {
+    const section = (extra = '') => arrangeReport(page(`<h2>📈 資金曲線 vs Benchmark</h2><img src="chart.png" alt="圖">${extra}`)).sections[0];
+    const data = { labels: ['a', 'b', 'c'], series: [{ name: 'GUARD', values: [100, 75, 120] }, { name: '0050', values: [null, 100, 50] }] };
+    const { title, blocks } = section(`<script type="application/json" id="equityCurve">${JSON.stringify(data)}</script>`);
+    expect(title).toBe('資金曲線（和 0050 比）');
+    expect(blocks.map((b) => b.kind)).toEqual(['chart', 'heading', 'chart']);
+    const [, , drawdown] = blocks;
+    expect(drawdown.kind === 'chart' && drawdown.chart.series.map((s) => s.values)).toEqual([[0, -25, 0], [null, 0, -50]]);
+    expect(section().blocks.map((b) => b.kind)).toEqual(['image']);
+  });
+
   it('買賣紀錄的欄位名稱、順序、寫法都一樣', () => {
     const report = tableOf(arrangeReport(REPORT), '最近交易紀錄');
     const paper = tableOf(arrangeReport(PAPER, REPORT), '最近交易紀錄');
