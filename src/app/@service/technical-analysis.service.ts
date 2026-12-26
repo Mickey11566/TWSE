@@ -4,6 +4,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 import { TwseService } from './twse.service';
 import { backtestSide } from './backtest';
 import { actionDates, applyActions, isActions } from './corporate-actions';
+import { applyCloses, isCloses } from './official-closes';
 import {
   calcMACD,
   calcTripleSignal,
@@ -16,6 +17,7 @@ import type { TradeRecord } from '../models/backtest.model';
 import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/technical-analysis.model';
 import type { StockInfo } from '../models/stock-info.model';
 import type { CorporateActions } from '../models/corporate-action.model';
+import type { OfficialCloses } from '../models/official-closes.model';
 import type { StockHistory } from '../models/triple-signal.model';
 
 // v5：改成隔天收盤買、有警訊縮緊停利，舊紀錄不能混用所以換新的 key
@@ -100,16 +102,19 @@ export class TechnicalAnalysisService {
     }
 
     try {
-      const [res, closed, official] = await Promise.all([
+      const [res, closed, officialActions, officialCloses] = await Promise.all([
         firstValueFrom(this.http.get<any>(url)),
         this.loadFile<{ days: string[] }>('closed-days.json'), // Yahoo 多列的休市日
         this.loadFile<CorporateActions>('actions.json'), // 官方除權息、減資，用來核對 Yahoo 的還原股價
+        this.loadFile<OfficialCloses>(`closes-${code.at(-1)}.json`), // 官方收盤價，依代號最後一碼分成 10 份
       ]);
-      const actions = isActions(official) ? official : null;
-      const history = parseYahooChart(applyActions(res, code, suffix === '.TWO' ? 'TPEX' : 'TWSE', actions), closed?.days);
+      const actions = isActions(officialActions) ? officialActions : null;
+      const closes = isCloses(officialCloses) ? officialCloses : null;
+      const chart = applyActions(applyCloses(res, code, closes, actions), code, suffix === '.TWO' ? 'TPEX' : 'TWSE', actions);
+      const history = parseYahooChart(chart, closed?.days);
       if (history) {
-        const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions };
-        if (actions) this.historyCache.set(url, { ...latest, timestamp: Date.now() }); // 沒核對過的不留，下次再試
+        const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions || !closes };
+        if (!latest.isUnverified) this.historyCache.set(url, { ...latest, timestamp: Date.now() }); // 沒核對過的不留，下次再試
         return latest;
       }
     } catch (err) {

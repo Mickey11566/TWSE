@@ -63,7 +63,7 @@ export interface StockHistory {
   volatility: number[]; // 波動度：14 日平均震幅（ATR）÷ 收盤價，單位 %
   warned?: boolean[]; // 每天有沒有股價警訊（漲太多、爆量見頂、爆量長黑），有的話停利縮緊
   isUnfinished?: boolean; // 最後一天還在盤中，或剛收盤、價格還沒到齊（只有網頁即時重算會遇到）
-  isUnverified?: boolean; // 官方除權息讀不到，只有 Yahoo 的股價，沒有核對過
+  isUnverified?: boolean; // 官方的收盤價或除權息讀不到，只有 Yahoo 的股價，沒有核對過
   actions?: ActionDates; // 配股、減資、除權息的日子
   lastTradeTime?: number; // 最後一筆成交的時間（秒）；收盤價到了的話會在 13:30 以後
   startIndex: number; // 從這天開始才列入紀錄，之前的只拿來算指標

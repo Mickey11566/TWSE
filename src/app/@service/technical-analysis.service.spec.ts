@@ -60,6 +60,8 @@ const chart = () => {
   };
 };
 
+/** 官方收盤價讀到了，但沒有這檔 */
+const NO_CLOSES = { days: ['2026/11/09'], closes: {} };
 /** 官方清單讀到了，但裡面沒有任何除權息 */
 const NO_ACTIONS = { through: { TWSE: '2026/11/09', TPEX: '2026/11/09' }, cash: {}, rights: {}, resized: {}, upcoming: {} };
 
@@ -77,6 +79,7 @@ describe('TechnicalAnalysisService - 收盤前後的股價', () => {
       requests.forEach((r) => r.flush(chart()));
       http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] }));
       http.match('data/actions.json').forEach((r) => r.flush(NO_ACTIONS));
+      http.match('data/closes-0.json').forEach((r) => r.flush(NO_CLOSES));
       return { history, count: requests.length };
     };
     jasmine.clock().install();
@@ -90,12 +93,13 @@ describe('TechnicalAnalysisService - 收盤前後的股價', () => {
 });
 
 describe('TechnicalAnalysisService - 部署時算好的檔案', () => {
-  const load = async (reply: (r: TestRequest) => void, actions: object = {}) => {
+  const load = async (reply: (r: TestRequest) => void, actions: object = {}, closes: object = NO_CLOSES) => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);
     const result = TestBed.inject(TechnicalAnalysisService).getStockHistory('2330');
     http.expectOne((r) => r.url.includes('/2330.TW?')).flush(chart());
     http.expectOne('data/actions.json').flush(actions);
+    http.expectOne('data/closes-0.json').flush(closes); // 依代號最後一碼分檔
     reply(http.expectOne('data/closed-days.json'));
     return (await result)!;
   };
@@ -127,7 +131,13 @@ describe('TechnicalAnalysisService - 部署時算好的檔案', () => {
     expect(history.isUnverified).toBeFalse();
   });
 
-  it('官方除權息讀不到：標示沒有核對過，下次再抓一次', async () => {
+  it('官方收盤價：Yahoo 寫錯的那天換成官方的', async () => {
+    const days = ['2026/11/05', '2026/11/06', '2026/11/07', '2026/11/08', '2026/11/09'];
+    const { closes } = await load((r) => r.flush({ days: [] }), NO_ACTIONS, { days, closes: { 2330: [135, 136, 137, 137.5, 139] } });
+    expect(closes.slice(-3)).toEqual([137, 137.5, 139]);
+  });
+
+  it('官方資料讀不到：標示沒有核對過，下次再抓一次', async () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);
     const service = TestBed.inject(TechnicalAnalysisService);
@@ -136,6 +146,7 @@ describe('TechnicalAnalysisService - 部署時算好的檔案', () => {
       http.expectOne((r) => r.url.includes('/2330.TW?')).flush(chart());
       reply(http.expectOne('data/actions.json'));
       http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] })); // 第一次讀到了，不用再讀
+      http.match('data/closes-0.json').forEach((r) => r.flush(NO_CLOSES));
       return (await result)!.isUnverified;
     };
     expect(await isUnverified((r) => r.flush('', { status: 500, statusText: 'Error' }))).toBeTrue();

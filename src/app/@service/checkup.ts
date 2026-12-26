@@ -115,7 +115,7 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
     [!input.date, `沒填買進日期，先從最近一次出現過 ${comma(input.price)} 元的 ${fullDates[entry]} 開始算。日期會影響最高價和出場價，知道的話請填上。`],
     [isTooOld, `只抓得到 ${fullDates[0]} 以後的股價，從那天開始算。`],
     [isStopped, `${fullDates[lastTraded] ?? fullDates[0]} 以後就沒有成交，可能停止交易或太冷門。上面用的是那時候的價格，現在不一定賣得掉，請看券商或公司的公告。`],
-    [!!history.isUnverified, '官方的除權息資料讀不到，這次只用 Yahoo 的股價。買進後除權息或減資過的話，出場價可能不準，請晚一點再檢查一次。'],
+    [!!history.isUnverified, '官方的收盤價或除權息讀不到，這次只用 Yahoo 的股價，出場價可能不準。請晚一點再檢查一次。'],
     [isJumped, `買進後${changedOn ? `（${changedOn}）` : ''}配股、減資或分割過，股數和股價都變了。均價和股數請用券商庫存頁現在的數字。`],
     [!!exDate && exDate <= dataDate, `這檔 ${exDate} 除權息，股價還不一定扣掉股利，出場價可能不準。晚上 7 點左右更新後再檢查一次。`],
     [exDate > dataDate, `這檔 ${exDate} 除權息：那天股價會少掉股利的部分，出場價也會跟著調低，不是下跌。`],

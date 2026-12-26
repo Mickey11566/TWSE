@@ -2,6 +2,7 @@
 // 執行：node scripts/check-live.mjs
 import { pathToFileURL } from 'node:url';
 import { latestMonth } from '../src/app/@service/revenue-history.ts';
+import { CLOSES_FILES, joinCloses } from './closes.mjs';
 import { findDifferences } from './official-inst.mjs';
 
 const SITE = 'https://twse-screener.pages.dev/';
@@ -29,7 +30,7 @@ const percent = (value) => `${Math.round(value * 100)}%`;
  * 找出有問題的地方；沒問題就是空陣列
  * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
  */
-export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions }) {
+export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions, closes }) {
   const dates = {
     操作單: plan.dataDate,
     台股雷達: trades.dataDate,
@@ -51,6 +52,7 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
   for (const [key, name] of [['TWSE', '上市'], ['TPEX', '上櫃']]) {
     check(actions.through[key] < day, `${name}的除權息、減資只收錄到 ${actions.through[key]}，之後除權息的股票，出場價可能算錯`);
   }
+  check(!closes || closes.days.at(-1) < day, `持股健檢的官方收盤價只到 ${closes?.days.at(-1) ?? '（讀不到）'}，之後的只能用 Yahoo 的`);
 
   // 有沒有「抓不到卻當成 0」
   const latest = stocks.filter((s) => slash(s.date) === slash(meta.date) && /^(?!00)\d{4}$/.test(s.code));
@@ -142,15 +144,16 @@ const loadRecords = async (name) =>
   Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
 
 async function main() {
-  const [market, plan, trades, actions, report, meta, stocks, mainForce, signals, chips, revenue] = await Promise.all([
+  const [market, plan, trades, actions, report, meta, stocks, mainForce, signals, chips, revenue, closes] = await Promise.all([
     marketDay(),
     ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
     ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
     ...['chips', 'revenue'].map(loadRecords),
+    Promise.all(CLOSES_FILES.map((f) => load(`${SITE}data/${f}`))).then(joinCloses),
   ]);
   const problems = [
-    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions }),
+    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions, closes }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
     ...(await findLate()),
   ];

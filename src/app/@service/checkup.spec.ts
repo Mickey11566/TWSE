@@ -203,7 +203,7 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     expect(notes({ shareChanges: [DATES[PAST - 5]], next: null })).not.toContain('減資'); // 買進以前的不用提醒
     expect(notes({ shareChanges: [], next: '2099/01/05' })).toContain('2099/01/05 除權息：那天股價會少掉股利的部分');
     expect(notes({ shareChanges: [], next: DATES[PAST + 1] })).toContain('出場價可能不準');
-    expect(check({ ...bars, isUnverified: true }).notes.join('\n')).toContain('官方的除權息資料讀不到');
+    expect(check({ ...bars, isUnverified: true }).notes.join('\n')).toContain('官方的收盤價或除權息讀不到');
   });
 
   it('配息不會被當成下跌：停損價跟著扣掉股利', () => {

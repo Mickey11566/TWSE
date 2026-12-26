@@ -25,6 +25,7 @@ const data = (patch = {}) => ({
   chips: chips(['2026/12/11', '2026/12/18']),
   revenue: { 上市電子股: { months: ['2026/10', '2026/11'] } },
   actions: { through: { TWSE: '2026/12/24', TPEX: '2026/12/24' } },
+  closes: { days: ['2026/12/23', '2026/12/24'], closes: {} },
   ...patch,
 });
 
@@ -36,12 +37,17 @@ test('都正常時沒有問題；休市日各來源停在同一天也算正常',
 test('某個來源落後、讀不到日期，或全部落後大盤，都會說是哪一個', () => {
   assert.deepEqual(findProblems(data({ signals: { date: '2026-12-23', inst_final: true } })), ['鉅額權證只到 2026/12/23，最近的交易日是 2026/12/24']);
   assert.deepEqual(findProblems(data({ report: '改版了' })), ['AI 報表只到 （讀不到日期），最近的交易日是 2026/12/24']);
-  assert.equal(findProblems(data({ market: '2026/12/28' })).length, 8);
+  assert.equal(findProblems(data({ market: '2026/12/28' })).length, 9);
 });
 
 test('官方除權息沒有更新到最近的交易日', () => {
   const problems = findProblems(data({ actions: { through: { TWSE: '2026/12/24', TPEX: '2026/12/22' } } }));
   assert.deepEqual(problems, ['上櫃的除權息、減資只收錄到 2026/12/22，之後除權息的股票，出場價可能算錯']);
+});
+
+test('持股健檢的官方收盤價沒有更新，或 10 份檔案不完整', () => {
+  assert.match(findProblems(data({ closes: { days: ['2026/12/23'], closes: {} } }))[0], /官方收盤價只到 2026\/12\/23/);
+  assert.match(findProblems(data({ closes: null }))[0], /官方收盤價只到 （讀不到）/);
 });
 
 test('以前的資料被修正，讓持股的出場價和公布過的不同', () => {

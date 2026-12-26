@@ -13,8 +13,9 @@ import {
   yahooHistoryQuery,
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, mergeChips, updateChips } from './chips.mjs';
+import { addCloses, CLOSES_FILES, joinCloses, keepClosesFrom, splitCloses } from './closes.mjs';
 import { updateHolidays } from './holidays.mjs';
-import { loadOtcCloses, loadUpcoming, updateActions } from './official-actions.mjs';
+import { loadOtcCloses, loadUpcoming, mergeActions, updateActions } from './official-actions.mjs';
 import { applyQuotes, closedDates, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, readSeed, toRows } from './official-quotes.mjs';
 import { hasBook, isGone } from './plan-book.mjs';
 import { buildPlan } from './plan.mjs';
@@ -37,7 +38,7 @@ const CHIPS_OTC_FILE = 'chips-otc.json'; // 上櫃，只有持股健檢用
 const REVENUE_FILE = 'revenue.json';
 const REVENUE_OTHERS_FILE = 'revenue-others.json';
 const REVENUE_OTC_FILE = 'revenue-otc.json';
-const CHECKUP_KEEP_MONTHS = 15; // 只有持股健檢用的籌碼留多久；持股健檢只看買進以後的
+const CHECKUP_KEEP_MONTHS = 15; // 只有持股健檢用的籌碼、官方收盤價留多久；持股健檢只看買進以後的
 const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data/stock_three_inst_latest.json'; // 上市、上櫃的股票清單
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
@@ -108,6 +109,8 @@ async function otcCodes() {
 const twNow = new Date(Date.now() + 8 * 3600_000).toISOString();
 const today = twNow.slice(0, 10).replaceAll('-', '/');
 const unfinishedDay = twNow.slice(11, 13) < '14' ? today : null;
+/** 只有持股健檢用的資料，從這天開始留 */
+const checkupFrom = `${shiftMonth(today.slice(0, 7), -CHECKUP_KEEP_MONTHS)}/01`;
 
 /** 操作單的模擬起點固定，所以股價至少要抓到起點的前一年（算一年高點用） */
 const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_PERIOD.warmupYears, 0, 1);
@@ -146,20 +149,38 @@ async function checkYahooDates() {
   return newest;
 }
 
+/** 某一天的官方收盤價：代號 → 收盤價；上市、上櫃各一份，同一天只抓一次 */
+const listedCloses = once(async (date) => {
+  const kept = officialQuotes.get(date); // 存下來的只有電子股，少很多檔就重抓整天的
+  const quotes = kept?.size > MIN_LISTED ? kept : (await loadQuotes([date], getOfficial)).get(date);
+  return new Map([...(quotes ?? [])].map(([code, { close }]) => [code, close]));
+});
+const otcCloses = once((date) => loadOtcCloses(date, getOfficial));
+
+/** 網頁用的官方收盤價：內建的接上線上那份，再補上還沒有的交易日；某一天抓不到就先沒有那天，下次再補 */
+async function saveCloses(newest) {
+  const live = joinCloses(await Promise.all(CLOSES_FILES.map(getLive)));
+  const seed = await readSeedOf('closes.json');
+  let closes = keepClosesFrom(live?.days.at(-1) >= seed.days.at(-1) ? live : seed, checkupFrom);
+  const missing = [...new Set([...tradingDays, newest])].filter((date) => date > closes.days[0] && date <= newest && !closes.days.includes(date));
+  for (const date of missing.sort()) {
+    try {
+      closes = addCloses(closes, date, new Map([...(await listedCloses(date)), ...(await otcCloses(date))]));
+    } catch (e) {
+      console.warn(`::warning::持股健檢的官方收盤價先少 ${date} 這天：${e.message}`);
+    }
+  }
+  for (const [i, file] of splitCloses(closes).entries()) await save(CLOSES_FILES[i], file);
+}
+
 /**
  * 官方除權息、減資：線上那份（或內建的）補到 to 這天。上市的抓不到就丟出錯誤，整個先沿用線上的：
  * 少了那天的配息或減資，股價會變成假的大跌，可能誤判成跌破出場價。上櫃的只有持股健檢用，抓不到就先用舊的
  */
 async function loadActions(to) {
-  const [live, seed] = [await getLive(ACTIONS_FILE), await readSeedOf(ACTIONS_FILE)];
-  const saved = live?.through?.TWSE >= seed.through.TWSE ? live : seed;
-  const listedCloses = once(async (date) => {
-    const kept = officialQuotes.get(date); // 存下來的只有電子股，少很多檔就重抓整天的
-    const quotes = kept?.size > MIN_LISTED ? kept : (await loadQuotes([date], getOfficial)).get(date);
-    return new Map([...(quotes ?? [])].map(([code, { close }]) => [code, close]));
-  });
+  const saved = mergeActions(await readSeedOf(ACTIONS_FILE), await getLive(ACTIONS_FILE));
   const listed = await updateActions(saved, 'TWSE', to, { getJson: getOfficial, tradingDays, closesOf: listedCloses });
-  const all = await updateActions(listed, 'TPEX', to, { getJson: getOfficial, tradingDays, closesOf: once((date) => loadOtcCloses(date, getOfficial)) }).catch((e) => {
+  const all = await updateActions(listed, 'TPEX', to, { getJson: getOfficial, tradingDays, closesOf: otcCloses }).catch((e) => {
     console.warn(`::warning::上櫃的除權息先用舊的（到 ${listed.through.TPEX}）：${e.message}`);
     return listed;
   });
@@ -235,14 +256,13 @@ async function loadRevenue(file, codes, market) {
 
 /** 操作單和持股健檢用的籌碼、營收；某一份算不出來就沿用線上的，不影響其他的 */
 async function saveRecords(electronics, others, tradingDates) {
-  const keepFrom = `${shiftMonth(today.slice(0, 7), -CHECKUP_KEEP_MONTHS)}/01`;
   const codes = (stocks) => stocks.map((s) => s.code);
   const otc = await otcCodes();
   const chips = await saveOrKeepLive(CHIPS_FILE, 'weeks', () => loadChips(CHIPS_FILE, codes(electronics), tradingDates, PLAN_RULES.simulateFrom, 'TWSE'));
   const revenue = await saveOrKeepLive(REVENUE_FILE, 'months', () => loadRevenue(REVENUE_FILE, codes(electronics), 'TWSE'));
-  await saveOrKeepLive(CHIPS_OTHERS_FILE, 'weeks', () => loadChips(CHIPS_OTHERS_FILE, codes(others), tradingDates, keepFrom, 'TWSE'));
+  await saveOrKeepLive(CHIPS_OTHERS_FILE, 'weeks', () => loadChips(CHIPS_OTHERS_FILE, codes(others), tradingDates, checkupFrom, 'TWSE'));
   await saveOrKeepLive(REVENUE_OTHERS_FILE, 'months', () => loadRevenue(REVENUE_OTHERS_FILE, codes(others), 'TWSE'));
-  await saveOrKeepLive(CHIPS_OTC_FILE, 'weeks', () => loadChips(CHIPS_OTC_FILE, otc, tradingDates, keepFrom, 'TPEX'));
+  await saveOrKeepLive(CHIPS_OTC_FILE, 'weeks', () => loadChips(CHIPS_OTC_FILE, otc, tradingDates, checkupFrom, 'TPEX'));
   await saveOrKeepLive(REVENUE_OTC_FILE, 'months', () => loadRevenue(REVENUE_OTC_FILE, otc, 'TPEX'));
   return { chips, revenue };
 }
@@ -261,7 +281,8 @@ function compareStrategies(results, market) {
 async function build() {
   const { electronics: stocks, others } = await listedStocks();
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
-  actions = await loadActions(await checkYahooDates());
+  const newest = await checkYahooDates();
+  actions = await loadActions(newest);
   fillPreviousCloses(officialQuotes, QUOTES_FROM, (date, code) => isResized(code, date, actions));
 
   const [live, liveTrades] = await Promise.all([PLAN_FILE, TRADES_FILE].map(getLive));
@@ -299,6 +320,7 @@ async function build() {
   const kept = new Set([...stocks.map((s) => s.code), ...held.keys(), '0050']);
   const newDays = [...officialQuotes].filter(([date]) => date >= QUOTES_FROM && !seedQuotes.has(date)).sort();
   await save(QUOTES_FILE, { days: Object.fromEntries(newDays.map(([date, quotes]) => [date, toRows(quotes, kept)])) });
+  await saveCloses(newest);
   await save(TRADES_FILE, { ...info, total: stocks.length, failed: failed.length, trades, noShortSelling, compare: compareStrategies(results, market) });
   const { chips, revenue } = await saveRecords(stocks, others, market?.fullDates ?? []);
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
@@ -354,6 +376,7 @@ try {
   await saveOrKeepLive(CLOSED_FILE, 'days', fail);
   await saveOrKeepLive(ACTIONS_FILE, 'through', fail);
   await saveOrKeepLive(QUOTES_FILE, 'days', fail);
+  for (const file of CLOSES_FILES) await saveOrKeepLive(file, 'days', fail);
   await saveOrKeepLive(TRADES_FILE, 'trades', fail);
   await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
   for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE, CHIPS_OTC_FILE]) await saveOrKeepLive(file, 'weeks', fail);
