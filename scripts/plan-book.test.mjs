@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import { buildPlan } from './plan.mjs';
-import { hasBook, isGone } from './plan-book.mjs';
+import { hasBook, isGone, neededCodes } from './plan-book.mjs';
 
 const DAYS = 330;
 const fullDates = [];
@@ -50,6 +50,18 @@ test('資料沒有變動時：接著帳本算和從頭模擬完全一樣，買�
   assert.deepEqual(withoutBook(plan), withoutBook(planOn(312)));
   assert.deepEqual(plan.closed.map((t) => [t.code, t.exitReason]), [['105', 'STOP']]);
   assert.deepEqual([codes(plan.holdings).includes('105'), codes(plan.holdings).includes('113'), plan.book.changed], [false, true, []]);
+});
+
+test('帳本那天不在股價的交易日裡：丟出錯誤沿用線上的，不能默默從頭模擬', () => {
+  const first = planOn(300);
+  assert.throws(() => planOn(301, { ...first, book: { ...first.book, date: '2024/01/06' } }), /帳本記到 2024\/01\/06，股價卻沒有那一天/);
+});
+
+test('一定要有股價的：手上的、昨晚公布要買的；停止交易買不到的、同一天重算的不用等', () => {
+  const previous = { dataDate: '2026/12/30', book: { positions: [{ code: '6214' }] }, candidates: [{ code: '2397', action: 'BUY' }, { code: '5269', action: 'WAIT' }, { code: '8101', action: 'BUY' }], rebound: { candidates: [{ code: '2393', action: 'BUY' }] } };
+  const needed = (dataDate) => [...neededCodes(previous, dataDate, (code) => code !== '8101')];
+  assert.deepEqual(needed('2026/12/31'), ['6214', '2397', '2393']);
+  assert.deepEqual(needed('2026/12/30'), ['6214']);
 });
 
 test('同一天重算一次：持股不變，明天要做的事用最新的資料', () => {

@@ -1,6 +1,7 @@
 // 每天早上檢查線上的資料有沒有更新、合不合理；有問題就讓執行失敗，GitHub 會寄信
 // 執行：node scripts/check-live.mjs
 import { pathToFileURL } from 'node:url';
+import { weekNumber } from '../src/app/@service/chip-history.ts';
 import { latestMonth } from '../src/app/@service/revenue-history.ts';
 import { CLOSES_FILES, joinCloses } from './closes.mjs';
 import { findDifferences } from './official-inst.mjs';
@@ -88,8 +89,13 @@ export function findProblems({ market, plan, trades, reports, meta, stocks, main
   const full = [...complete.values()].filter((days) => days >= 5).length;
   check(full < MIN_MAIN_FORCE, `主力 5 日榜只有 ${full} 檔天數完整，正常約 80 檔，可能是分點網站沒回應`);
 
+  check(trades.failed > 0, `有 ${trades.failed} 檔電子股抓不到股價，操作單的排名可能少了幾檔`);
+
+  /** 上一週最後一個交易日；籌碼每週更新，新的一週開始後就該有上一週的 */
+  const lastWeek = closes?.days.filter((d) => weekNumber(d) < weekNumber(day)).at(-1);
   for (const [name, { weeks, flow, margin }] of Object.entries(chips)) {
-    check((Date.parse(day) - Date.parse(weeks.at(-1))) / 86_400_000 > CHIP_MAX_DAYS, `${name}的籌碼只到 ${weeks.at(-1)}`);
+    const isOld = lastWeek ? weekNumber(weeks.at(-1)) < weekNumber(lastWeek) : (Date.parse(day) - Date.parse(weeks.at(-1))) / 86_400_000 > CHIP_MAX_DAYS;
+    check(isOld, `${name}的籌碼只到 ${weeks.at(-1)}${lastWeek ? `，應該有 ${lastWeek} 那週的` : ''}`);
     for (const [label, lists] of [['法人', Object.values(flow)], ['融資', Object.values(margin)]]) {
       const empty = weeks.filter((_, i) => share(lists, (list) => list[i] === null) > MAX_EMPTY);
       check(empty.length, `${name}的${label}有 ${empty.length} 週是空的：${empty.slice(-3).join('、')}`);

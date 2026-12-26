@@ -182,14 +182,27 @@ async function addActions(saved, market, to, { getJson, tradingDays, closesOf, w
   return next;
 }
 
-/** 上櫃某一天的行情：代號 → { open, high, low, close } */
+/** 每日行情標成除權息、官方結果表卻還沒列出來的個股：日期 → 代號；這幾檔先照 Yahoo 扣的股利算，不能當作沒有除息 */
+export function pendingActions({ cash, rights, resized }, ...marked) {
+  const isKnown = (date, code) => [cash, rights, resized].some((list) => list[date]?.[code]);
+  const pending = {};
+  for (const [date, codes] of marked.flatMap(Object.entries)) {
+    const unknown = codes.filter((code) => isKept(code) && !isKnown(date, code));
+    if (unknown.length) pending[date] = [...(pending[date] ?? []), ...unknown];
+  }
+  return pending;
+}
+
+/** 上櫃某一天的行情：代號 → { open, high, low, close, previousClose }；除權息那天的 previousClose 是 null，其他的不寫 */
 export async function loadOtcBars(date, getJson) {
   const report = await getJson(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date}&response=json`);
   checkReportDate(report, date);
   const { fields = [], data = [] } = report.tables?.[0] ?? {};
   const [code, open, high, low, close] = ['代號', '開盤', '最高', '最低', '收盤'].map((name) => fields.findIndex((f) => f.startsWith(name)));
   if ([code, open, high, low, close].some((at) => at < 0) || data.length < MIN_OTC) throw new Error(`${date} 的上櫃行情只有 ${data.length} 檔`);
-  return new Map(data.map((row) => [row[code].trim(), { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]) }]));
+  const change = fields.findIndex((f) => f.startsWith('漲跌'));
+  const isEx = (row) => /除/.test(row[change] ?? ''); // 那天的漲跌寫「除息」「除權」
+  return new Map(data.map((row) => [row[code].trim(), { open: number(row[open]), high: number(row[high]), low: number(row[low]), close: number(row[close]), ...(isEx(row) && { previousClose: null }) }]));
 }
 
 /** 還沒到的除權息：日期 → 代號；兩個市場任何一個抓不到就只有另一個的 */

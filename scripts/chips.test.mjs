@@ -107,6 +107,21 @@ test('補資料：一週抓兩份、新股票前面補 null；中途失敗就停
   assert.deepEqual(chips.weeks, ['2024/01/05']); // 不改到原本的資料
 });
 
+test('再問一次要真的重抓：第一次是假的沒有資料、或數字跑掉，不能拿到存下來的同一份', async () => {
+  const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
+  const saved = new Map(); // 和部署時一樣，同一個網址只抓一次，除非說要重抓
+  const wrong = { TWT54U: { stat: '很抱歉，沒有符合條件的資料!' }, MI_MARGN: { stat: 'OK', tables: [] } };
+  const right = { TWT54U: flowReport('113年01月08日 至113年01月12日'), MI_MARGN: marginReport() };
+  const asked = {};
+  const getJson = async (url, isFresh) => {
+    const [name] = /TWT54U|MI_MARGN/.exec(url);
+    if (!saved.has(url) || isFresh) saved.set(url, (asked[name] = (asked[name] ?? 0) + 1) === 1 ? wrong[name] : right[name]);
+    return saved.get(url);
+  };
+  const result = await updateChips(chips, { codes: ['1000'], tradingDates: weekdays(2), today: '2024/01/15', getJson, gap: 0 });
+  assert.deepEqual([result.weeks, asked], [['2024/01/05', '2024/01/12'], { TWT54U: 2, MI_MARGN: 2 }]);
+});
+
 test('證交所回的是別週的資料就不採用', async () => {
   const chips = { weeks: ['2024/01/05'], flow: { 1000: [5] }, margin: { 1000: [100] } };
   const getJson = async (url) => (url.includes('TWT54U') ? flowReport('113年01月01日 至113年01月05日') : marginReport());

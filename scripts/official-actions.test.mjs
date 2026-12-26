@@ -1,7 +1,7 @@
 // 執行：npm run test:scripts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadCash, loadOtcBars, loadUpcoming, mergeActions, parseActions, updateActions } from './official-actions.mjs';
+import { loadCash, loadOtcBars, loadUpcoming, mergeActions, parseActions, pendingActions, updateActions } from './official-actions.mjs';
 
 const EX_FIELDS = ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價', '權值+息值', '權/息', '漲停價格', '跌停價格', '開盤競價基準', '減除股利參考價'];
 const CUT_FIELDS = ['恢復買賣日期', '股票代號', '名稱', '停止買賣前收盤價格', '恢復買賣參考價', '漲停價格', '跌停價格', '開盤競價基準'];
@@ -104,6 +104,12 @@ test('恢復交易以後都還沒有人成交：先不收錄，下次再看', as
 test('還沒到的除權息：只留以後的個股；抓不到就沒有提醒', async () => {
   const getJson = async (url) => (url.includes('tpex') ? Promise.reject(new Error('HTTP 500')) : [{ Date: '1151230', Code: '1707' }, { Date: '1151223', Code: '2474' }, { Date: '1160104', Code: '00939' }]);
   assert.deepEqual(await loadUpcoming('2026/12/24', getJson), { '2026/12/30': ['1707'] });
+});
+
+test('行情標成除權息、官方結果表還沒列出來的：記下來先照 Yahoo 的算；ETF 和已經有的不用', () => {
+  const actions = { cash: { '2026/12/28': { 2474: 0.98 } }, rights: { '2026/12/28': { 3706: [91.3, 81.8, 80.27] } }, resized: {} };
+  assert.deepEqual(pendingActions(actions, { '2026/12/28': ['4961', '2474', '3706', '00919'] }, { '2026/12/28': ['6121'] }), { '2026/12/28': ['4961', '6121'] });
+  assert.deepEqual(pendingActions(actions, { '2026/12/28': ['2474'] }, {}), {});
 });
 
 test('除權那天也配現金的：每股多少元看明細；沒有配是 0，拿到別檔的或查不到就不知道', async () => {

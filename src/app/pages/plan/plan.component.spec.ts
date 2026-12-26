@@ -78,6 +78,18 @@ describe('PlanComponent', () => {
     expect(text).toContain('01/13除權息');
   });
 
+  it('有股票抓不到股價時，提醒排名可能少了幾檔', () => {
+    expect(render({ ...plan, missing: 46 })).toContain('有46檔電子股今天抓不到股價，排名可能少了幾檔');
+    expect(render({ ...plan, missing: 0 })).not.toContain('抓不到股價');
+  });
+
+  it('勝率含反彈單時，另外寫一般持股的', () => {
+    const trade = (code: string, returnPercent: number, exitReason: 'STOP' | 'REBOUND') => ({ code, name: code, entryDate: '2026/01/02', entryPrice: 1, exitDate: '2026/01/05', exitPrice: 1, returnPercent, exitReason });
+    const closed = [trade('1', 5, 'REBOUND'), trade('2', 5, 'STOP'), trade('3', -5, 'STOP'), trade('4', -5, 'STOP'), trade('5', -5, 'STOP')];
+    expect(render({ ...plan, closed })).toContain('只算一般持股是25%');
+    expect(render({ ...plan, closed: closed.slice(1) })).not.toContain('只算一般持股');
+  });
+
   it('出場價今天才提高、比收盤還高：說清楚還不用動作，不寫「離出場價還有負幾 %」', () => {
     const raised: PlanHolding = { ...holding('剛提高的', null), lastPrice: 88, stopPrice: 90, waitedDays: null };
     const text = render({ ...plan, holdings: [raised], candidates: [] });

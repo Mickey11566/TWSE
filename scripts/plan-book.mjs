@@ -20,6 +20,17 @@ export const hasBook = (plan) => plan?.book?.key === rulesKey();
 /** 手上的股票是不是下市了：很久沒有成交。只是一時抓不到的不算，不然會把還在的持股賣掉 */
 export const isGone = ({ seen }, dates) => dates.filter((d) => d > seen).length > GONE_DAYS;
 
+/**
+ * 接著算下一天時，一定要有股價的股票：手上的、昨晚公布要買的。少了要買的那檔，它會從帳本消失，照著買的人就永遠等不到出場價
+ * @param previous 上一次的操作單
+ * @param dataDate 這次股價到哪一天；同一天重算的話，買單會重排，不用管昨晚的
+ * @param isTraded 這檔從那天以後有沒有成交；停止交易的買不到，不用等它
+ */
+export function neededCodes(previous, dataDate, isTraded) {
+  const orders = previous.dataDate < dataDate ? [...previous.candidates, ...(previous.rebound?.candidates ?? [])].filter((c) => c.action === 'BUY') : [];
+  return new Set([...previous.book.positions.map((p) => p.code), ...orders.map((c) => c.code).filter(isTraded)]);
+}
+
 /** 收盤後更新一檔一般持股 */
 export function updateHolding(h, i, belowDays) {
   h.close = h.stock.closes[i];
@@ -65,6 +76,7 @@ function changeOf(h, published, date) {
 
 /**
  * 打開上一次公布的帳本，準備接著算
+ * 帳本那天不在交易日裡，是股價的日期有問題：丟出錯誤，先沿用線上的。從頭模擬的話，公布過的買賣會全部被改掉
  * @param previous 上一次的操作單；規則改過、或沒有帳本時回傳 null（從頭模擬）
  * @param stocks prepare() 算好的股票；手上的股票不在裡面，代表下市了
  * @param days 每個交易日，由舊到新
@@ -74,7 +86,7 @@ export function openBook(previous, stocks, days) {
   if (!hasBook(previous)) return null;
   const { book } = previous;
   const at = days.findIndex((d) => d.date === book.date);
-  if (at < 0) return null;
+  if (at < 0) throw new Error(`帳本記到 ${book.date}，股價卻沒有那一天`);
   const past = days.slice(0, at + 1);
   const isSameDay = at === days.length - 1; // 同一天重算一次：用最新的資料決定明天要做什麼
   const stockOf = new Map(stocks.map((s) => [s.code, s]));

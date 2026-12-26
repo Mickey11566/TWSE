@@ -204,7 +204,7 @@ export function applyActions(json: any, code: string, market: keyof CorporateAct
 
   /** 官方清單管得到的期間：第一次出現在清單上，到最新收錄那天。更早的可能還沒上市（興櫃），只能照 Yahoo */
   const first = [...cashDates, ...changes.filter((c) => c.change).map((c) => c.date)].sort()[0] ?? '9999';
-  const isListed = (day: number) => dates[day] >= first && dates[day] <= actions.through[market];
+  const isListed = (day: number) => dates[day] >= first && dates[day] <= actions.through[market] && !actions.pending?.[dates[day]]?.includes(code);
 
   let rate = 1; // 後一個有股價的日子的係數（改好的）
   let next = -1;

@@ -44,7 +44,18 @@ test('都正常時沒有問題；休市日各來源停在同一天也算正常',
 test('某個來源落後、讀不到日期，或全部落後大盤，都會說是哪一個', () => {
   assert.deepEqual(findProblems(data({ signals: { date: '2026-12-23', inst_final: true } })), ['鉅額權證只到 2026/12/23，最近的交易日是 2026/12/24']);
   assert.deepEqual(findProblems(data({ reports: reports({ '模擬 GUARD': paper('2026-12-23') }) })), ['AI 報表只到 2026/12/23，最近的交易日是 2026/12/24']); // 只有一頁沒更新也要說
-  assert.equal(findProblems(data({ market: '2026/12/28' })).length, 9);
+  assert.equal(findProblems(data({ market: '2026/12/28' })).length, 10); // 含上一週的籌碼
+});
+
+test('上一週的籌碼沒有補到就要說，不用等到兩週後；有股票抓不到股價也要說', () => {
+  const closes = { days: ['2026/12/18', '2026/12/24', '2026/12/28'], closes: {} };
+  const at = (weeks) => findProblems(data({ closes, chips: chips(weeks) })).filter((p) => p.includes('籌碼'));
+  assert.deepEqual(at(['2026/12/11', '2026/12/18']), []); // 資料到 12/24（四），上一週是 12/18
+  const monday = { closes, market: '2026/12/28', plan: plan({ dataDate: '2026/12/28' }), trades: { dataDate: '2026/12/28', failed: 46 } };
+  const problems = findProblems(data({ ...monday, chips: chips(['2026/12/11', '2026/12/18']) }));
+  assert.ok(problems.includes('上市電子股的籌碼只到 2026/12/18，應該有 2026/12/24 那週的'));
+  assert.ok(problems.includes('有 46 檔電子股抓不到股價，操作單的排名可能少了幾檔'));
+  assert.ok(!findProblems(data({ ...monday, chips: chips(['2026/12/18', '2026/12/24']) })).some((p) => p.includes('籌碼')));
 });
 
 test('AI 報表改版：讀不到日期，或少了網頁要讀的段落', () => {

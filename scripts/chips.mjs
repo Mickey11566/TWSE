@@ -138,8 +138,8 @@ async function fetchOtcMargin(days, fetchReport) {
 
 // ---- 每週更新 ----
 
-/** 忙的時候會給錯的報表（別天的、數字跑到隔壁欄），再抓一次多半就正常 */
-const twice = (job) => job().catch(() => job());
+/** 忙的時候會給錯的報表（別天的、數字跑到隔壁欄），再抓一次多半就正常；第二次要真的重抓，不能用存下來的 */
+const twice = (job) => job(false).catch(() => job(true));
 
 /** gap 是每次請求後停多久（毫秒）；證交所限制 5 秒 3 次，抓慢一點才不會被擋 */
 const SOURCES = {
@@ -160,16 +160,16 @@ const SOURCES = {
 /**
  * 補上缺的每一週；中途失敗就停在那裡，已經補好的照用，下次部署再接著補
  * @param codes 要記錄的股票；新上市的股票前面補 null
- * @param getJson 抓 JSON 的函式
+ * @param getJson 抓 JSON 的函式；第二個參數是 true 時要重抓，不能用存下來的
  * @param market TWSE 上市、TPEX 上櫃
  */
 export async function updateChips(chips, { codes, tradingDates, today, getJson, market = 'TWSE', gap = SOURCES[market].gap }) {
   const source = SOURCES[market];
-  const fetchReport = async (path, day, isRetry = false) => {
-    const report = await getJson(source.urlOf(path, day));
+  const fetchReport = (isFresh) => async (path, day, isRetry = false) => {
+    const report = await getJson(source.urlOf(path, day), isFresh || isRetry);
     await new Promise((r) => setTimeout(r, gap));
     // 查太快時，證交所會回假的「沒有符合條件的資料」，再問一次還是沒有才算數
-    return hasNoData(report) && !isRetry ? fetchReport(path, day, true) : report;
+    return hasNoData(report) && !isRetry ? fetchReport(isFresh)(path, day, true) : report;
   };
   const result = { weeks: [...chips.weeks], flow: {}, margin: {} };
   for (const code of new Set([...Object.keys(chips.flow), ...codes])) {
@@ -178,8 +178,8 @@ export async function updateChips(chips, { codes, tradingDates, today, getJson, 
   const missing = missingWeeks(chips, tradingDates, today);
   for (const days of missing) {
     try {
-      const flow = await twice(() => source.fetchFlow(days, fetchReport));
-      const margin = await twice(() => source.fetchMargin(days, fetchReport));
+      const flow = await twice((isFresh) => source.fetchFlow(days, fetchReport(isFresh)));
+      const margin = await twice((isFresh) => source.fetchMargin(days, fetchReport(isFresh)));
       // 最新一週還沒公布就等下次；更早的週一直沒資料就記成 null，才不會卡住後面的
       if ((!flow || !margin) && days === missing.at(-1)) throw new Error('還沒有資料');
       result.weeks.push(days.at(-1));

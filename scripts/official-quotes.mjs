@@ -56,10 +56,21 @@ export function newestDate(json, skip) {
 }
 
 /**
- * Yahoo 多列的休市日：成交量 0、收盤價照抄前一天
- * @param charts 天天都有成交的幾檔（0050、台積電）；只有其中一檔這樣是停牌，不是休市
+ * Yahoo 多列的休市日：不在官方交易日裡的就是
+ * 不能只看有沒有照抄前一天：真的交易日 Yahoo 也會照抄（2021/08/17 有 281 檔），那天就會整個被刪掉，帳本也對不起來
+ * @param charts 天天都有成交的幾檔（0050、台積電）
+ * @param openDays 官方的交易日，中間不能有缺
  */
-export function closedDates(charts) {
+export function closedDates(charts, openDays) {
+  const open = new Set(openDays);
+  const [first, last] = [[...open].sort()[0], [...open].sort().at(-1)];
+  const listed = new Set(charts.flatMap((chart) => (chartOf(chart)?.timestamp ?? []).map(twDate)));
+  const known = [...listed].filter((date) => date >= first && date <= last && !open.has(date));
+  return [...known, ...copiedDates(charts).filter((date) => date > last)].sort();
+}
+
+/** 比官方最後一個交易日還新的，只能用猜的：成交量 0、收盤價照抄前一天。只有其中一檔這樣是停牌，不是休市 */
+function copiedDates(charts) {
   const copied = new Set();
   const traded = new Set();
   for (const chart of charts.map(chartOf)) {
@@ -150,8 +161,9 @@ async function subtractBlocks(rows, date, getJson, waitMs) {
 /**
  * 依序抓幾天的行情：日期 → 代號 → 開高低收量；證交所說沒有資料的（休市、還沒公布）就跳過
  * 連不上、或一直給錯的報表就丟出錯誤：少了一天，均線、最高價、出場價都會算錯，寧可先不更新
+ * @param isOpen 確定有開盤的日子；證交所說沒有資料，是假的，一樣要丟出錯誤
  */
-export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
+export async function loadQuotes(dates, getJson, waitMs = WAIT_MS, isOpen = () => false) {
   const quotes = new Map();
   for (const date of dates) {
     let error = null;
@@ -162,6 +174,7 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
         checkReportDate(report, date);
         const rows = parseQuotes(report);
         if (rows.size) quotes.set(date, rows);
+        else if (isOpen(date)) throw new Error(`那天有開盤，卻說「${report?.stat}」`);
       } catch (e) {
         error = e;
       }
@@ -172,6 +185,10 @@ export async function loadQuotes(dates, getJson, waitMs = WAIT_MS) {
   }
   return quotes;
 }
+
+/** 每日行情標成除權息的個股（那天不能和前一天直接比，前一天收盤價是空的）：日期 → 代號 */
+export const markedExDates = (quotes) =>
+  Object.fromEntries([...quotes].map(([date, rows]) => [date, [...rows].filter(([, { previousClose }]) => previousClose === null).map(([code]) => code)]).filter(([, codes]) => codes.length));
 
 /**
  * 除息那天、或前一天沒有成交的，報表上看不出前一天的收盤價，用存下來的補上（直接修改 quotes）

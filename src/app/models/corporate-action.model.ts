@@ -20,6 +20,8 @@ export interface CorporateActions {
   rights: Record<string, Record<string, ShareChange>>;
   /** 減資、變更面額；之前會停止交易幾天 */
   resized: Record<string, Record<string, ShareChange>>;
+  /** 那天的行情標成除權息，官方結果表卻還沒列出來的：日期 → 代號 */
+  pending?: Record<string, string[]>;
   /** 還沒收錄的除權息：日期 → 代號 */
   upcoming: Record<string, string[]>;
 }
