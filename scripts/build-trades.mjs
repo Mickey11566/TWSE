@@ -144,7 +144,8 @@ async function checkYahooDates() {
   // 交易日清單傍晚不一定列出今天了，所以收盤後直接問今天的；休市的話證交所會說沒資料
   const latest = [...tradingDays.slice(-1), ...(unfinishedDay ? [] : [today])];
   officialQuotes = new Map([...stored, ...(await loadQuotes([...new Set([...dates, ...latest])].sort(), getOfficial))]);
-  const newest = newestDate(market, [...closedDays, unfinishedDay]);
+  // Yahoo 的 0050 有時會缺最新一天（2026/12/21），那天的股價會用證交所的補上，所以除權息也要抓到那天
+  const newest = [...officialQuotes.keys(), newestDate(market, [...closedDays, unfinishedDay])].sort().at(-1);
   if (!officialQuotes.has(newest)) throw new Error(`證交所還沒有 ${newest} 的行情`);
   return newest;
 }
