@@ -151,7 +151,10 @@ async function checkYahooDates() {
   // 交易日清單傍晚不一定列出今天了，所以收盤後直接問今天的；休市的話證交所會說沒資料
   const latest = [...tradingDays.slice(-1), ...(unfinishedDay ? [] : [today])];
   openDays = [...(await readJson('trading-days-seed.json')), ...stored.keys(), ...tradingDays];
-  const loaded = await loadQuotes([...new Set([...dates, ...latest])].sort(), getOfficial, { isOpen });
+  const wanted = [...new Set([...dates, ...latest])].sort();
+  // 已經存過的再抓一次，只是看有沒有更正；抓不到就用存下來的，不用整晚不更新
+  const again = await loadQuotes(wanted.filter((date) => stored.has(date)), getOfficial, { isOpen }).catch((e) => (console.warn(`::warning::${e.message}，先用上次存的`), new Map()));
+  const loaded = new Map([...again, ...(await loadQuotes(wanted.filter((date) => !stored.has(date)), getOfficial, { isOpen }))]);
   officialQuotes = new Map([...stored, ...loaded]);
   marked = new Map([...loaded].map(([date, rows]) => [date, new Map([...rows].map(([code, quote]) => [code, { ...quote }]))]));
   openDays = [...new Set([...openDays, ...loaded.keys()])].sort();
@@ -212,7 +215,8 @@ async function loadActions(to) {
   const tradedBefore = (date, code) => officialQuotes.get(openDays.findLast((d) => d < date))?.has(code);
   const isSure = (date, code) => tradedBefore(date, code) || [saved.upcoming, saved.pending].some((list) => list?.[date]?.includes(code));
   const otcEx = await otcBars(to).then((bars) => markedExDates(new Map([[to, bars]])), () => ({}));
-  const pending = pendingActions(all, markedExDates(marked, isSure), otcEx);
+  const before = saved.pending?.[to] ? { [to]: saved.pending[to] } : {}; // 同一天再更新一次，這次可能沒有重抓行情
+  const pending = pendingActions(all, markedExDates(marked, isSure), otcEx, before);
   for (const [date, codes] of Object.entries(pending)) console.warn(`::warning::${date} 除權息的 ${codes.join('、')}，官方結果還沒列出來，先照 Yahoo 扣的算`);
   return { ...all, pending, upcoming: await loadUpcoming(to, getReport) };
 }

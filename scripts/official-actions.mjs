@@ -228,7 +228,7 @@ export function pendingActions({ cash, rights, resized }, ...marked) {
   const pending = {};
   for (const [date, codes] of marked.flatMap(Object.entries)) {
     const unknown = codes.filter((code) => isKept(code) && !isKnown(date, code));
-    if (unknown.length) pending[date] = [...(pending[date] ?? []), ...unknown];
+    if (unknown.length) pending[date] = [...new Set([...(pending[date] ?? []), ...unknown])];
   }
   return pending;
 }

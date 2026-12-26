@@ -139,10 +139,10 @@ test('官方成交量要扣掉鉅額交易，不然一筆鉅額就會變成假�
   const load = (blockReply) => loadQuotes(['2026/12/10'], async (url) => (isBlock(url) ? blockReply() : reply(row)), FAST);
   const volume = async (blockReply) => (await load(blockReply)).get('2026/12/10').get('3712').volume;
   assert.equal(await volume(() => trades), 110_084);
-  // 抓不到、或回別天的：不知道就不用官方的量，留 Yahoo 的；Yahoo 也沒有就寫 1，代表那天有成交
+  // 抓不到、或回別天的：不知道就留 Yahoo 的；Yahoo 也沒有才用含鉅額的，不能寫太小，不然每一檔都變成太冷門、買單就空了
   for (const bad of [() => ({ stat: '很抱歉，沒有符合條件的資料!' }), () => ({ ...trades, title: '115年12月09日 鉅額交易' })]) assert.equal(await volume(bad), null);
-  const unknown = new Map(['2026/12/21', '2026/12/22'].map((day) => [day, new Map([['0050', { open: 90, high: 91, low: 89, close: 90, volume: null }]])]));
-  assert.deepEqual(applyQuotes(chart(), '0050', unknown).chart.result[0].indicators.quote[0].volume, [1, 100, null]);
+  const unknown = new Map(['2026/12/21', '2026/12/22'].map((day) => [day, new Map([['0050', { open: 90, high: 91, low: 89, close: 90, volume: null, grossVolume: 700 }]])]));
+  assert.deepEqual(applyQuotes(chart(), '0050', unknown).chart.result[0].indicators.quote[0].volume, [700, 100, null]);
 });
 
 test('核對報表上的日期：標題或表格裡有一個對就好，沒寫日期的不檢查', () => {

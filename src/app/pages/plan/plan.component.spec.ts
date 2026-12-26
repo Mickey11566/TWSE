@@ -97,6 +97,16 @@ describe('PlanComponent', () => {
     expect(normal).not.toContain('補算的');
   });
 
+  it('網站漏了幾天沒更新、賣單沒公布過的：叫還抱著的人補賣；買單也沒公布過的、以前補過的不列', () => {
+    const late = (name: string, more: object) => ({ code: '5000', name, entryDate: '2025/10/01', entryPrice: 50, exitDate: '2026/01/02', exitPrice: 45, returnPercent: -10.9, exitReason: 'STOP' as const, lateExit: '2026/01/05', ...more });
+    const closed = [late('要補賣的', {}), late('沒公布過的', { entryDate: '2025/12/30', isUnpublished: true }), late('上次補過的', { entryDate: '2025/09/01', lateExit: '2026/01/02' })];
+    const text = render({ ...plan, holdings: [], candidates: [], closed });
+    expect(text).toContain('開盤賣出要補賣的50002026/01/02就該賣，但前一天網站沒更新、沒有公布。手上還有的話，開盤賣掉。');
+    expect(text).not.toContain('開盤賣出沒公布過的');
+    expect(text).not.toContain('開盤賣出上次補過的');
+    expect(text).not.toContain('不用動作。');
+  });
+
   it('勝率含反彈單時，另外寫一般持股的', () => {
     const trade = (code: string, returnPercent: number, exitReason: 'STOP' | 'REBOUND') => ({ code, name: code, entryDate: '2026/01/02', entryPrice: 1, exitDate: '2026/01/05', exitPrice: 1, returnPercent, exitReason });
     const closed = [trade('1', 5, 'REBOUND'), trade('2', 5, 'STOP'), trade('3', -5, 'STOP'), trade('4', -5, 'STOP'), trade('5', -5, 'STOP')];

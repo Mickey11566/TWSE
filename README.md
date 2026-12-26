@@ -148,7 +148,7 @@ For more information on using the Angular CLI, including detailed command refere
     - 手上的股票下市（從上市名單消失，又超過 5 個交易日沒有成交）：用最後的價格結清，出場原因寫「下市」。只是一時抓不到的不算，還在上市名單裡的也不算。
     - 當天開盤剛賣掉的不買回：公布的買單裡不會有它。
     - 帳本那天不在交易日裡：丟出錯誤、沿用線上的，不會默默從頭模擬。真的從頭模擬時，`book.since` 會變成當天，早上的自動檢查會寄信。
-    - 網站漏了幾天沒更新，之後補算出來的買進，沒有公布過買單，照著做的人不會有：標 `isUnpublished`，網頁寫「補算的」。
+    - 網站漏了幾天沒更新，之後補算出來的買進，沒有公布過買單，照著做的人不會有：標 `isUnpublished`，網頁寫「補算的」。賣單也一樣：標 `lateExit`，網頁會叫還抱著的人補賣。
     - 驗證方法：挑六段行情，一天一天「接著帳本算」和「從頭模擬」比，要完全一樣。
   - **剛好等於門檻的日子**（`triple-signal.ts` 的 `TIE`）：Yahoo 的還原價每次抓會差千萬分之幾，例如 200 跌到 170 正好回落 15%，以前會時算時不算，操作單的歷史買賣就在兩個版本之間跳（差 13 筆）。現在固定當作有碰到。收盤剛好在當天高低點的正中間，固定不算「收在下半部」（以前誤判過 16 次爆量見頂）。
   - 股價以證交所的每日收盤行情為準：2026/12 起每個交易日都存下來（之後的在 `data/quotes.json`，只給下一次部署用；一年約多 5 MB，超過 20 MB 前要清掉舊的），有官方行情的日子就不用 Yahoo 的；更早的只補 Yahoo 漏掉、寫錯的日子（`scripts/quotes-seed.json`）。成交量留 Yahoo 的：官方的含零股和鉅額交易，規則也是用 Yahoo 的量研究出來的；Yahoo 的收盤價和官方不同、或量少兩成以上，代表還沒更新好，才用官方的，並先扣掉鉅額交易（證交所 BFIAUU），不然一筆鉅額就會被誤判成爆量（永崴投控 2026/12/10 有 5,974 張）。
@@ -207,7 +207,7 @@ For more information on using the Angular CLI, including detailed command refere
 - 報酬含股利（用還原股價），並扣手續費、證交稅、滑價；減資等超過漲跌幅限制的跳空會抹平。
 - 策略對照：同一支指令也會拿均線、20 日突破、KD、RSI 策略來比（`scripts/indicator-strategies.mjs`、`strategy-compare.mjs`），出場與資金規則相同；每次隨機漏掉 15% 訊號、跑 100 次取中間成績；漏不漏由「第幾次、股票、日期」決定，同一份資料重算結果相同。SURGE PRO 只讀報表的月報酬。
 - 畫面上的策略說明在 `strategy-guide.component.*` 和 `plan.component.*`；其中「長期驗證成績」是固定數字，改規則時要重新研究並更新。
-- 排程程式的測試：`npm run test:scripts`。推送程式時，部署前會自動跑，沒過就不會上線（每晚同步報表的推送不跑）。
+- 排程程式的測試：`npm run test:scripts`。每次部署前都會自動跑（每晚的更新也會），沒過就不會上線。
   - **標準答案**（`scripts/golden.mjs`）：拿 38 檔股票兩年的真實股價、籌碼、營收算一次，148 筆買賣、每天的出場價要和 `golden-answer.json` 一模一樣，任何一個判斷改錯都會被抓到。規則真的要改時：先執行 `node scripts/golden.mjs` 存成新的答案，再用 `git diff` 看買賣是不是變成你要的樣子。
 - 回測期間在 `triple-signal.ts` 的 `HISTORY_PERIOD` 調整；會多抓 1 年股價來算一年高點。
 - `interface`、`type` 都放在 `src/app/models/`，功能檔只放程式。

@@ -66,6 +66,8 @@ test('漏了幾天才更新：第二天起的買單沒有公布過，持股和�
   const next = planOn(304, late); // 記在帳本裡，隔天還看得到
   assert.deepEqual(next.holdings.filter((h) => h.isUnpublished).map((h) => h.code), codes(added(late)));
   assert.equal(planOn(303, null).holdings.some((h) => h.isUnpublished), false); // 從頭模擬的不標
+  // 那幾天該公布的賣單也沒有公布：記下是哪一份操作單補上的，之後照舊
+  assert.deepEqual([on, late, next].map((plan) => plan.closed.find((t) => t.code === '105').lateExit), [undefined, fullDates[302], fullDates[302]]);
 });
 
 test('規則定案後的成績：接著帳本算也是從定案那天的總資金開始比，和從頭模擬一樣', () => {

@@ -161,8 +161,10 @@ export class PlanComponent {
 
   /** 急跌反彈單：下個交易日開盤要賣、要買的 */
   readonly reboundSells = computed(() => this.data()?.rebound?.holdings.filter((h) => h.isLeaving) ?? []);
+  /** 網站漏了幾天沒更新，該賣的那天沒有公布：模擬已經賣掉了，還抱著的人要補賣。買單也沒公布過的，不會有人抱著 */
+  readonly lateSells = computed(() => this.data()?.closed.filter((t) => t.lateExit === this.data()!.dataDate && !t.isUnpublished) ?? []);
   readonly reboundBuys = computed(() => this.data()?.rebound?.candidates.filter((c) => c.action === 'BUY') ?? []);
-  readonly isIdle = computed(() => [this.sells(), this.waits(), this.buys(), this.reboundSells(), this.reboundBuys()].every((list) => !list.length));
+  readonly isIdle = computed(() => [this.lateSells(), this.sells(), this.waits(), this.buys(), this.reboundSells(), this.reboundBuys()].every((list) => !list.length));
 
   /** 以前的資料被修正，出場價和之前公布的不同；平常是空的 */
   readonly changedStops = computed(() => new Map((this.data()?.book?.changed ?? []).map((c) => [c.code, c])));

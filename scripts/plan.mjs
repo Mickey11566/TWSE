@@ -112,7 +112,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const i = h.stock.index.get(date);
       if (!h.exitReason || !h.stock.isTraded(i)) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
-      closed.push({ ...h, exitIndex: i });
+      closed.push({ ...h, exitIndex: i, isLate: isUnpublished });
       holding.delete(h.stock.code);
       soldToday.add(h.stock.code);
     }
@@ -121,7 +121,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const i = h.stock.index.get(date);
       if (!isExpired(h) || !h.stock.isTraded(i) || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
-      closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND' });
+      closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND', isLate: isUnpublished });
       rebounds.delete(h.stock.code);
       soldRebounds.add(h.stock.code);
     }
@@ -273,7 +273,8 @@ const toRebound = (h, equity) => ({
   ...unpublished(h),
 });
 
-const toTrade = (h) => ({
+/** @param today 這份操作單的日期；賣單沒有公布過的（網站漏了幾天沒更新）記下來，畫面才會叫還抱著的人賣 */
+const toTrade = (h, today) => ({
   code: h.stock.code,
   name: h.stock.name,
   entryDate: h.stock.dates[h.entryIndex],
@@ -283,6 +284,7 @@ const toTrade = (h) => ({
   returnPercent: netReturn(h, h.stock.opens[h.exitIndex]),
   exitReason: h.exitReason,
   ...unpublished(h),
+  ...(h.isLate && { lateExit: today }),
 });
 
 /**
@@ -358,7 +360,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
     };
   });
 
-  const closed = [...main.closed.map(toTrade), ...(book?.closed ?? [])].sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
+  const closed = [...main.closed.map((h) => toTrade(h, dates.at(-1))), ...(book?.closed ?? [])].sort((a, b) => b.exitDate.localeCompare(a.exitDate) || a.code.localeCompare(b.code));
   const lastDay = market.closes.length - 1;
   const reboundTrades = closed.filter((t) => t.exitReason === 'REBOUND').map((t) => t.returnPercent);
   const rebound = {

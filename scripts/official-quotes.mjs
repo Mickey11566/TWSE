@@ -158,7 +158,7 @@ export function parseBlocks(json) {
 
 /**
  * 成交量扣掉鉅額交易（直接修改 rows）：2026/12/10 永崴投控一筆 5,974 張，不扣的話那天會變成平常的 17.8 倍，誤判成爆量
- * 抓不到就把成交量寫成 null，代表不知道，之後用 Yahoo 的
+ * 抓不到就把成交量寫成 null，代表不知道，之後用 Yahoo 的；Yahoo 也沒有才用含鉅額的（grossVolume）
  */
 async function subtractBlocks(rows, date, getJson, waitMs) {
   let blocks = null;
@@ -172,7 +172,10 @@ async function subtractBlocks(rows, date, getJson, waitMs) {
     }
     await new Promise((r) => setTimeout(r, waitMs));
   }
-  for (const [code, quote] of rows) quote.volume = blocks && Math.max(0, quote.volume - (blocks.get(code) ?? 0));
+  for (const [code, quote] of rows) {
+    if (blocks) quote.volume = Math.max(0, quote.volume - (blocks.get(code) ?? 0));
+    else [quote.volume, quote.grossVolume] = [null, quote.volume];
+  }
 }
 
 /**
@@ -267,8 +270,8 @@ export function applyQuotes(json, code, quotes) {
     const scale = i === last ? 1 : (sameAsBefore ?? ofYahoo ?? 1);
     const factor = i === last ? 1 : (rate(i) ?? (sameAsBefore && rate(i - 1)) ?? rate(i + 1) ?? rate(i - 1) ?? 1);
     // 官方的成交量含零股，所以留 Yahoo 的；它的收盤價不對、或量少很多，是還沒更新好，才用官方的（已經扣掉鉅額交易）
-    // 官方的也不知道（null）又沒有 Yahoo 的，先寫 1：那天有成交，只是不知道多少
-    const volume = quote.volume === null ? 1 : quote.volume / scale;
+    // 不知道鉅額有多少（null）又沒有 Yahoo 的，先用含鉅額的；寫太小的話，每一檔都會變成太冷門，買單就空了
+    const volume = (quote.volume ?? quote.grossVolume ?? 1) / scale;
     const isUpdated = Math.abs(bars.close[i] / (quote.close * scale) - 1) < SAME_PRICE && bars.volume?.[i] >= volume * MIN_VOLUME;
     if (bars.volume && !(quote.volume === null ? bars.volume[i] > 0 : isUpdated)) bars.volume[i] = volume;
     for (const key of ['open', 'high', 'low', 'close']) if (bars[key]) bars[key][i] = quote[key] * scale;

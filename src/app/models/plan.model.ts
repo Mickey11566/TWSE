@@ -119,6 +119,7 @@ export interface PlanTrade {
   returnPercent: number;
   exitReason: PlanTradeReason;
   isUnpublished?: boolean; // 同 PlanHolding
+  lateExit?: string; // 網站漏了幾天沒更新，賣單沒有公布過；寫哪一天的操作單才補上
 }
 
 /** 急跌反彈單的候選股：近幾天跌最多的排前面 */

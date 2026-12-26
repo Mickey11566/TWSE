@@ -43,6 +43,13 @@
                 </span>
               </li>
             }
+            @for (t of lateSells(); track t.code + t.entryDate) {
+              <li>
+                <span class="mr-2 rounded bg-[#1d6b47] px-2 py-0.5 text-xs font-bold text-white">開盤賣出</span>
+                <app-stock-link [code]="t.code" [name]="t.name" />
+                <span class="ml-1 text-xs font-bold text-amber-900">{{ t.exitDate }} 就該賣，但前一天網站沒更新、沒有公布。手上還有的話，開盤賣掉。</span>
+              </li>
+            }
             @for (h of reboundSells(); track h.code) {
               <li>
                 <span class="mr-2 rounded bg-[#1d6b47] px-2 py-0.5 text-xs font-bold text-white">開盤賣出</span>
@@ -445,7 +452,7 @@
                   <td class="px-4 py-2.5"><app-stock-link [code]="t.code" [name]="t.name" /></td>
                   <td class="px-3 text-right font-mono font-bold" [class]="tone(t.returnPercent)">{{ signed(t.returnPercent) }}{{ t.returnPercent | number: "1.1-1" }}%</td>
                   <td class="px-3 text-right font-mono">{{ t.entryPrice | number }}<p class="text-2xs text-muted">{{ t.entryDate }}</p>@if (t.isUnpublished) { <p class="text-2xs text-amber-900">補算的</p> }</td>
-                  <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-2xs text-muted">{{ t.exitDate }}</p></td>
+                  <td class="px-3 text-right font-mono">{{ t.exitPrice | number }}<p class="text-2xs text-muted">{{ t.exitDate }}</p>@if (t.lateExit) { <p class="text-2xs text-amber-900">補算的</p> }</td>
                   <td class="px-4 text-right text-xs text-muted">{{ exitReasons[t.exitReason] }}</td>
                 </tr>
               }
