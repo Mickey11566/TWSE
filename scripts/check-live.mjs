@@ -20,7 +20,9 @@ const MIN_MAIN_FORCE = 60;
 const MAX_EMPTY = 0.5; // 某一週沒有籌碼的股票比例；不能融資的本來就沒有，最多約 31%
 
 /** AI 量化策略各頁的報表：檔名、網頁要讀的字。少了任何一個，成績卡、每月報酬或名單會直接不見，沒有錯誤訊息 */
-const STRATEGY_WORDS = ['年化報酬率', '最大回撤', '勝率', '完成交易數', '平均報酬/筆', '0050 年化報酬', '0050 最大回撤', '月度報酬熱圖', '今日 AI 交易執行單', '模擬帳戶目前持股', '最近交易紀錄'];
+const STAT_LABELS = ['年化報酬率', '最大回撤', '勝率', '完成交易數', '平均報酬/筆', '0050 年化報酬', '0050 最大回撤'];
+/** 指標要連同標籤一起找：「最大回撤」也出現在「0050 最大回撤」裡，只找字會以為還在 */
+const STRATEGY_WORDS = [...STAT_LABELS.map((label) => `>${label}</div>`), '月度報酬熱圖', '今日 AI 交易執行單', '模擬帳戶目前持股', '最近交易紀錄'];
 const PAPER_WORDS = ['策略摘要', '今日訊號', '過去兩個月'];
 const REPORTS = {
   'SURGE PRO': ['report_surge_pro', STRATEGY_WORDS],
@@ -58,7 +60,7 @@ export function findProblems({ market, plan, trades, reports, meta, stocks, main
 
   for (const [name, html] of Object.entries(reports)) {
     const missing = REPORTS[name][1].filter((word) => !html.includes(word));
-    check(missing.length, `AI 報表「${name}」少了 ${missing.join('、')}，網頁的成績或名單會不見`);
+    check(missing.length, `AI 報表「${name}」少了 ${missing.join('、').replace(/>|<\/div>/g, '')}，網頁的成績或名單會不見`);
   }
   const month = plan.months?.at(-1)?.month;
   check(month !== plan.dataDate.slice(0, 7), `操作單的每月報酬只到 ${month ?? '（讀不到）'}`);

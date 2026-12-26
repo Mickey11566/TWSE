@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, linkedSignal, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
-import { catchError, forkJoin, map, Observable, of, shareReplay, startWith, switchMap } from 'rxjs';
+import { catchError, combineLatest, EMPTY, forkJoin, map, Observable, of, shareReplay, startWith, switchMap } from 'rxjs';
 import { arrangeReport } from '../../@service/arrange-report';
 import { updateChips } from '../../@service/chip-label';
 import { clarifyReport, reportDate } from '../../@service/clarify-report';
@@ -63,13 +63,14 @@ const TABS: Tab[] = [
 export class QuantComponent {
   private readonly reports = inject(ReportService);
   private readonly institutional = inject(InstitutionalService);
-  /** 每年的 0050 報酬，和操作單用同一份；讀不到就不列 */
+  /** 每年的 0050 報酬，和操作單用同一份。先給固定的那幾年，報表不用等它；讀不到就停在那幾年，換一頁會再試 */
   private readonly marketYears$ = inject(HttpClient)
     .get<PlanData>('data/plan.json')
     .pipe(
       map((plan) => marketYears(PAST_MARKET_YEARS, plan.months ?? [])),
-      catchError(() => of({})),
-      shareReplay(1),
+      shareReplay(1), // 成功才會留著；失敗的不留
+      startWith(PAST_MARKET_YEARS),
+      catchError(() => EMPTY),
     );
 
   readonly tabs = TABS;
@@ -136,8 +137,8 @@ export class QuantComponent {
   private loadStrategy({ key, file }: Tab, strategy: StrategyKey, report$: Observable<Report>): Observable<ViewState> {
     const source = STRATEGY_FILES[strategy];
     const source$ = source === file ? report$ : this.loadReport(source).pipe(catchError(() => of(undefined)));
-    return forkJoin([report$, source$, this.marketYears$]).pipe(
-      map(([report, source, years]): ViewState => ({
+    return combineLatest([forkJoin([report$, source$]), this.marketYears$]).pipe(
+      map(([[report, source], years]): ViewState => ({
         status: 'ok',
         key,
         report: addMarket(clarifyReport(arrangeReport(report, source), source), years),

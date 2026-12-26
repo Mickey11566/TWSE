@@ -15,7 +15,7 @@ const chips = (weeks, empty = []) => {
 };
 /** AI 報表：網頁要讀的字都有 */
 const report = (date = '2026-12-24') =>
-  `<p>報表日期: ${date}</p>年化報酬率 最大回撤 勝率 完成交易數 平均報酬/筆 0050 年化報酬 0050 最大回撤 月度報酬熱圖 今日 AI 交易執行單 模擬帳戶目前持股 最近交易紀錄`;
+  `<p>報表日期: ${date}</p>${['年化報酬率', '最大回撤', '勝率', '完成交易數', '平均報酬/筆', '0050 年化報酬', '0050 最大回撤'].map((label) => `<div class="label">${label}</div>`).join('')}月度報酬熱圖 今日 AI 交易執行單 模擬帳戶目前持股 最近交易紀錄`;
 const paper = (date = '2026-12-24') => `<p>交易日收盤後自動更新。資料：${date}。</p>策略摘要 今日訊號 過去兩個月`;
 const reports = (patch = {}) => ({ 'SURGE PRO': report(), SURGE: report(), GUARD: report(), '模擬 SURGE PRO': paper(), '模擬 GUARD': paper(), ...patch });
 /** 操作單；資料到 2026/12/24 */
@@ -50,6 +50,11 @@ test('某個來源落後、讀不到日期，或全部落後大盤，都會說�
 test('AI 報表改版：讀不到日期，或少了網頁要讀的段落', () => {
   const problems = findProblems(data({ reports: reports({ GUARD: report().replace('報表日期', '日期').replace('月度報酬熱圖', '每月績效') }) }));
   assert.deepEqual(problems, ['AI 報表只到 （讀不到日期），最近的交易日是 2026/12/24', 'AI 報表「GUARD」少了 月度報酬熱圖，網頁的成績或名單會不見']);
+});
+
+test('AI 報表的「最大回撤」不見了，不能因為還有「0050 最大回撤」就當成正常', () => {
+  const problems = findProblems(data({ reports: reports({ SURGE: report().replace('>最大回撤<', '>最深回撤<') }) }));
+  assert.deepEqual(problems, ['AI 報表「SURGE」少了 最大回撤，網頁的成績或名單會不見']);
 });
 
 test('操作單的每月報酬沒有算到這個月', () => {

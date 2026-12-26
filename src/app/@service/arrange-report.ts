@@ -74,6 +74,7 @@ function unifyBlock(block: ReportBlock): ReportBlock {
 }
 
 function unifyTable(table: ReportTable): ReportTable {
+  if (!table.head.length) return table; // 沒有標題列的說明表，照原樣
   const isTrades = table.head.includes('出場日');
   const head = table.head.map((name) => (isTrades && TRADE_NAMES[name]) || rename(name));
   // 買賣紀錄的欄位順序也要一樣

@@ -18,8 +18,11 @@ const PAPER = '<div class="container"><p>報表日期: 2026-12-24</p><h2>策略�
 const INDEX = `<div class="container"><a class="card" href="report_surge_pro.html"><div class="tag">SURGE PRO · 追最高報酬</div><div class="desc">說明一</div></a>
   <a class="card" href="paper_trading_guard.html"><div class="tag">Paper · GUARD</div><div class="desc">說明二</div></a><h2>選哪個策略？</h2><p>內容</p></div>`;
 
-/** 打開某個分頁，回傳去掉空白的畫面文字 */
-function render(report: string, canLoad = true): string {
+type Requests = ReturnType<HttpTestingController['match']>;
+const answer = (requests: Requests) => requests.forEach((r) => r.flush({ months: [{ month: '2021/12', equity: 1, market: 1 }] }));
+
+/** 打開某個分頁，回傳去掉空白的畫面文字；onPlan 決定操作單的資料怎麼回 */
+function render(report: string, canLoad = true, onPlan: (requests: Requests) => void = answer): string {
   const load = (url: string) => {
     if (url.includes('index')) return of(parseReport(INDEX));
     if (url.includes('paper')) return of(parseReport(PAPER));
@@ -36,7 +39,7 @@ function render(report: string, canLoad = true): string {
     ],
   });
   const fixture = TestBed.createComponent(QuantComponent);
-  TestBed.inject(HttpTestingController).match('data/plan.json').forEach((r) => r.flush({ months: [] }));
+  onPlan(TestBed.inject(HttpTestingController).match('data/plan.json'));
   fixture.detectChanges();
   return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, '');
 }
@@ -52,6 +55,16 @@ describe('QuantComponent', () => {
       expect(text).toContain('2019-7.0%+20.5%');
     });
   }
+
+  it('操作單的資料還沒回來、或讀不到時，報表照樣顯示，0050 先列固定的那幾年', () => {
+    const texts = [render('guard', true, () => {})];
+    TestBed.resetTestingModule();
+    texts.push(render('guard', true, (requests) => requests.forEach((r) => r.error(new ProgressEvent('error')))));
+    for (const text of texts) {
+      expect(text).toContain('成績：要估計以後');
+      expect(text).toContain('2019-7.0%+20.5%');
+    }
+  });
 
   it('模擬頁讀不到策略報表時，照樣顯示自己有的', () => {
     const text = render('paper-guard', false);

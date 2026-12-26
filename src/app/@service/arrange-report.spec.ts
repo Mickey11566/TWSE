@@ -61,6 +61,11 @@ describe('arrangeReport', () => {
     expect(tableOf(report, '選哪個策略').head).toEqual(['市場情境', '原因']); // 不是賣出的原因，不能改
   });
 
+  it('沒有標題列的說明表，內容照樣留著', () => {
+    const table = tableOf(arrangeReport(page('<h2>近 30 日歷史買進訊號</h2><table><tbody><tr><td>計數方式</td><td>天數</td></tr></tbody></table>')), '近 30 日');
+    expect(rowOf(table)).toEqual(['計數方式', '天數']);
+  });
+
   it('讀不到策略報表時，模擬頁照樣顯示自己有的', () => {
     expect(titles(arrangeReport(PAPER))).toEqual(['今日 AI 交易執行單', '最近交易紀錄（過去兩個月）', '策略摘要（全期）', '選哪個策略？', '法人籌碼排行（外資）']);
   });
