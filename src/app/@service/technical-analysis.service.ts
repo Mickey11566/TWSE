@@ -110,7 +110,8 @@ export class TechnicalAnalysisService {
       ]);
       const actions = isActions(officialActions) ? officialActions : null;
       const closes = isCloses(officialCloses) ? officialCloses : null;
-      const chart = applyActions(applyCloses(res, code, closes, actions), code, suffix === '.TWO' ? 'TPEX' : 'TWSE', actions);
+      const market = suffix === '.TWO' ? 'TPEX' : 'TWSE';
+      const chart = applyActions(applyCloses(res, code, market, closes, actions), code, market, actions);
       const history = parseYahooChart(chart, closed?.days);
       if (history) {
         const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions || !closes };

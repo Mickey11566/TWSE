@@ -42,10 +42,10 @@ const run = (over = {}, to = '2026/12/24') => {
   return updateActions(SAVED, 'TWSE', to, { getJson, tradingDays, closesOf, waitMs: 0 }).then((result) => ({ result, asked }));
 };
 
-test('內建的加上線上後來補的；同一天以內建的為準', () => {
-  const live = { through: { TWSE: '2026/12/24', TPEX: '2026/12/24' }, cash: { '2026/10/07': { 6108: 0.9 }, '2026/12/23': { 2474: 0.98 } }, rights: {}, resized: { '2026/10/05': { 9999: [1, 1, 1] } }, upcoming: {} };
+test('內建的加上線上後來補的；同一天同一檔以內建的為準', () => {
+  const live = { through: { TWSE: '2026/12/24', TPEX: '2026/12/24' }, cash: { '2026/10/07': { 6108: 0.9, 2474: 0.95 }, '2026/12/23': { 2474: 0.98 } }, rights: {}, resized: {}, upcoming: {} };
   const merged = mergeActions(SAVED, live);
-  assert.deepEqual([merged.through, merged.cash, merged.resized], [live.through, { '2026/12/23': { 2474: 0.98 }, '2026/10/07': { 6108: 0.96063 } }, {}]);
+  assert.deepEqual([merged.through, merged.cash, merged.resized], [live.through, { '2026/12/23': { 2474: 0.98 }, '2026/10/07': { 6108: 0.96063, 2474: 0.95 } }, {}]);
   assert.equal(mergeActions(SAVED, null), SAVED); // 線上還沒有
   assert.equal(mergeActions(SAVED, { ...live, through: { TWSE: '2026/10/01', TPEX: '2026/10/01' } }), SAVED); // 線上比較舊
 });
@@ -59,7 +59,7 @@ test('補上次之後的：只收個股，另一個市場不動', async () => {
     resized: { '2026/10/12': { 2323: [11, 10.9, 10.88] } },
     upcoming: {},
   });
-  assert.match(asked[0], /startDate=20260928&endDate=20261224/); // 從上次的前 10 天接著查，中間不會漏
+  assert.match(asked[0], /startDate=20260809&endDate=20261224/); // 從上次的前 60 天接著查，中間不會漏
   assert.deepEqual([SAVED.rights, SAVED.resized], [{}, {}]);
 });
 
@@ -85,6 +85,15 @@ test('颱風假那天的除權息，記在下一個交易日，用那天的收�
   assert.deepEqual(result.rights, { '2026/12/22': { 1727: [62.4, 63.1, 60.99, 62.4] } }); // 12/21 沒有人成交，記在 12/22
   const next = await run({ TWT49U: report(EX_FIELDS, [RIGHTS.with(0, '115年12月24日')]) });
   assert.deepEqual(next.result.rights, { '2026/12/24': { 1727: [62.4, 64, 60.99, 62.4] } });
+});
+
+test('恢復交易後隔了兩週才有人成交：之後的更新還是補得到', async () => {
+  const saved = { ...SAVED, through: { TWSE: '2026/12/23', TPEX: '2026/12/23' } };
+  const reports = { TWT49U: report(EX_FIELDS, [CASH]), TWTAUU: report(CUT_FIELDS, [CUT.with(0, '115/12/01')]), TWTB8U: report(CUT_FIELDS, [CUT.with(0, '114/08/25')]) };
+  const getJson = async (url) => Object.entries(reports).find(([name]) => url.includes(name))[1];
+  const closesOf = async (date) => new Map(date === '2026/12/24' ? [['2323', 10.9]] : []);
+  const { resized } = await updateActions(saved, 'TWSE', '2026/12/24', { getJson, tradingDays: ['2026/11/30', '2026/12/01', '2026/12/22', '2026/12/23', '2026/12/24'], closesOf, waitMs: 0 });
+  assert.deepEqual(resized, { '2026/12/24': { 2323: [11, 10.9, 10.88] } });
 });
 
 test('恢復交易以後都還沒有人成交：先不收錄，下次再看', async () => {

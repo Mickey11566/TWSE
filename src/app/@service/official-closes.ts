@@ -42,18 +42,21 @@ function insertDays(times: number[], lists: Prices[], days: string[]): void {
  * 直接修改 Yahoo 的回應；要在 applyActions 之前做，因為這裡會把 Yahoo 換算過的股價變回當時的
  * @param actions 官方除權息、減資；股數變過的前後，倍數本來就不同
  */
-export function applyCloses(json: any, code: string, official: OfficialCloses | null, actions: CorporateActions | null): any {
+export function applyCloses(json: any, code: string, market: keyof CorporateActions['through'], official: OfficialCloses | null, actions: CorporateActions | null): any {
   const chart = json?.chart?.result?.[0];
   const quote: Record<string, Prices> | undefined = chart?.indicators?.quote?.[0];
   const adjusted: Prices | undefined = chart?.indicators?.adjclose?.[0]?.adjclose;
   const list = official?.closes[code];
   if (!list || !actions || !quote?.['close'] || !adjusted) return json;
 
-  insertDays(chart.timestamp, [...Object.values(quote), adjusted], official.days.filter((_, i) => list[i]));
+  // 除權息還沒收錄到的日子不能用：這裡會拿掉 Yahoo 的換算，之後沒有官方的參考價可以換算回來
+  const days = official.days.filter((day) => day <= actions.through[market]);
+  if (!days.length) return json;
+  insertDays(chart.timestamp, [...Object.values(quote), adjusted], days.filter((_, i) => list[i]));
   const { close, volume = [] } = quote;
   const shape = [quote['open'], quote['high'], quote['low']].filter(Boolean);
   const dates: string[] = chart.timestamp.map(taipeiDay);
-  const priceOf = new Map(official.days.map((day, i) => [day, list[i]]));
+  const priceOf = new Map(days.map((day, i) => [day, list[i]]));
   /** 每天的官方收盤價；那天沒有成交是 null，官方檔案沒有那天是 undefined */
   const prices = dates.map((date) => priceOf.get(date));
   const hasPrice = prices.map(Boolean);
@@ -93,13 +96,14 @@ export function applyCloses(json: any, code: string, official: OfficialCloses | 
   };
 
   // 官方檔案晚上才更新：今天剛除權、減資而且有成交的，Yahoo 已經把以前的都換算過了，先照它的倍數
-  const lastDay = official.days.at(-1)!;
+  const lastDay = days.at(-1)!;
   const isNew = dates.some((date, i) => date > lastDay && volume[i]! > 0);
   const today = isNew && ratios[last] && isSame(ratios[last]!, usualRatio(last)) && !isSame(ratios[last]!, 1) ? ratios[last]! : 1;
 
   // 比官方收盤價更早的日子，也換回當時的股價，前後才接得起來
   const older = today / usualRatio(first);
   for (let i = 0; i < first; i++) scaleBar(i, older);
+  let lastVolume = 0;
   for (let i = first; i < dates.length; i++) {
     if (dates[i] > lastDay) {
       if (close[i] && !volume[i]) copyBar(i);
@@ -114,7 +118,9 @@ export function applyCloses(json: any, code: string, official: OfficialCloses | 
       const ratio = own && (isSame(own, usual) || onTick(own) >= onTick(usual)) ? own : usual;
       // 四捨五入到分，開盤和收盤一樣時才會剛好相等，不會被當成收紅
       for (const list of shape) if (list[i]) list[i] = (Math.round((list[i]! / ratio) * 100) / 100) * today;
-      if (volume[i]) volume[i] = volume[i]! * (ratio / today);
+      // 官方有收盤價就是有成交；Yahoo 沒有成交量的，先當作和上次一樣，不然除權、減資那天會被當成沒有成交，股價就不會換算
+      volume[i] = volume[i] ? volume[i]! * (ratio / today) : lastVolume || volume.find((v) => v) || 1;
+      lastVolume = volume[i]!;
       setClose(i, prices[i]! * today);
     }
   }

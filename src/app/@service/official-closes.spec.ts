@@ -23,7 +23,7 @@ const change = (list: Prices, i: number, value: number | null): Prices => list.m
 const round = (values: Prices) => values.map((v) => v && Number(v.toFixed(3)));
 /** 換成官方的以後：[收盤價, 開盤價, 還原價] */
 const fixed = (json: ReturnType<typeof chart>, closes: OfficialCloses | null, actions: CorporateActions | null = NO_ACTIONS) => {
-  const { quote, adjclose } = applyActions(applyCloses(json, '2330', closes, actions), '2330', 'TWSE', actions).chart.result[0].indicators;
+  const { quote, adjclose } = applyActions(applyCloses(json, '2330', 'TWSE', closes, actions), '2330', 'TWSE', actions).chart.result[0].indicators;
   return [round(quote[0].close), round(quote[0].open), round(adjclose[0].adjclose)];
 };
 
@@ -69,6 +69,21 @@ describe('官方收盤價', () => {
       expect(fixed(yahoo(rates), official(real), actions)[0]).toEqual(round(right));
     }
     expect(fixed(yahoo([all, all, all, all, all, 1, 1, 1]), official(real, 2), actions)[0]).toEqual(round(right)); // 前兩天沒有官方的
+  });
+
+  it('除權、減資那天（或前一天）Yahoo 沒有資料：一樣照官方的參考價換算', () => {
+    const real = [106, 107, 108, 109, 110, 101, 102, 103];
+    const actions = { ...NO_ACTIONS, resized: { [dateOf(5)]: { 2330: [110, 101, 100] } } } as CorporateActions;
+    const right = round(real.map((c, i) => (i < 5 ? (c * 100) / 110 : c)));
+    for (const skip of [4, 5]) expect(fixed(chart(real, { skip }), official(real), actions)[0]).toEqual(right);
+  });
+
+  it('收盤價比除權息清單新：清單還沒收錄到的日子照 Yahoo 的', () => {
+    // 最後一天配股 10%，Yahoo 已經換算好以前的股價，但清單只到前一天
+    const real = [106, 107, 108, 109, 110, 111, 110, 101];
+    const yahoo = real.map((c, i) => (i < 7 ? c / 1.1 : c));
+    const behind = { ...NO_ACTIONS, through: { TWSE: dateOf(6), TPEX: dateOf(7) } };
+    expect(fixed(chart(yahoo, { opens: real.map((c, i) => (i < 7 ? (c - 1) / 1.1 : c - 1)) }), official(real), behind)[0]).toEqual(round(yahoo));
   });
 
   it('今天剛除權、官方清單晚上才會有：先照 Yahoo 換算的倍數', () => {

@@ -7,6 +7,7 @@ const MARKET = '0050'; // 大盤用它判斷，所以也要收錄
 const MIN_OTC = 500; // 上櫃大約 900 檔個股，太少就是資料不對
 const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
 const RECHECK_DAYS = 10; // 傍晚抓的時候名單可能還沒列完，所以最近幾天的每次都重看一次
+const RECHECK_SHARE_DAYS = 60; // 除權、減資後可能好幾週沒有人成交（5205 在 2021 年隔了 14 天），所以看久一點
 const DAY = 86_400_000;
 
 const twse = (path) => (from, to) => `https://www.twse.com.tw/rwd/zh/${path}?startDate=${from.replaceAll('/', '')}&endDate=${to.replaceAll('/', '')}&response=json`;
@@ -97,11 +98,13 @@ async function loadReport({ name, url }, getJson, waitMs) {
   }
 }
 
-/** 內建的，加上線上後來補的；同一天的以內建的為準，修正過內建檔才會生效 */
+/** 內建的，加上線上後來補的；同一天同一檔以內建的為準，修正過內建檔才會生效 */
 export function mergeActions(seed, live) {
   if (!(live?.through?.TWSE >= seed.through.TWSE)) return seed;
-  const from = [seed.through.TWSE, seed.through.TPEX].sort()[0];
-  const merge = (key) => ({ ...Object.fromEntries(Object.entries(live[key]).filter(([date]) => date > from)), ...seed[key] });
+  const merge = (key) => {
+    const dates = [...new Set([...Object.keys(seed[key]), ...Object.keys(live[key])])];
+    return Object.fromEntries(dates.map((date) => [date, { ...live[key][date], ...seed[key][date] }]));
+  };
   return { ...live, cash: merge('cash'), rights: merge('rights'), resized: merge('resized') };
 }
 
@@ -125,22 +128,23 @@ export async function updateActions(saved, market, to, options) {
 
 async function addActions(saved, market, to, { getJson, tradingDays, closesOf, waitMs = WAIT_MS }) {
   const since = daysBefore(saved.through[market], RECHECK_DAYS);
+  const shareSince = daysBefore(saved.through[market], RECHECK_SHARE_DAYS);
   const next = { ...saved, through: { ...saved.through, [market]: to }, cash: { ...saved.cash }, rights: { ...saved.rights }, resized: { ...saved.resized } };
   const add = (key, { date, code }, value) => (next[key][date] = { ...next[key][date], [code]: value });
   const openDays = [...new Set([...tradingDays, to])].sort();
   const openDay = (date) => (date < openDays[0] ? date : (openDays.find((day) => day >= date) ?? date));
   /** 恢復交易那天剛好沒有人成交的，記在之後第一個有成交的日子；都還沒有就是 null，下次再看 */
   const firstTrade = async ({ date, code }) => {
-    for (const day of openDays.filter((d) => d >= date && d <= to)) {
+    for (const day of openDays.filter((d) => d >= date && d > since && d <= to)) { // 更早的以前看過了
       const close = (await closesOf(day)).get(code);
       if (close > 0) return { date: day, code, close };
     }
     return null;
   };
   for (const { name, key, url, days } of REPORTS[market]) {
-    const from = [since, daysBefore(to, days)].sort()[0];
+    const from = [shareSince, daysBefore(to, days)].sort()[0];
     const list = await loadReport({ name, url: url(from, to) }, getJson, waitMs);
-    for (const action of list.map((a) => ({ ...a, date: openDay(a.date) })).filter((a) => a.date > since && a.date <= to && isKept(a.code))) {
+    for (const action of list.map((a) => ({ ...a, date: openDay(a.date) })).filter((a) => a.date > (a.isCash ? since : shareSince) && a.date <= to && isKept(a.code))) {
       const { previous, reference, afterDividend, cash } = action;
       if (action.isCash) {
         add('cash', action, round(reference / previous));

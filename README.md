@@ -85,7 +85,7 @@ For more information on using the Angular CLI, including detailed command refere
     - 漏掉配息：前一天剛好沒有資料時一定會漏（2025/08/04 那天除息的全部漏掉），其他時候約 400 次漏 1 次。
     - 現金減資：退還的現金扣在停止交易的第一天，恢復交易那天變成大跌（中環 2026/10/12 實際 +0.2%，Yahoo 是 -10.8%）。
     - 現金增資：只換算除權前幾天的股價，更早的沒有換算，中間多一個假的下跌（正達 2026/07/07 實際 -1.9%，Yahoo 是 -7.9%）。
-    - 所以改用官方的參考價（`corporate-actions.ts`，每日排程和網頁共用）：證交所的除權息（TWT49U）、減資（TWTAUU）、變更面額（TWTB8U），櫃買中心的 `exDailyQ`、`revivt`、`pvChgRslt`。2020/12 起的存在 `scripts/actions-seed.json`，之後每次部署由 `official-actions.mjs` 補上，存成 `data/actions.json`。最近 10 天的每次都重看一次，因為傍晚抓的時候名單可能還沒列完。颱風假那天的除息，順延到下一個有開盤的日子。
+    - 所以改用官方的參考價（`corporate-actions.ts`，每日排程和網頁共用）：證交所的除權息（TWT49U）、減資（TWTAUU）、變更面額（TWTB8U），櫃買中心的 `exDailyQ`、`revivt`、`pvChgRslt`。2020/12 起的存在 `scripts/actions-seed.json`，之後每次部署由 `official-actions.mjs` 補上，存成 `data/actions.json`。最近 10 天（除權、減資看 60 天）的每次都重看一次，因為傍晚抓的時候名單可能還沒列完。颱風假那天的除息，順延到下一個有開盤的日子。
     - 現金增資比例很大時，股價不會跌到官方參考價（天瀚 2026/08/18 參考價低 32%，實際漲停）；算起來漲超過漲停的，改用「只扣股利的參考價」。
     - 多出不存在的配息：0050 在 2022/08/02 多扣 0.2%。官方清單管得到的期間，只認官方有列的；上市以前（興櫃）只能照 Yahoo。
     - 配股、分割後，Yahoo 會把以前的成交量也換算成現在的股數（`volumes`），前後才能比有沒有爆量；和 500 張門檻、法人買賣超張數比時，要用當時實際的股數（`rawVolumes`）。
