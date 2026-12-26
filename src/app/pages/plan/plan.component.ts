@@ -26,7 +26,7 @@ const LONG_TERM = [
   { name: '操作單，連電信三雄也買', annual: '+24.9%', drawdown: '-17%', isMine: false },
   { name: '台股雷達三條件', annual: '+18.0%', drawdown: '-21%', isMine: false },
   { name: '台股雷達三條件，只買日均成交額 3 千萬以上', annual: '+15.4%', drawdown: '-22%', isMine: false },
-  { name: '大盤（0050）', annual: '+13.0%', drawdown: '-56%', isMine: false },
+  { name: '大盤（0050）', annual: '+13.1%', drawdown: '-52%', isMine: false },
 ];
 
 /**

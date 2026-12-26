@@ -11,7 +11,7 @@ const LONG_TERM = [
   { name: '台股雷達（現在的規則）', annual: '+18.0%', drawdown: '-21%', isMine: true },
   { name: '2026/12/23 以前的規則（開盤買、跌破隔天就賣）', annual: '+16.9%', drawdown: '-22%', isMine: false },
   { name: '舊規則（停損 10%、停利 30%）', annual: '+12.6%', drawdown: '-28%', isMine: false },
-  { name: '大盤（0050）', annual: '+13.0%', drawdown: '-56%', isMine: false },
+  { name: '大盤（0050）', annual: '+13.1%', drawdown: '-52%', isMine: false },
 ];
 
 /** 說明用了哪些策略、建議怎麼做，以及使用前要知道的限制 */
