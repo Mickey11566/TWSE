@@ -227,6 +227,13 @@ WordPress.com 免費／個人方案不能裝外掛、不能嵌 iframe，所以�
 - **不要寫行內程式**：`<script>` 內容、`onclick` 屬性都會被擋。`angular.json` 的 `inlineCritical` 也因此關掉。
 - **API 代理**：只放行畫面會用到的網址。`cloudflare/proxy.js` 和 WordPress 外掛要一起改，`npm run test:scripts` 會檢查兩邊相同。
 - **部署金鑰**：只給 `deploy_cloudflare.yml` 最後的上傳步驟。`wrangler` 的版本鎖在 `package-lock.json`，不要改回 `npx wrangler@3` 這種每次抓最新版的寫法。
+- **三把金鑰都會到期**，到期後對應的功能會停，都會寄信通知。到期日在 GitHub 的 https://github.com/settings/personal-access-tokens 和 Cloudflare 的 https://dash.cloudflare.com/profile/api-tokens 看：
+
+  | 金鑰 | 放在哪裡 | 用來做什麼 | 到期後會怎樣 |
+  |---|---|---|---|
+  | `GITHUB_TOKEN` | Cloudflare Worker `twse-scheduler` | 晚上準時啟動更新 | 改由 GitHub 自己的排程跑，資料晚 6～7 小時；早上的自動檢查會寄信 |
+  | `TWSE_DEPLOY_TOKEN` | wocker 的 Actions secrets | 把 AI 報表送到這個專案 | AI 量化策略停在舊的日期；wocker 執行失敗會寄信 |
+  | `CLOUDFLARE_API_TOKEN` | 這個專案的 Actions secrets | 部署網站 | 整個網站停在舊的日期；部署失敗會寄信 |
 - **套件漏洞**：定期跑 `npm audit`。Angular 每個大版本大約維護一年半，過期後就不再修補漏洞，要跟著升級。
 
 ## 準時觸發每日更新（Cloudflare Worker）
