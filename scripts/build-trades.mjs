@@ -2,6 +2,7 @@
 // 用法：npm run build:trades（需要 Node 22.18 以上，才能直接執行 .ts）
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { backtestSide } from '../src/app/@service/backtest.ts';
+import { actionDates, applyActions, isResized } from '../src/app/@service/corporate-actions.ts';
 import { PLAN_RULES } from '../src/app/@service/plan-rules.ts';
 import {
   ELECTRONICS_INDUSTRY_CODES,
@@ -13,7 +14,8 @@ import {
 } from '../src/app/@service/triple-signal.ts';
 import { keepWeeksFor, mergeChips, updateChips } from './chips.mjs';
 import { updateHolidays } from './holidays.mjs';
-import { closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, newestDate, readSeed } from './official-quotes.mjs';
+import { loadOtcCloses, loadUpcoming, updateActions } from './official-actions.mjs';
+import { applyQuotes, closedDates, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, readSeed, toRows } from './official-quotes.mjs';
 import { hasBook, isGone } from './plan-book.mjs';
 import { buildPlan } from './plan.mjs';
 import { newerRevenue, shiftMonth, updateRevenue } from './revenue.mjs';
@@ -25,6 +27,9 @@ const LIVE = 'https://twse-screener.pages.dev/data/';
 const TRADES_FILE = 'triple-trades.json'; // 三條件入選紀錄
 const PLAN_FILE = 'plan.json'; // 操作單
 const CLOSED_FILE = 'closed-days.json'; // Yahoo 多列的休市日，網頁自己抓股價時也要拿掉
+const QUOTES_FILE = 'quotes.json'; // 證交所每天的行情（上市電子股和 0050），只給下一次部署用
+const QUOTES_FROM = '2026/12/01'; // 從這天起，每個交易日都要有；更早的只有 quotes-seed.json 裡那幾天
+const ACTIONS_FILE = 'actions.json'; // 官方除權息、減資的參考價，用來核對 Yahoo 的還原股價
 /** 籌碼歷史（每週一筆）和營收歷史（每月一筆）的檔名；線上沒有時，從 scripts/ 裡同名的 -seed.json 開始補 */
 const CHIPS_FILE = 'chips.json'; // 上市電子股，操作單和持股健檢用
 const CHIPS_OTHERS_FILE = 'chips-others.json'; // 上市其他產業，只有持股健檢用
@@ -37,6 +42,7 @@ const STOCK_NAMES = 'https://mickey11566.github.io/tw-institutional-stocker/data
 const TWSE = 'https://openapi.twse.com.tw/v1';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const MAX_FAILED_RATE = 0.1; // 超過一成抓不到就不採用
+const MIN_LISTED = 800; // 上市大約 1,000 檔個股，一整天的行情至少有這麼多檔
 const headers = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -58,6 +64,14 @@ const getJson = (url, retries = 2) => get(url, (res) => res.json(), retries);
 const getText = (url, retries = 2) => get(url, (res) => res.text(), retries);
 /** 證交所的行情一定要拿到，而且忙的時候要等十幾秒，所以多等、多試幾次 */
 const getOfficial = (url) => get(url, (res) => res.json(), 3, 45_000, 6000);
+/**
+ * 讀線上的檔案；還沒有這個檔時是 null（這個網站找不到檔案會回傳首頁，不是 404）
+ * 連不上會丟出錯誤，不能當成沒有：操作單的帳本只存在線上，當成沒有就會從頭模擬，已經公布的買賣全部被改掉
+ */
+async function getLive(file) {
+  const text = await get(LIVE + file, (res) => res.text(), 4, 30_000, 5000);
+  return text.trimStart().startsWith('<') ? null : JSON.parse(text);
+}
 /** 同一個網址只抓一次；電子股和其他產業用的是同一份報表 */
 const once = (load) => {
   const loaded = new Map();
@@ -100,12 +114,16 @@ const earliest = Date.UTC(Number(PLAN_RULES.simulateFrom.slice(0, 4)) - HISTORY_
 
 const getChart = (code) => getJson(`${YAHOO}/${code}.TW?${yahooHistoryQuery(Date.now(), earliest)}`);
 
-let officialQuotes = new Map(); // 要用證交所行情的日子（Yahoo 漏掉或照抄前一天的、最新一天）：日期 → 代號 → 行情
+let officialQuotes = new Map(); // 證交所的行情：日期 → 代號 → 行情；有的日子就不用 Yahoo 的
+let seedQuotes = new Map(); // 其中內建的那部分，不用再存到線上
 let closedDays = []; // Yahoo 多列的休市日
+let tradingDays = []; // 證交所這兩個月的交易日
+let actions = null; // 官方除權息、減資
 
 /**
- * 看天天都有成交的幾檔，就知道 Yahoo 漏掉或多出哪幾天；最新一天不管有沒有漏，都用證交所的
- * 有任何一天補不到就丟出錯誤，整個先沿用線上的：少一天，出場價就會算錯（2026/12/21 少了的話，天鈺會從 162.36 變成 160.72）
+ * 看天天都有成交的幾檔，就知道 Yahoo 漏掉或多出哪幾天；再把還沒存過的交易日、最新一天的官方行情抓下來
+ * 有任何一天抓不到就丟出錯誤，整個先沿用線上的：少一天，出場價就會算錯（2026/12/21 少了的話，天鈺會從 162.36 變成 160.72）
+ * @returns 最新一個交易日
  */
 async function checkYahooDates() {
   const [market, ...others] = await Promise.all(['0050', '2330', '2317'].map((code) => getChart(code).catch(() => null)));
@@ -113,25 +131,50 @@ async function checkYahooDates() {
   if (!market || charts.length < 2) throw new Error('0050 或台積電的股價抓不到，沒辦法核對日期');
   closedDays = closedDates(charts);
   if (closedDays.length) console.log(`Yahoo 多列了休市日 ${closedDays.join('、')}，不算交易日`);
-  const seed = readSeed(await readJson('quotes-seed.json'));
+  seedQuotes = readSeed(await readJson('quotes-seed.json'));
+  const stored = new Map([...seedQuotes, ...readSeed((await getLive(QUOTES_FILE))?.days ?? {})]);
   const month = today.slice(0, 7);
-  const tradingDays = await loadTradingDays([shiftMonth(month, -1), month], getOfficial);
-  const dates = [...new Set(charts.flatMap((chart) => missingDates(chart, tradingDays)))].filter((date) => !seed.has(date)).sort();
-  if (dates.length) console.log(`Yahoo 漏掉 ${dates.join('、')}，用證交所行情補上`);
+  tradingDays = await loadTradingDays([shiftMonth(month, -1), month], getOfficial);
+  const absent = tradingDays.filter((date) => date >= QUOTES_FROM);
+  const dates = [...new Set([...charts.flatMap((chart) => missingDates(chart, tradingDays)), ...absent])].filter((date) => !stored.has(date)).sort();
+  if (dates.length) console.log(`補抓 ${dates.join('、')} 的證交所行情`);
   // 交易日清單傍晚不一定列出今天了，所以收盤後直接問今天的；休市的話證交所會說沒資料
   const latest = [...tradingDays.slice(-1), ...(unfinishedDay ? [] : [today])];
-  officialQuotes = new Map([...seed, ...(await loadQuotes([...new Set([...dates, ...latest])].sort(), getOfficial))]);
+  officialQuotes = new Map([...stored, ...(await loadQuotes([...new Set([...dates, ...latest])].sort(), getOfficial))]);
   const newest = newestDate(market, [...closedDays, unfinishedDay]);
   if (!officialQuotes.has(newest)) throw new Error(`證交所還沒有 ${newest} 的行情`);
+  return newest;
+}
+
+/**
+ * 官方除權息、減資：線上那份（或內建的）補到 to 這天。上市的抓不到就丟出錯誤，整個先沿用線上的：
+ * 少了那天的配息或減資，股價會變成假的大跌，可能誤判成跌破出場價。上櫃的只有持股健檢用，抓不到就先用舊的
+ */
+async function loadActions(to) {
+  const [live, seed] = [await getLive(ACTIONS_FILE), await readSeedOf(ACTIONS_FILE)];
+  const saved = live?.through?.TWSE >= seed.through.TWSE ? live : seed;
+  const listedCloses = once(async (date) => {
+    const kept = officialQuotes.get(date); // 存下來的只有電子股，少很多檔就重抓整天的
+    const quotes = kept?.size > MIN_LISTED ? kept : (await loadQuotes([date], getOfficial)).get(date);
+    return new Map([...(quotes ?? [])].map(([code, { close }]) => [code, close]));
+  });
+  const listed = await updateActions(saved, 'TWSE', to, { getJson: getOfficial, tradingDays, closesOf: listedCloses });
+  const all = await updateActions(listed, 'TPEX', to, { getJson: getOfficial, tradingDays, closesOf: once((date) => loadOtcCloses(date, getOfficial)) }).catch((e) => {
+    console.warn(`::warning::上櫃的除權息先用舊的（到 ${listed.through.TPEX}）：${e.message}`);
+    return listed;
+  });
+  return { ...all, upcoming: await loadUpcoming(to, getReport) };
 }
 
 /** 抓一檔的股價；剛上市、資料不足時回傳 null */
 async function loadHistory(code) {
-  const history = parseYahooChart(fillMissing(await getChart(code), code, officialQuotes), closedDays);
-  if (history?.fullDates.at(-1) === unfinishedDay) {
+  const chart = applyActions(applyQuotes(await getChart(code), code, officialQuotes), code, 'TWSE', actions);
+  const history = parseYahooChart(chart, closedDays);
+  if (!history) return null;
+  if (history.fullDates.at(-1) === unfinishedDay) {
     for (const v of Object.values(history)) if (Array.isArray(v)) v.pop();
   }
-  return history;
+  return { ...history, actions: actionDates(code, actions) };
 }
 
 /** 一檔股票的三條件回測（作多、作空） */
@@ -179,14 +222,14 @@ const readSeedOf = (file) => readJson(file.replace('.json', '-seed.json'));
 
 /** 籌碼歷史：內建的接上線上那份，再補到上一週；證交所抓不到就先用舊的。startDate 是要算得到狀態的第一天 */
 async function loadChips(file, codes, tradingDates, startDate, market) {
-  const live = await getJson(LIVE + file).catch(() => null);
+  const live = await getLive(file);
   const chips = await updateChips(mergeChips(live, await readSeedOf(file)), { codes, tradingDates, today, getJson: getReport, market });
   return keepWeeksFor(chips, startDate);
 }
 
 /** 營收歷史：從線上那份（或內建的）接著補到最新一個月；抓不到就先用舊的 */
 async function loadRevenue(file, codes, market) {
-  const live = await getJson(LIVE + file).catch(() => null);
+  const live = await getLive(file);
   return updateRevenue(newerRevenue(live, await readSeedOf(file)), { codes, today, getText: getReportText, getJson: getReport, market });
 }
 
@@ -218,9 +261,10 @@ function compareStrategies(results, market) {
 async function build() {
   const { electronics: stocks, others } = await listedStocks();
   if (stocks.length < 100) throw new Error(`電子股清單只有 ${stocks.length} 檔，不正常`);
-  await checkYahooDates();
+  actions = await loadActions(await checkYahooDates());
+  fillPreviousCloses(officialQuotes, QUOTES_FROM, (date, code) => isResized(code, date, actions));
 
-  const [live, liveTrades] = await Promise.all([PLAN_FILE, TRADES_FILE].map((file) => getJson(LIVE + file).catch(() => null)));
+  const [live, liveTrades] = await Promise.all([PLAN_FILE, TRADES_FILE].map(getLive));
   const known = new Set([live?.holdings, live?.rebound?.holdings, live?.candidates, live?.closed, liveTrades?.trades].flatMap((list) => list ?? []).map((t) => t.code));
   // 操作單手上的股票，就算從上市名單消失也要繼續抓，才知道是下市還是一時沒列出來
   const held = new Map((hasBook(live) ? live.book.positions : []).map((p) => [p.code, p]));
@@ -251,6 +295,10 @@ async function build() {
   const info = { generatedAt: new Date().toISOString(), dataDate };
   console.log(`股價到 ${dataDate}，${stocks.length} 檔（失敗 ${failed.length}），${trades.length} 筆紀錄`);
   await save(CLOSED_FILE, { days: closedDays });
+  await save(ACTIONS_FILE, actions);
+  const kept = new Set([...stocks.map((s) => s.code), ...held.keys(), '0050']);
+  const newDays = [...officialQuotes].filter(([date]) => date >= QUOTES_FROM && !seedQuotes.has(date)).sort();
+  await save(QUOTES_FILE, { days: Object.fromEntries(newDays.map(([date, quotes]) => [date, toRows(quotes, kept)])) });
   await save(TRADES_FILE, { ...info, total: stocks.length, failed: failed.length, trades, noShortSelling, compare: compareStrategies(results, market) });
   const { chips, revenue } = await saveRecords(stocks, others, market?.fullDates ?? []);
   await saveOrKeepLive(PLAN_FILE, 'holdings', async () => {
@@ -275,26 +323,26 @@ async function save(file, data) {
 }
 
 /**
- * 算不出來不能擋住網站部署：沿用線上上一次的結果；線上也沒有就刪掉檔案，網頁會顯示讀不到
+ * 算不出來不能擋住網站部署：沿用線上上一次的結果；線上本來就沒有就刪掉檔案，網頁會顯示讀不到
+ * 連線上的都讀不到就丟出錯誤，這次不部署：少了檔案的網站會把線上那份蓋掉，帳本就不見了
+ * @param key 檔案裡一定有的欄位，用來確認格式
  * @returns 存下來的資料；都沒有就是 null
  */
-async function saveOrKeepLive(file, listKey, create) {
+async function saveOrKeepLive(file, key, create) {
   try {
     const data = await create();
     await save(file, data);
     return data;
   } catch (e) {
     console.warn(`::warning::${file} 算不出來，改用線上舊結果：${e.message}`);
-    try {
-      const live = await getJson(LIVE + file);
-      if (!Array.isArray(live[listKey])) throw new Error('格式不對');
+    const live = await getLive(file);
+    if (live?.[key]) {
       await save(file, live);
       return live;
-    } catch (e2) {
-      console.warn(`::warning::線上也沒有 ${file}：${e2.message}`);
-      await rm(new URL(file, OUT), { force: true });
-      return null;
     }
+    console.warn(`::warning::線上也沒有 ${file}`);
+    await rm(new URL(file, OUT), { force: true });
+    return null;
   }
 }
 
@@ -304,6 +352,8 @@ try {
 } catch (e) {
   const fail = () => Promise.reject(e);
   await saveOrKeepLive(CLOSED_FILE, 'days', fail);
+  await saveOrKeepLive(ACTIONS_FILE, 'through', fail);
+  await saveOrKeepLive(QUOTES_FILE, 'days', fail);
   await saveOrKeepLive(TRADES_FILE, 'trades', fail);
   await saveOrKeepLive(PLAN_FILE, 'holdings', fail);
   for (const file of [CHIPS_FILE, CHIPS_OTHERS_FILE, CHIPS_OTC_FILE]) await saveOrKeepLive(file, 'weeks', fail);

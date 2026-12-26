@@ -52,6 +52,16 @@ test('大盤在季線下：一檔都不買，候選股只給參考', () => {
   assert.equal(plan.candidates[0].action, 'WAIT');
 });
 
+test('停止交易的日子買不到也賣不掉：該賣的等恢復交易那天開盤才賣', () => {
+  const closes = rising.map((c, i) => (i < 300 ? c : rising[299] * 0.8 * 0.999 ** (i - 300))); // 第 300 天大跌，之後每天再跌一點，不會收紅
+  const halted = stock(1, {}, closes);
+  for (let i = 306; i < 314; i++) halted.history.volumes[i] = 0;
+  const normal = stock(1, {}, closes);
+  const [sold, late] = [normal, halted].map((s) => buildPlan([s], upMarket).closed.at(-1));
+  assert.equal(fullDates.indexOf(sold.exitDate), 306); // 跌破後等 5 天沒收紅，隔天賣
+  assert.equal(fullDates.indexOf(late.exitDate), 314);
+});
+
 test('最多 12 檔，波動小、成交額小的優先；波動小的買多一點', () => {
   const stocks = Array.from({ length: 15 }, (_, i) => stock(101 + i, { volatility: 2 + i, volume: 1_000_000 + i * 1000 }));
   const plan = buildPlan(stocks.toReversed(), upMarket);

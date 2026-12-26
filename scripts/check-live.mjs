@@ -29,7 +29,7 @@ const percent = (value) => `${Math.round(value * 100)}%`;
  * 找出有問題的地方；沒問題就是空陣列
  * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
  */
-export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue }) {
+export function findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions }) {
   const dates = {
     操作單: plan.dataDate,
     台股雷達: trades.dataDate,
@@ -47,6 +47,10 @@ export function findProblems({ market, plan, trades, report, meta, stocks, mainF
   for (const c of plan.book?.changed ?? []) problems.push(`操作單 ${c.code} ${c.name} 的出場價從 ${c.date} 公布的 ${c.before} 變成 ${c.after}，以前的資料被修正過，請確認哪個對`);
   check(!meta.final, `法人資料還是初版（外資持股到 ${meta.foreign_date}）`);
   check(!signals.inst_final, '鉅額權證用的法人買賣超還是初版，不含鉅額交易');
+
+  for (const [key, name] of [['TWSE', '上市'], ['TPEX', '上櫃']]) {
+    check(actions.through[key] < day, `${name}的除權息、減資只收錄到 ${actions.through[key]}，之後除權息的股票，出場價可能算錯`);
+  }
 
   // 有沒有「抓不到卻當成 0」
   const latest = stocks.filter((s) => slash(s.date) === slash(meta.date) && /^(?!00)\d{4}$/.test(s.code));
@@ -138,15 +142,15 @@ const loadRecords = async (name) =>
   Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
 
 async function main() {
-  const [market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue] = await Promise.all([
+  const [market, plan, trades, actions, report, meta, stocks, mainForce, signals, chips, revenue] = await Promise.all([
     marketDay(),
-    ...['data/plan.json', 'data/triple-trades.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
+    ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json', 'quant/report_surge_pro.html'].map((f) => load(SITE + f)),
     ...['meta.json', 'stock_three_inst_latest.json', 'main_force_rankings.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
     ...['chips', 'revenue'].map(loadRecords),
   ]);
   const problems = [
-    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue }),
+    ...findProblems({ market, plan, trades, report, meta, stocks, mainForce, signals, chips, revenue, actions }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
     ...(await findLate()),
   ];

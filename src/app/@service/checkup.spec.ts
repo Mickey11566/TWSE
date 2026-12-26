@@ -196,6 +196,16 @@ describe('持股健檢：日期、價格和資料的例外', () => {
     expect(checkHolding(input({ price: 500, date: null }), bars, market(bars))).toContain('沒有出現過 500 元');
   });
 
+  it('配股、減資後提醒用券商現在的均價；除權息前後說清楚不是下跌', () => {
+    const bars = history([101, 102]);
+    const notes = (actions: StockHistory['actions']) => check({ ...bars, actions }).notes.join('\n');
+    expect(notes({ shareChanges: [DATES[PAST]], next: null })).toContain(`買進後（${DATES[PAST]}）配股、減資或分割過`);
+    expect(notes({ shareChanges: [DATES[PAST - 5]], next: null })).not.toContain('減資'); // 買進以前的不用提醒
+    expect(notes({ shareChanges: [], next: '2099/01/05' })).toContain('2099/01/05 除權息：那天股價會少掉股利的部分');
+    expect(notes({ shareChanges: [], next: DATES[PAST + 1] })).toContain('出場價可能不準');
+    expect(check({ ...bars, isUnverified: true }).notes.join('\n')).toContain('官方的除權息資料讀不到');
+  });
+
   it('配息不會被當成下跌：停損價跟著扣掉股利', () => {
     // 買進後配息 10 元：之前的股價要乘 0.9 才能和現在比
     const adjusts = [0.9, 1, 1];

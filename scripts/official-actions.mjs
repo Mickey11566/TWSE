@@ -1,0 +1,165 @@
+// 官方公布的除權息、減資、變更面額參考價：每次部署補上新的，存在 public/data/actions.json；以前的在 actions-seed.json
+// 用來核對 Yahoo 的還原股價，做法在 src/app/@service/corporate-actions.ts
+import { isCommonStock } from '../src/app/@service/triple-signal.ts';
+import { checkReportDate, checkRows } from './official-quotes.mjs';
+
+const MARKET = '0050'; // 大盤用它判斷，所以也要收錄
+const MIN_OTC = 500; // 上櫃大約 900 檔個股，太少就是資料不對
+const WAIT_MS = 2000; // 證交所 5 秒最多 3 次
+const RECHECK_DAYS = 10; // 傍晚抓的時候名單可能還沒列完，所以最近幾天的每次都重看一次
+const DAY = 86_400_000;
+
+const twse = (path) => (from, to) => `https://www.twse.com.tw/rwd/zh/${path}?startDate=${from.replaceAll('/', '')}&endDate=${to.replaceAll('/', '')}&response=json`;
+const tpex = (path) => (from, to) => `https://www.tpex.org.tw/www/zh-tw/bulletin/${path}?startDate=${from}&endDate=${to}&response=json`;
+/**
+ * 每個市場三份報表，key 是股數有變的存到哪裡。days：往回查幾天，要長到一定有資料，
+ * 因為證交所忙的時候會回「沒有符合條件的資料」，分不出真假
+ */
+const REPORTS = {
+  TWSE: [
+    { name: '除權息', key: 'rights', url: twse('exRight/TWT49U'), days: 45 },
+    { name: '減資', key: 'resized', url: twse('reducation/TWTAUU'), days: 365 },
+    { name: '變更面額', key: 'resized', url: twse('change/TWTB8U'), days: 365 * 3 },
+  ],
+  TPEX: [
+    { name: '除權息', key: 'rights', url: tpex('exDailyQ'), days: 45 },
+    { name: '減資', key: 'resized', url: tpex('revivt'), days: 365 },
+    { name: '變更面額', key: 'resized', url: tpex('pvChgRslt'), days: 365 * 3 },
+  ],
+};
+/** 同一種欄位，每份報表的名稱不一樣 */
+const FIELDS = {
+  date: ['資料日期', '除權息日期', '恢復買賣日期'],
+  code: ['股票代號', '證券代號', '代號'],
+  previous: ['除權息前收盤價', '停止買賣前收盤價格', '最後交易日之收盤價格'],
+  reference: ['除權息參考價', '恢復買賣參考價', '減資恢復買賣開始日參考價格', '恢復買賣開始參考價'],
+  highest: ['漲停價格', '漲停價'],
+  lowest: ['跌停價格', '跌停價'],
+};
+const KIND = '權/息';
+const AFTER_DIVIDEND = '減除股利參考價';
+const CASH = '息值'; // 只有櫃買中心的除權息表有
+
+/** 還沒到的除權息 */
+const FORECASTS = [
+  { url: 'https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL', date: 'Date', code: 'Code' },
+  { url: 'https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost', date: 'ExRrightsExDividendDate', code: 'SecuritiesCompanyCode' },
+];
+
+const number = (text) => Number(String(text).replaceAll(',', ''));
+/** 某一天的前幾天 */
+const daysBefore = (date, days) => new Date(Date.parse(date.replaceAll('/', '-')) - days * DAY).toISOString().slice(0, 10).replaceAll('-', '/');
+const isKept = (code) => isCommonStock(code) || code === MARKET;
+const round = (value) => Number(value.toFixed(6));
+
+/** 115年12月23日、115/12/23、1151223 → 2026/12/23 */
+function toDate(text) {
+  const [, year, month, day] = /^\s*(\d{3})\D?(\d{2})\D?(\d{2})/.exec(text) ?? [];
+  if (!day) throw new Error(`看不懂日期 ${text}`);
+  return `${Number(year) + 1911}/${month}/${day}`;
+}
+
+/** 一份報表 → [{ date, code, previous, reference, afterDividend, cash, isCash }]；格式不對或數字對不起來就丟出錯誤 */
+export function parseActions(json) {
+  const { fields, data } = json?.tables?.[0] ?? json ?? {};
+  if (!data?.length) throw new Error(`沒有資料（${json?.stat}）`);
+  const [date, code, previous, reference, highest, lowest] = Object.entries(FIELDS).map(([key, names]) => {
+    const at = fields.findIndex((f) => names.includes(f));
+    if (at < 0) throw new Error(`找不到欄位 ${key}`);
+    return at;
+  });
+  const [kind, afterDividend, cash] = [KIND, AFTER_DIVIDEND, CASH].map((f) => fields.indexOf(f));
+  // 證交所忙的時候，數字會跑到隔壁欄：參考價一定在漲跌停之間（不含現金增資的那個參考價才是漲跌停的基準）
+  checkRows(data, (row) => {
+    const base = afterDividend < 0 ? number(row[reference]) : number(row[afterDividend]);
+    return number(row[previous]) > 0 && number(row[reference]) > 0 && number(row[lowest]) <= base && base <= number(row[highest]);
+  });
+  return data.map((row) => ({
+    date: toDate(row[date]),
+    code: row[code].trim(),
+    previous: number(row[previous]),
+    reference: number(row[reference]),
+    afterDividend: afterDividend < 0 ? number(row[reference]) : number(row[afterDividend]),
+    ...(cash >= 0 && { cash: number(row[cash]) }),
+    isCash: kind >= 0 && /^除?息$/.test(row[kind].trim()),
+  }));
+}
+
+/** 抓一份報表；連不上、假的「沒有資料」、數字對不起來時，隔一下再試，最多 3 次 */
+async function loadReport({ name, url }, getJson, waitMs) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return parseActions(await getJson(url));
+    } catch (e) {
+      if (tries === 3) throw new Error(`${name}抓不到：${e.message}`);
+      await new Promise((r) => setTimeout(r, waitMs * tries * 2));
+    }
+  }
+}
+
+/**
+ * 把上次之後到 to 這天的加進去（不修改傳進來的）
+ * @param market TWSE 或 TPEX
+ * @param tradingDays 最近的交易日；颱風假那天的除權息，順延到下一個交易日
+ * @param closesOf 日期 → 那天的官方收盤價（代號 → 收盤價）；股數有變的才需要
+ */
+export async function updateActions(saved, market, to, options) {
+  const through = saved.through[market];
+  if (through > to) return saved;
+  try {
+    return await addActions(saved, market, to, options);
+  } catch (e) {
+    if (through < to) throw e;
+    console.warn(`::warning::${market} 的除權息沒辦法再核對一次，用已經收錄的：${e.message}`);
+    return saved;
+  }
+}
+
+async function addActions(saved, market, to, { getJson, tradingDays, closesOf, waitMs = WAIT_MS }) {
+  const since = daysBefore(saved.through[market], RECHECK_DAYS);
+  const next = { ...saved, through: { ...saved.through, [market]: to }, cash: { ...saved.cash }, rights: { ...saved.rights }, resized: { ...saved.resized } };
+  const add = (key, { date, code }, value) => (next[key][date] = { ...next[key][date], [code]: value });
+  const openDay = (date) => (date < tradingDays[0] ? date : ([...tradingDays, to].sort().find((day) => day >= date) ?? date));
+  for (const { name, key, url, days } of REPORTS[market]) {
+    const from = [since, daysBefore(to, days)].sort()[0];
+    const list = await loadReport({ name, url: url(from, to) }, getJson, waitMs);
+    for (const action of list.map((a) => ({ ...a, date: openDay(a.date) })).filter((a) => a.date > since && a.date <= to && isKept(a.code))) {
+      const { previous, reference, afterDividend, cash } = action;
+      if (action.isCash) {
+        add('cash', action, round(reference / previous));
+        continue;
+      }
+      const [savedPrevious, , savedReference] = next[key][action.date]?.[action.code] ?? [];
+      if (savedPrevious === previous && savedReference === reference) continue;
+      const close = (await closesOf(action.date)).get(action.code);
+      if (!(close > 0)) continue; // 那天沒有成交，沒辦法核對
+      const extra = [afterDividend > reference ? afterDividend : null, cash];
+      add(key, action, [previous, close, reference, ...(cash === undefined ? extra.slice(0, extra[0] === null ? 0 : 1) : extra)]);
+    }
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return next;
+}
+
+/** 上櫃某一天的收盤價：代號 → 收盤價 */
+export async function loadOtcCloses(date, getJson) {
+  const report = await getJson(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${date}&response=json`);
+  checkReportDate(report, date);
+  const { fields = [], data = [] } = report.tables?.[0] ?? {};
+  const [code, close] = [fields.indexOf('代號'), fields.findIndex((f) => f.startsWith('收盤'))];
+  if (code < 0 || close < 0 || data.length < MIN_OTC) throw new Error(`${date} 的上櫃行情只有 ${data.length} 檔`);
+  return new Map(data.map((row) => [row[code].trim(), number(row[close])]));
+}
+
+/** 還沒到的除權息：日期 → 代號；兩個市場任何一個抓不到就只有另一個的 */
+export async function loadUpcoming(after, getJson) {
+  const upcoming = {};
+  for (const { url, date, code } of FORECASTS) {
+    const rows = await getJson(url).catch(() => []);
+    for (const row of rows) {
+      const day = toDate(row[date]);
+      if (day > after && isKept(row[code])) (upcoming[day] ??= []).push(row[code]);
+    }
+  }
+  return upcoming;
+}

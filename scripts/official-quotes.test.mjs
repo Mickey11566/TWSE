@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { checkReportDate, closedDates, fillMissing, loadQuotes, loadTradingDays, missingDates, newestDate, parseQuotes, readSeed } from './official-quotes.mjs';
+import { checkReportDate, closedDates, applyQuotes, fillPreviousCloses, loadQuotes, loadTradingDays, missingDates, newestDate, parseQuotes, readSeed, toRows } from './official-quotes.mjs';
 
 /** 台灣時間早上 9 點 */
 const at = (date) => Date.parse(`${date.replaceAll('/', '-')}T01:00:00Z`) / 1000;
@@ -75,7 +75,7 @@ test('補上漏掉的日子：中間那天沿用隔天的還原係數，最新�
   const urls = [];
   const quotes = await loadQuotes(['2026/12/21', '2026/12/23'], async (url) => (urls.push(url), reply(['0050', '元大台灣50', '1,000', '88', '95', '87', '93'])), 0);
   assert.match(urls[0], /date=20261221&/);
-  const { quote, adjclose } = fillMissing(chart(), '0050', quotes).chart.result[0].indicators;
+  const { quote, adjclose } = applyQuotes(chart(), '0050', quotes).chart.result[0].indicators;
   assert.deepEqual([quote[0].close, quote[0].open, quote[0].volume], [[93, 90, 93], [88, 91, 88], [1000, 100, 1000]]);
   assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(4))), [83.7, 81, 93]);
 });
@@ -111,7 +111,7 @@ test('連日期都沒列的：插在正確的位置，最新一天接在後面�
   const [{ timestamp, indicators }] = json.chart.result;
   timestamp.splice(2, 1); // 拿掉 12/23
   for (const list of [...Object.values(indicators.quote[0]), indicators.adjclose[0].adjclose]) list.splice(2, 1);
-  fillMissing(json, '0050', new Map([['2026/12/23', day(95)], ['2026/12/24', day(96)], ['2026/12/18', day(1)]]));
+  applyQuotes(json, '0050', new Map([['2026/12/23', day(95)], ['2026/12/24', day(96)], ['2026/12/18', day(1)]]));
   assert.deepEqual(timestamp, [...DATES, '2026/12/24'].map(at));
   assert.deepEqual(indicators.quote[0].close, [null, 90, 95, 96]);
   assert.deepEqual(indicators.quote[0].volume, [null, 100, 5, 5]);
@@ -131,29 +131,58 @@ test('Yahoo 因為後來的配股、減資縮放過舊股價：補進去的要�
   });
   const fill = (previousClose) => {
     const quote = { open: 104, high: 112, low: 100, close: 110, volume: 7, previousClose };
-    const { quote: [bars], adjclose } = fillMissing(split(), '1', new Map([['2026/12/22', new Map([['1', quote]])]])).chart.result[0].indicators;
+    const { quote: [bars], adjclose } = applyQuotes(split(), '1', new Map([['2026/12/22', new Map([['1', quote]])]])).chart.result[0].indicators;
     return [bars.open[1], bars.high[1], bars.low[1], bars.close[1], bars.volume[1], adjclose[0].adjclose[1] / bars.close[1]].map((v) => Number(v.toFixed(4)));
   };
-  assert.deepEqual(fill(100), [26, 28, 25, 27.5, 7, 0.9]); // 沒有除息：係數跟前一天一樣
+  assert.deepEqual(fill(100), [26, 28, 25, 27.5, 28, 0.9]); // 股價變 4 分之 1，成交量就變 4 倍；沒有除息，係數跟前一天一樣
   assert.deepEqual(fill(null).at(-1), 0.95); // 那天除息：係數跟後一天一樣
 });
 
-test('官方也沒有這檔、或本來就有股價的，都不動', () => {
-  const quotes = new Map([['2026/12/22', new Map([['0050', { open: 1, high: 1, low: 1, close: 1, volume: 1 }]])], ['2026/12/21', new Map()]]);
-  assert.deepEqual(fillMissing(chart(), '0050', quotes), chart());
+test('官方沒有這檔（那天沒成交）就不動', () => {
+  const quotes = new Map([['2026/12/22', new Map([['2330', { open: 1, high: 1, low: 1, close: 1, volume: 1 }]])], ['2026/12/21', new Map()]]);
+  assert.deepEqual(applyQuotes(chart(), '0050', quotes), chart());
 });
 
-test('最新一天就算 Yahoo 有股價也換成證交所的；以前的只補照抄前一天的假資料', () => {
+test('Yahoo 寫錯的收盤價也換掉；除權息那天的比例看 Yahoo 是官方的幾倍', () => {
+  // 之後 1 股拆 2 股，Yahoo 都寫成一半；12/22 官方 104，Yahoo 寫成 51（應該是 52）；12/23 除息，官方 100
+  const json = { chart: { result: [{ timestamp: [...DATES, '2026/12/24'].map(at), indicators: { quote: [{ open: [50, 50, 50, 51], high: [51, 53, 51, 52], low: [49, 50, 49, 50], close: [50, 51, 50, 51], volume: [90, 90, 90, 90] }], adjclose: [{ adjclose: [45, 45.9, 50, 51] }] } }] } };
+  const quote = (close, previousClose) => new Map([['1', { open: close, high: close + 2, low: close - 2, close, volume: 45, previousClose }]]);
+  const { quote: [bars], adjclose } = applyQuotes(json, '1', new Map([['2026/12/22', quote(104, 100)], ['2026/12/23', quote(100, null)]])).chart.result[0].indicators;
+  assert.deepEqual(bars.close, [50, 52, 50, 51]);
+  assert.deepEqual(bars.volume, [90, 90, 90, 90]);
+  assert.deepEqual(adjclose[0].adjclose.map((v) => Number(v.toFixed(3))), [45, 46.8, 50, 51]); // 還原係數不變
+});
+
+test('要存起來的格式：只留需要的股票，讀回來一樣', () => {
+  const day = parseQuotes(reply(['2330', '台積電', '1,000', '100', '105', '98', '101', UP, '1.00'], ['1101', '台泥', '1', '30', '30', '30', '30', EX, '0']));
+  const rows = toRows(day, new Set(['2330']));
+  assert.deepEqual(rows, { 2330: [100, 105, 98, 101, 1000, 100] });
+  assert.deepEqual(readSeed({ '2026/12/24': rows }).get('2026/12/24').get('2330'), day.get('2330'));
+});
+
+test('除息那天報表沒有前一天的收盤價：用存下來的補上，換算比例才不會跟著 Yahoo 寫錯；股數有變的不補', () => {
+  const day = (rows) => new Map(rows.map(([code, close, previousClose]) => [code, { open: close, high: close, low: close, close, volume: 1000, previousClose }]));
+  const quotes = new Map([
+    ['2026/11/30', day([['2330', 90, null]])], // 還沒有每天存，不處理
+    ['2026/12/01', day([['2330', 100, 99], ['2317', 50, 49], ['0050', 180, 179]])],
+    ['2026/12/02', day([['2330', 95, null], ['2317', 45, null], ['0050', 45, null]])], // 除息、配股、分割
+    ['2026/12/04', day([['2330', 96, 95]])],
+  ]);
+  fillPreviousCloses(quotes, '2026/12/01', (date, code) => code === '2317');
+  assert.deepEqual([...quotes.values()].map((rows) => [...rows.values()].map((q) => q.previousClose)), [[null], [99, 49, 179], [100, null, null], [95]]);
+});
+
+test('有官方行情的日子就用官方的；成交量留 Yahoo 的，少一半以上才換', () => {
   const daily = (close, volume) => ({
     chart: { result: [{ timestamp: DATES.map(at), indicators: { quote: [{ open: [...close], high: [...close], low: [...close], close, volume }], adjclose: [{ adjclose: [...close] }] } }] },
   });
   const official = (close, volume) => new Map([['2330', { open: close - 1, high: close + 1, low: close - 2, close, volume, previousClose: 100 }]]);
   const quotes = new Map([['2026/12/22', official(103, 5000)], ['2026/12/23', official(106, 5000)]]);
-  const after = (json) => { const { quote, adjclose } = fillMissing(json, '2330', quotes).chart.result[0].indicators; return [quote[0].close, quote[0].open, quote[0].volume, adjclose[0].adjclose]; };
+  const after = (json) => { const { quote, adjclose } = applyQuotes(json, '2330', quotes).chart.result[0].indicators; return [quote[0].close, quote[0].open, quote[0].volume, adjclose[0].adjclose]; };
 
-  // 12/22 是真的（有成交量）不動；12/23 還停在盤中的 105，換成收盤的 106。成交量差不多就留著
-  assert.deepEqual(after(daily([100, 102, 105], [4000, 4900, 4950])), [[100, 102, 106], [100, 102, 105], [4000, 4900, 4950], [100, 102, 106]]);
-  // 12/22 是照抄的假資料，補成 103；12/23 的成交量少很多，也換掉
+  // 12/23 還停在盤中的 105，換成收盤的 106
+  assert.deepEqual(after(daily([100, 102, 105], [4000, 3000, 4950])), [[100, 103, 106], [100, 102, 105], [4000, 3000, 4950], [100, 103, 106]]);
+  // 12/22 是照抄前一天的假資料；12/23 傍晚還沒更新好，成交量少很多
   assert.deepEqual(after(daily([100, 100, 105], [4000, 0, 2000])), [[100, 103, 106], [100, 102, 105], [4000, 5000, 5000], [100, 103, 106]]);
 });
 

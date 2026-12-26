@@ -24,7 +24,7 @@ const UNKNOWN: DailyChip = { state: chipState(null, null), flowPercent: null, ma
 export function dailyChips(
   chips: ChipHistory | null | undefined,
   code: string,
-  { fullDates, volumes }: { fullDates: string[]; volumes: number[] },
+  { fullDates, volumes, rawVolumes = volumes }: { fullDates: string[]; volumes: number[]; rawVolumes?: number[] },
 ): DailyChip[] {
   const flow = chips?.flow[code];
   const margin = chips?.margin[code];
@@ -40,7 +40,7 @@ export function dailyChips(
       if (value === null) missing++;
       else lots += value;
     }
-    const volume = volumes.slice(day - RULES.volumeDays, day).reduce((sum, v) => sum + v, 0);
+    const volume = rawVolumes.slice(day - RULES.volumeDays, day).reduce((sum, v) => sum + v, 0);
     return day < RULES.volumeDays || missing > MAX_MISSING_WEEKS || !volume ? null : ((lots * 1000) / volume) * 100;
   };
   const marginPercent = (week: number) => {

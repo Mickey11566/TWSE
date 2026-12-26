@@ -9,11 +9,10 @@ import { isChipStale } from './data-freshness';
 import { closeDay, holdingWarnings, isAtOrBelow, isLosing, startHolding, stopBasis } from './holding-rule';
 import { PLAN_RULES as RULES, trailingPercentOf } from './plan-rules';
 import { dailyRevenueGrowth } from './revenue-history';
-import { isTradingNow } from './triple-signal';
+import { isUnsettled } from './triple-signal';
 import type { CheckupData, CheckupDay, CheckupInput, CheckupProfit, CheckupResult, CheckupVerdict } from '../models/checkup.model';
 import type { StockHistory } from '../models/triple-signal.model';
 
-const SETTLE_MS = 30 * 60 * 1000; // Yahoo 的股價會晚一點到，收盤後再等半小時才算數
 const RECENT_DAYS = 5; // 列出最近幾天的結論
 const MIN_HISTORY = 240; // 研究時只測過上市滿一年的股票
 const THIN_AMOUNT = 10_000_000; // 日均成交額低於這個數字，研究時沒測過
@@ -34,14 +33,14 @@ export function profitAt(input: Pick<CheckupInput, 'price' | 'shares'>, price: n
 }
 
 /**
- * 最後一根 K 棒還不能用的先不看：盤中的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好
+ * 最後一根 K 棒還不能用的先不看：盤中、剛收盤的還會變；沒有成交量、價格照抄前一天的，是 Yahoo 還沒更新好
  * 但本來就常常沒有成交的股票（冷門、停止交易），那天真的沒有人買賣，照樣算
  */
 function finishedBars(history: StockHistory): StockHistory {
-  const { closes, volumes, fullDates } = history;
+  const { closes, volumes } = history;
   const isUsuallyTraded = volumes.slice(-21, -1).every((v) => v > 0);
   const isCopied = isUsuallyTraded && !volumes.at(-1) && closes.at(-1) === closes.at(-2);
-  if (!isCopied && !history.isUnfinished && !isTradingNow(fullDates.at(-1), Date.now() - SETTLE_MS)) return history;
+  if (!isCopied && !history.isUnfinished && !isUnsettled(history)) return history;
   return Object.fromEntries(Object.entries(history).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, -1) : value])) as unknown as StockHistory;
 }
 
@@ -105,7 +104,9 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
   const orderPercent = (input.shares / volume) * 100;
   const isTooOld = !!input.date && input.date < fullDates[0];
   const isOutOfRange = entryPrice < lows[entry] * 0.9 || entryPrice > highs[entry] * 1.1;
-  const isJumped = Math.abs(jumpRatio(history, entry) - 1) > 0.11; // Yahoo 偶爾有一天價格錯得離譜，一上一下會抵銷，不算
+  const changedOn = history.actions?.shareChanges.filter((date) => date > fullDates[entry]).at(-1);
+  const isJumped = !!changedOn || Math.abs(jumpRatio(history, entry) - 1) > 0.11; // Yahoo 偶爾有一天價格錯得離譜，一上一下會抵銷，不算
+  const exDate = history.actions?.next ?? '';
   const chipDate = chips?.flow[input.code] ? chips.weeks.at(-1)! : null;
   const range = `${comma(round(lows[entry]))}～${comma(round(highs[entry]))}`;
   const lastTraded = volumes.map((v) => v > 0).lastIndexOf(true); // 停止交易的股票，Yahoo 會每天照抄最後的價格
@@ -114,7 +115,10 @@ function buildNotes(input: CheckupInput, history: StockHistory, entry: number, e
     [!input.date, `沒填買進日期，先從最近一次出現過 ${comma(input.price)} 元的 ${fullDates[entry]} 開始算。日期會影響最高價和出場價，知道的話請填上。`],
     [isTooOld, `只抓得到 ${fullDates[0]} 以後的股價，從那天開始算。`],
     [isStopped, `${fullDates[lastTraded] ?? fullDates[0]} 以後就沒有成交，可能停止交易或太冷門。上面用的是那時候的價格，現在不一定賣得掉，請看券商或公司的公告。`],
-    [isJumped, '買進後減資或分割過，股價一次跳了很多。均價和股數請用券商庫存頁現在的數字。'],
+    [!!history.isUnverified, '官方的除權息資料讀不到，這次只用 Yahoo 的股價。買進後除權息或減資過的話，出場價可能不準，請晚一點再檢查一次。'],
+    [isJumped, `買進後${changedOn ? `（${changedOn}）` : ''}配股、減資或分割過，股數和股價都變了。均價和股數請用券商庫存頁現在的數字。`],
+    [!!exDate && exDate <= dataDate, `這檔 ${exDate} 除權息，股價還不一定扣掉股利，出場價可能不準。晚上 7 點左右更新後再檢查一次。`],
+    [exDate > dataDate, `這檔 ${exDate} 除權息：那天股價會少掉股利的部分，出場價也會跟著調低，不是下跌。`],
     [isOutOfRange && !isTooOld, `${fullDates[entry]} 的股價在 ${range} 之間，和均價差很多。分批買的沒關係；只買過一次的話，請確認日期和均價。`],
     [!!plan && plan.dataDate > dataDate, `這檔的股價只到 ${dataDate}，但 ${plan?.dataDate} 已經收盤，晚一點再檢查一次。`],
     [!!plan && plan.dataDate < dataDate, `大盤、籌碼、營收只到 ${plan?.dataDate}，晚上 7 點左右會更新，到時再檢查一次。`],

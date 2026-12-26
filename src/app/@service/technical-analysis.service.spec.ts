@@ -22,7 +22,7 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
   afterEach(() => http.verify());
 
   const fail = () => {
-    http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] }));
+    http.match((r) => r.url.startsWith('data/')).forEach((r) => r.flush({ days: [] }));
     http.expectOne((r) => r.url.includes('/2330.TW?')).flush('', { status: 502, statusText: 'Bad Gateway' });
   };
 
@@ -48,25 +48,58 @@ describe('TechnicalAnalysisService - 抓不到股價', () => {
   });
 });
 
-describe('TechnicalAnalysisService - Yahoo 多列的休市日', () => {
-  /** 40 天的股價，從 2026/10/01 開始 */
-  const chart = () => {
-    const days = Array.from({ length: 40 }, (_, i) => i);
-    return {
-      chart: { result: [{
-        timestamp: days.map((i) => Date.UTC(2026, 9, 1 + i, 1) / 1000),
-        indicators: { quote: [{ close: days.map((i) => 100 + i), volume: days.map(() => 1000) }] },
-      }] },
-    };
+/** 40 天的股價，從 2026/10/01 到 11/09 */
+const chart = () => {
+  const days = Array.from({ length: 40 }, (_, i) => i);
+  const closes = days.map((i) => 100 + i);
+  return {
+    chart: { result: [{
+      timestamp: days.map((i) => Date.UTC(2026, 9, 1 + i, 1) / 1000),
+      indicators: { quote: [{ close: closes, volume: days.map(() => 1000) }], adjclose: [{ adjclose: [...closes] }] },
+    }] },
   };
-  const dates = async (reply: (r: TestRequest) => void) => {
+};
+
+/** 官方清單讀到了，但裡面沒有任何除權息 */
+const NO_ACTIONS = { through: { TWSE: '2026/11/09', TPEX: '2026/11/09' }, cash: {}, rights: {}, resized: {}, upcoming: {} };
+
+describe('TechnicalAnalysisService - 收盤前後的股價', () => {
+  afterEach(() => jasmine.clock().uninstall());
+
+  it('收盤前抓的，收盤後不會繼續用，會重抓一次', async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(TechnicalAnalysisService);
+    const loadAt = (time: string) => {
+      jasmine.clock().mockDate(new Date(`2026-11-09T${time}:00+08:00`));
+      const history = service.getStockHistory('2330');
+      const requests = http.match((r) => r.url.includes('/2330.TW?'));
+      requests.forEach((r) => r.flush(chart()));
+      http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] }));
+      http.match('data/actions.json').forEach((r) => r.flush(NO_ACTIONS));
+      return { history, count: requests.length };
+    };
+    jasmine.clock().install();
+    const before = loadAt('13:55');
+    expect((await before.history)!.isUnfinished).toBeTrue();
+    expect(loadAt('13:59').count).toBe(0); // 10 分鐘內用快取
+    const after = loadAt('14:01');
+    expect(after.count).toBe(1);
+    expect((await after.history)!.isUnfinished).toBeFalse();
+  });
+});
+
+describe('TechnicalAnalysisService - 部署時算好的檔案', () => {
+  const load = async (reply: (r: TestRequest) => void, actions: object = {}) => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     const http = TestBed.inject(HttpTestingController);
     const result = TestBed.inject(TechnicalAnalysisService).getStockHistory('2330');
     http.expectOne((r) => r.url.includes('/2330.TW?')).flush(chart());
+    http.expectOne('data/actions.json').flush(actions);
     reply(http.expectOne('data/closed-days.json'));
-    return (await result)!.fullDates;
+    return (await result)!;
   };
+  const dates = async (reply: (r: TestRequest) => void) => (await load(reply)).fullDates;
 
   it('部署時找到的休市日不算交易日', async () => {
     const list = await dates((r) => r.flush({ days: ['2026/10/23'] }));
@@ -76,6 +109,37 @@ describe('TechnicalAnalysisService - Yahoo 多列的休市日', () => {
 
   it('清單讀不到時照 Yahoo 的', async () => {
     expect((await dates((r) => r.flush('', { status: 404, statusText: 'Not Found' }))).length).toBe(40);
+  });
+
+  it('官方除權息：Yahoo 漏掉的補上，並附上股數變過的日子和下一次除權息', async () => {
+    const history = await load((r) => r.flush({ days: [] }), {
+      through: { TWSE: '2026/11/09', TPEX: '2026/11/09' },
+      cash: { '2026/10/20': { 2330: 0.95 } },
+      rights: { '2026/10/06': { 2330: [104, 105, 103] } },
+      resized: {},
+      upcoming: { '2026/11/20': ['2330'] },
+    });
+    const day = history.fullDates.indexOf('2026/10/20');
+    expect(history.adjusts[day - 1]).toBeCloseTo(0.95, 6);
+    expect(history.closes[0]).toBeCloseTo((100 * 103) / 104, 6); // 配股以前的股價跟著換算
+    expect(history.adjusts[day]).toBe(1);
+    expect(history.actions).toEqual({ shareChanges: ['2026/10/06'], next: '2026/11/20' });
+    expect(history.isUnverified).toBeFalse();
+  });
+
+  it('官方除權息讀不到：標示沒有核對過，下次再抓一次', async () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(TechnicalAnalysisService);
+    const isUnverified = async (reply: (r: TestRequest) => void) => {
+      const result = service.getStockHistory('2330');
+      http.expectOne((r) => r.url.includes('/2330.TW?')).flush(chart());
+      reply(http.expectOne('data/actions.json'));
+      http.match('data/closed-days.json').forEach((r) => r.flush({ days: [] })); // 第一次讀到了，不用再讀
+      return (await result)!.isUnverified;
+    };
+    expect(await isUnverified((r) => r.flush('', { status: 500, statusText: 'Error' }))).toBeTrue();
+    expect(await isUnverified((r) => r.flush(NO_ACTIONS))).toBeFalse();
   });
 });
 

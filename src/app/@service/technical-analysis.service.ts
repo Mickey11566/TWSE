@@ -3,17 +3,19 @@ import { Injectable } from '@angular/core';
 import { firstValueFrom, Observable } from 'rxjs';
 import { TwseService } from './twse.service';
 import { backtestSide } from './backtest';
+import { actionDates, applyActions, isActions } from './corporate-actions';
 import {
   calcMACD,
   calcTripleSignal,
   findTripleSignalIndexes,
-  isTradingNow,
+  isUnsettled,
   parseYahooChart,
   yahooHistoryQuery,
 } from './triple-signal';
 import type { TradeRecord } from '../models/backtest.model';
 import type { DailyTrades, SignalRating, TechnicalIndicators } from '../models/technical-analysis.model';
 import type { StockInfo } from '../models/stock-info.model';
+import type { CorporateActions } from '../models/corporate-action.model';
 import type { StockHistory } from '../models/triple-signal.model';
 
 // v5：改成隔天收盤買、有警訊縮緊停利，舊紀錄不能混用所以換新的 key
@@ -36,8 +38,7 @@ const OLD_KEYS = [
 export class TechnicalAnalysisService {
   private historyCache = new Map<string, StockHistory & { timestamp: number }>();
   private readonly CACHE_TTL_MS = 10 * 60 * 1000; // 10 分鐘快取
-  /** Yahoo 多列的休市日，部署時由 scripts/build-trades.mjs 找出來；讀不到就照 Yahoo 的 */
-  private closedDays?: Promise<string[]>;
+  private readonly files = new Map<string, { time: number; data: Promise<unknown> }>();
 
   constructor(
     private http: HttpClient,
@@ -92,18 +93,23 @@ export class TechnicalAnalysisService {
     suffix: '.TW' | '.TWO' = '.TW', // 上市 .TW、上櫃 .TWO
   ): Promise<StockHistory | null> {
     const symbol = code + suffix;
-    const cached = this.historyCache.get(symbol);
+    const url = `/yahoo-api/v8/finance/chart/${symbol}?${yahooHistoryQuery()}`;
+    const cached = this.historyCache.get(url);
     if (cached && Date.now() - cached.timestamp < this.CACHE_TTL_MS) {
       return cached;
     }
 
     try {
-      const url = `/yahoo-api/v8/finance/chart/${symbol}?${yahooHistoryQuery()}`;
-      const [res, closedDays] = await Promise.all([firstValueFrom(this.http.get<any>(url)), this.loadClosedDays()]);
-      const history = parseYahooChart(res, closedDays);
+      const [res, closed, official] = await Promise.all([
+        firstValueFrom(this.http.get<any>(url)),
+        this.loadFile<{ days: string[] }>('closed-days.json'), // Yahoo 多列的休市日
+        this.loadFile<CorporateActions>('actions.json'), // 官方除權息、減資，用來核對 Yahoo 的還原股價
+      ]);
+      const actions = isActions(official) ? official : null;
+      const history = parseYahooChart(applyActions(res, code, suffix === '.TWO' ? 'TPEX' : 'TWSE', actions), closed?.days);
       if (history) {
-        const latest = { ...history, isUnfinished: isTradingNow(history.latestDate) };
-        this.historyCache.set(symbol, { ...latest, timestamp: Date.now() });
+        const latest = { ...history, actions: actionDates(code, actions), isUnfinished: isUnsettled(history), isUnverified: !actions };
+        if (actions) this.historyCache.set(url, { ...latest, timestamp: Date.now() }); // 沒核對過的不留，下次再試
         return latest;
       }
     } catch (err) {
@@ -112,11 +118,16 @@ export class TechnicalAnalysisService {
     return null;
   }
 
-  private loadClosedDays(): Promise<string[]> {
-    return (this.closedDays ??= firstValueFrom(this.http.get<{ days: string[] }>('data/closed-days.json')).then(
-      ({ days }) => days,
-      () => [],
-    ));
+  /** 部署時由 scripts/build-trades.mjs 算好的檔案；讀不到是 null，下次再試。網頁一直開著，也會換成晚上更新的 */
+  private loadFile<T>(file: string): Promise<T | null> {
+    const cached = this.files.get(file);
+    if (cached && Date.now() - cached.time < this.CACHE_TTL_MS) return cached.data as Promise<T | null>;
+    const data = firstValueFrom(this.http.get<T>(`data/${file}`)).catch(() => {
+      this.files.delete(file);
+      return null;
+    });
+    this.files.set(file, { time: Date.now(), data });
+    return data;
   }
 
   /**

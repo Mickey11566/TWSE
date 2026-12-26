@@ -23,19 +23,21 @@ const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / l
 
 /** 先算好每天要用的數字；opens、closes 是還原股價（含息），rawOpens、rawCloses 是實際股價 */
 function prepare({ code, name, history }, chips, revenue) {
-  const { adjusts, volumes, volatility, fullDates } = history;
+  const { adjusts, volumes, rawVolumes = volumes, volatility, fullDates } = history;
   const opens = history.opens.map((p, i) => p * adjusts[i]);
   const closes = history.closes.map((p, i) => p * adjusts[i]);
   const ma = calcSMA(closes, RULES.stockMaDays);
   const high = rollingMax(closes, RULES.yearHighDays);
   const amount = calcSMA(history.closes.map((c, i) => c * volumes[i]), 20);
+  /** 停止交易的日子，Yahoo 會照抄前一天的價格，成交量是 0，買不到也賣不掉 */
+  const isTraded = (i) => i !== undefined && volumes[i] > 0;
   /** 資料夠久、量夠大，實際上買得到 */
-  const isLiquid = (i) => i >= RULES.yearHighDays && volumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
+  const isLiquid = (i) => i >= RULES.yearHighDays && rawVolumes[i] >= RULES.minVolumeLots * 1000 && amount[i] >= RULES.minAverageAmount;
   const isCandidate = (i) => isLiquid(i) && closes[i] > ma[i] && closes[i] > high[i] * (1 - RULES.nearHighPercent / 100) * (1 - TIE);
   const index = new Map(fullDates.map((date, i) => [date, i]));
   const warningsAt = holdingWarnings(history, dailyRevenueGrowth(revenue, code, fullDates));
   const hasWarning = closes.map((_, i) => warningsAt(i).length > 0);
-  return { code, name, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), warningsAt, hasWarning };
+  return { code, name, exDate: history.actions?.next ?? null, opens, closes, rawOpens: history.opens, rawCloses: history.closes, dates: fullDates, volatility, amount, isTraded, isLiquid, isCandidate, index, chips: dailyChips(chips, code, history), warningsAt, hasWarning };
 }
 
 /** 某一天的候選股，優先的排前面：波動名次＋成交額名次，加起來越小越優先 */
@@ -99,10 +101,10 @@ function simulate(days, isSkipped = () => false, start = {}) {
   const closed = [];
   const curve = [];
   for (const { date, belowDays, candidates, losers } of days) {
-    // 開盤先賣：昨天收盤決定要賣的；停牌就等下一個交易日
+    // 開盤先賣：昨天收盤決定要賣的；停止交易就等恢復交易那天
     for (const h of [...holding.values()]) {
       const i = h.stock.index.get(date);
-      if (!h.exitReason || i === undefined) continue;
+      if (!h.exitReason || !h.stock.isTraded(i)) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
       closed.push({ ...h, exitIndex: i });
       holding.delete(h.stock.code);
@@ -110,7 +112,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
     const soldRebounds = new Set();
     for (const h of [...rebounds.values()]) {
       const i = h.stock.index.get(date);
-      if (!isExpired(h) || i === undefined || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
+      if (!isExpired(h) || !h.stock.isTraded(i) || isLockedDown(h.stock, i, h.stock.opens[i])) continue;
       cash += h.shares * h.stock.opens[i] * SELL_COST;
       closed.push({ ...h, exitIndex: i, exitReason: 'REBOUND' });
       rebounds.delete(h.stock.code);
@@ -121,7 +123,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const { stock } = order;
       if (holding.size >= RULES.slots) break;
       const i = stock.index.get(date);
-      if (i === undefined || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
+      if (!stock.isTraded(i) || holding.has(stock.code) || isSkipped(stock.code, date)) continue;
       const price = stock.closes[i];
       if (isLockedUp(stock, i, price)) continue;
       const cost = affordable(equity, cash, order);
@@ -134,7 +136,7 @@ function simulate(days, isSkipped = () => false, start = {}) {
       const { code } = stock;
       if (rebounds.size >= RULES.rebound.slots) break;
       const i = stock.index.get(date);
-      if (i === undefined || holding.has(code) || rebounds.has(code) || soldRebounds.has(code)) continue;
+      if (!stock.isTraded(i) || holding.has(code) || rebounds.has(code) || soldRebounds.has(code)) continue;
       const price = stock.opens[i];
       if (isSkipped(code, date) || isLockedUp(stock, i, price)) continue;
       const cost = reboundCost(equity, cash);
@@ -242,6 +244,7 @@ const toHolding = (h, equity) => {
     exitReason: h.exitReason,
     waitedDays: h.breach && !h.exitReason ? h.breach.waited : null,
     warnings: todayWarnings(h.stock),
+    exDate: h.stock.exDate,
     chip: toChip(h.chip, h.hasWarning),
   };
 };
@@ -320,6 +323,7 @@ export function buildPlan(stocks, market, restricted = new Map(), chips = null, 
       weightPercent: round(planWeight(volatility, chip.state), 1),
       chip: toChip(chip, stock.hasWarning.at(-1)),
       warnings: todayWarnings(stock),
+      exDate: stock.exDate,
       action: main.holding.has(stock.code) ? 'HOLDING' : buyPercent ? 'BUY' : 'WAIT',
       buyPercent: round(buyPercent, 1),
       restrictedUntil: restrictedUntil(stock.code),

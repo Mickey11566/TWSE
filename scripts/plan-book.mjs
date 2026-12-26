@@ -5,7 +5,7 @@ import { closeDay, startHolding } from '../src/app/@service/holding-rule.ts';
 import { PLAN_RULES as RULES, PLAN_SIZING } from '../src/app/@service/plan-rules.ts';
 import { PRICE_WARNING } from '../src/app/@service/triple-signal.ts';
 
-const VERSION = 1; // 想從頭重新模擬時加 1，例如大量修正過舊股價
+const VERSION = 2; // 想從頭重新模擬時加 1，例如大量修正過舊股價（2：除權息、減資改用官方參考價）
 const GONE_DAYS = 5; // 手上的股票抓不到股價，而且超過這麼多個交易日沒有成交，才當作下市
 const CHANGED_PERCENT = 0.2; // 出場價和昨天公布的差超過幾 % 才算不同；四捨五入最多差 0.1%
 export const BUY_COST = 1 + (RULES.feePercent + RULES.slippagePercent) / 100;
