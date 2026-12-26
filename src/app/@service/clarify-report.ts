@@ -22,17 +22,20 @@ export function reportDate(report: Report): string {
 /**
  * 補上容易誤會的說明：執行單是「訊號」不是持股，交易紀錄是「模擬」不是真的下單；有日期的表格改成新的在上面。
  * 只改顯示的文字和順序，不動報表的數字
+ * @param source 寫了大盤狀態的報表；模擬頁自己沒有，要給同一個策略的報表
  */
-export function clarifyReport(report: Report): Report {
+export function clarifyReport(report: Report, source: Report = report): Report {
   const date = reportDate(report);
+  const signals = signalNote(date, isMarketWeak(source));
   const accounts = simulatedAccounts(report, date);
   const hasHoldings = holdingsOf(report) !== null;
-  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection(s, date, accounts, hasHoldings))) };
+  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection(s, date, signals, accounts, hasHoldings))) };
 }
 
 function clarifySection(
   section: ReportSection,
   date: string,
+  signals: ReportBlock,
   accounts: Map<string, Account>,
   hasHoldings: boolean,
 ): ReportSection {
@@ -41,12 +44,12 @@ function clarifySection(
     const blocks = section.blocks
       .filter((b) => b.kind !== 'text')
       .map((b) => addAccountColumn(dropColumn(b, '新聞'), accounts, other));
-    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signals, ...blocks] };
   }
   if (hasColumn(section, '執行日')) {
     // 「來源：orders_….json」是給工程師看的
     const blocks = section.blocks.filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))));
-    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signalNote(date), ...blocks] };
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signals, ...blocks] };
   }
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
     return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
@@ -62,12 +65,25 @@ function clarifySection(
   return section;
 }
 
-const signalNote = (date: string): ReportBlock =>
-  note(
-    `${date ? `依 ${date} 收盤` : '依最新收盤'}的評分排出來的名單，`,
-    '不是買進建議，也不代表已經買了',
-    `。模擬要到下一個交易日開盤才決定買不買；大盤在季線下、開盤跳空太大時，常常不會買。`,
-  );
+const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: isBold });
+
+/** 報表的「大盤環境診斷」寫 🔴 空頭，就是 0050 低於 60 日均線 */
+export const isMarketWeak = (report: Report): boolean =>
+  report.sections.some((s) => s.blocks.some((b) => b.kind === 'stats' && b.items.some((item) => item.label === '大盤 Regime' && item.value.includes('空頭'))));
+
+/** 執行單只是評分排名：大盤弱的時候照樣會列綠燈，但策略自己會減碼或不買，所以把現在的狀況直接寫出來 */
+function signalNote(date: string, isWeak: boolean): ReportBlock {
+  const market = isWeak ? [run('現在大盤在季線下，照它的規則會減碼或不買', true), run('。')] : [run('大盤在季線下、開盤跳空太大時，常常不會買。')];
+  return {
+    kind: 'text',
+    runs: [
+      run(`${date ? `依 ${date} 收盤` : '依最新收盤'}的評分排出來的名單，`),
+      run('不是買進建議，也不代表已經買了', true),
+      run('。模擬要到下一個交易日開盤才決定買不買；'),
+      ...market,
+    ],
+  };
+}
 
 const tradeNote = (hasHoldings: boolean): ReportBlock =>
   note(
@@ -77,7 +93,6 @@ const tradeNote = (hasHoldings: boolean): ReportBlock =>
   );
 
 function note(before: string, bold: string, after: string): ReportBlock {
-  const run = (text: string, isBold = false): TextRun => ({ text, tone: '', bold: isBold });
   return { kind: 'text', runs: [run(before), run(bold, true), run(after)] };
 }
 

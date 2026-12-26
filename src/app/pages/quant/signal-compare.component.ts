@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, effect, inject, input, signal, untrack
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { BlockWarrantService, VERDICTS } from '../../@service/block-warrant.service';
+import { isMarketWeak } from '../../@service/clarify-report';
 import { compareCodes, compareRow, extractAiSignals } from '../../@service/signal-compare';
 import { COMPARE_LEGENDS } from '../../shared/legend';
 import { LegendComponent } from '../../shared/legend.component';
@@ -52,6 +53,7 @@ export class SignalCompareComponent {
   /** SURGE PRO 當日報表（四個策略的選股訊號相同） */
   report = input.required<Report>();
 
+  readonly isWeak = computed(() => isMarketWeak(this.report()));
   readonly legends = COMPARE_LEGENDS;
   readonly results = RESULTS;
   readonly radarLabels = RADAR_LABELS;

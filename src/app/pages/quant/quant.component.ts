@@ -140,7 +140,7 @@ export class QuantComponent {
       map(([report, source, years]): ViewState => ({
         status: 'ok',
         key,
-        report: addMarket(clarifyReport(arrangeReport(report, source)), years),
+        report: addMarket(clarifyReport(arrangeReport(report, source), source), years),
         score: source ? scoreOf(source, strategy) : null,
         cards: [],
         date: reportDate(report),

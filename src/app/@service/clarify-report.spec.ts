@@ -42,6 +42,17 @@ const accountsOf = (s: ReportSection) => {
 };
 
 describe('clarifyReport', () => {
+  it('大盤空頭時，執行單直接寫現在會減碼或不買；模擬頁沒有大盤狀態，看同一個策略的報表', () => {
+    const regime = (value: string) => `<h2>大盤環境診斷</h2><div class="stats"><div class="stat-card"><div class="label">大盤 Regime</div><div class="value">${value}</div></div></div>`;
+    const parse = (html: string) => parseReport(`<div class="container"><p>報表日期: 2026-12-24</p>${html}</div>`);
+    const signals = '<h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>3529</td><td>2026-12-28</td></tr></table>';
+    const weak = '現在大盤在季線下，照它的規則會減碼或不買';
+    expect(textOf(clarifyReport(parse(signals + regime('🔴 空頭'))).sections[0])).toContain(weak);
+    expect(textOf(clarifyReport(parse(signals), parse(regime('🔴 空頭'))).sections[0])).toContain(weak);
+    expect(textOf(clarifyReport(parse(signals + regime('🟢 多頭'))).sections[0])).not.toContain('現在大盤');
+    expect(textOf(clarifyReport(parse(signals)).sections[0])).toContain('大盤在季線下、開盤跳空太大時，常常不會買');
+  });
+
   it('拿掉新聞欄（來源停更，每檔都是中性），其他欄不受影響', () => {
     const html = '<div class="container"><p>報表日期: 2026-12-23</p><h2>執行單</h2><table><tr><th>股票代號</th><th>操作狀態</th><th>📰 新聞</th><th>🏛️ 籌碼</th></tr><tr><td>2330</td><td>🟢 #1</td><td>⚪ 中性</td><td>🟢 大買</td></tr></table></div>';
     const block = clarifyReport(parseReport(html)).sections[0].blocks.find((b) => b.kind === 'table')!;

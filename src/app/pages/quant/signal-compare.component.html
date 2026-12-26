@@ -4,6 +4,9 @@
   <p class="py-16 text-center text-sm text-muted">資料載入中…</p>
 } @else {
   <div class="space-y-6">
+    @if (isWeak()) {
+      <p class="rounded-xl border border-amber-300 bg-amber-50 px-4.5 py-3 text-sm text-body"><b>現在大盤在季線下</b>，AI 策略照它的規則會減碼或不買。這一頁只比較三種訊號，不是買進建議。</p>
+    }
     <section class="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="依對照結果篩選">
       @for (r of results; track r.key) {
         <button
