@@ -214,7 +214,7 @@ export function finishedBars(history: StockHistory): StockHistory {
   const isCopied = isUsuallyTraded && !volumes.at(-1) && closes.at(-1) === closes.at(-2);
   if (!isCopied && !history.isUnfinished && !isUnsettled(history)) return history;
   const lists = Object.fromEntries(Object.entries(history).map(([key, value]) => [key, Array.isArray(value) ? value.slice(0, -1) : value])) as unknown as StockHistory;
-  return { ...lists, latestDate: fullDates.at(-2), isUnfinished: false, isOpenMissing: false };
+  return { ...lists, latestDate: fullDates.at(-2), unfinishedDate: fullDates.at(-1), isUnfinished: false, isOpenMissing: false };
 }
 
 /** 股價警訊的數字；台股雷達和操作單共用，附近的數字成績差不多，不用再微調 */

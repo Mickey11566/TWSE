@@ -164,6 +164,15 @@ describe('持股健檢：買進後配股、減資、分割', () => {
     expect(check(bars(), { price: 300, shares: 1000, basis: { ...basis, date: '2020/01/01' } }).shareChange!.basis).toBe('BEFORE');
   });
 
+  it('今天才分割、還沒收盤：今天的股價先不看，但要寫今天的日期，不是買進隔天', () => {
+    const today = PAST + 3;
+    const before = <T>(old: T, now: T) => Array.from({ length: today + 1 }, (_, i) => (i < today ? old : now));
+    const more = { shareCounts: before(3, 1), priceRates: before(1 / 3, 1), actions: { shareChanges: [], next: null } }; // 官方的紀錄晚上才有
+    const r = check(history([100, 105, 104, 90], { isUnfinished: true, more }), { price: 300, shares: 1000 });
+    expect(r.dataDate).toBe(DATES[today - 1]);
+    expect(r.shareChange).toEqual({ date: DATES[today], count: 3, refund: 0, basis: 'BEFORE', price: 100, shares: 3000 });
+  });
+
   it('沒填日期：用原本的均價也找得到是哪天買的', () => {
     const r = check(bars(), { price: 300, shares: 1000, date: null });
     expect([r.entryDate, r.verdict]).toEqual([DATES[PAST], 'HOLD']);

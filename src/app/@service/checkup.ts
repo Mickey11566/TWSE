@@ -88,6 +88,8 @@ const isSameCount = (a: number, b: number) => Math.abs(a / b - 1) < 0.002;
 /** 第 entry 天以後，最近一次股數改變是哪天；減資前會停止交易，寫恢復交易那天 */
 function changedOn(history: StockHistory, entry: number): string {
   let day = history.fullDates.length - 1;
+  // 今天才改變、還沒收盤：今天先拿掉了，剩下的每一天都是改變以前的
+  if (history.unfinishedDate && !isSameCount(shareCountOf(history, day), 1)) return history.unfinishedDate;
   while (day > entry + 1 && isSameCount(shareCountOf(history, day - 1), shareCountOf(history, day))) day--;
   const date = history.fullDates[day];
   return history.actions?.shareChanges.find((d) => d >= date) ?? date;
