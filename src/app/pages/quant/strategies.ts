@@ -6,12 +6,12 @@ import type { Score } from '../../models/score.model';
  * 三個策略的長期成績：2026/12/26 用各自的規則試算 2008～2026 年，固定數字，不會每天更新，算法寫在 README
  * expected 是每年重挑當時成交額大的股票；currentList 是用它們現在的名單（2026 年才挑的）
  * range 是 20 次隨機漏掉 15% 訊號的最低～最高；second 是 2026/12/27 用另一套獨立寫的程式、只算上市股票重算的
- * rerun：2019 年起的模擬每天從頭算，股價差千萬分之幾，年化就會在這個範圍跳（各重跑 40 次）
+ * swing：2019 年起的模擬，成交量隨機差 ±5%（像含不含零股），股價和規則都不變，24 次的最低～最高和中間值
  */
-export const LONG_TERM: Record<StrategyKey, { expected: Score; currentList: string; range: string; second: string; rerun: string }> = {
-  'surge-pro': { expected: { annual: '+2.3%', drawdown: '-70%', ...LONG_TERM_MARKET }, currentList: '+9.5%、-42%', range: '-3.6%～+5.7%', second: '+4.4%', rerun: '43%～48%' },
-  surge: { expected: { annual: '+1.1%', drawdown: '-68%', ...LONG_TERM_MARKET }, currentList: '+9.3%、-44%', range: '-0.5%～+7.1%', second: '+4.7%', rerun: '39%～45%' },
-  guard: { expected: { annual: '+0.4%', drawdown: '-76%', ...LONG_TERM_MARKET }, currentList: '+6.0%、-60%', range: '-2.4%～+2.8%', second: '+3.0%', rerun: '36%～37%' },
+export const LONG_TERM: Record<StrategyKey, { expected: Score; currentList: string; range: string; second: string; swing: string }> = {
+  'surge-pro': { expected: { annual: '+2.3%', drawdown: '-70%', ...LONG_TERM_MARKET }, currentList: '+9.5%、-42%', range: '-3.6%～+5.7%', second: '+4.4%', swing: '37%～55%（中間 47%）' },
+  surge: { expected: { annual: '+1.1%', drawdown: '-68%', ...LONG_TERM_MARKET }, currentList: '+9.3%、-44%', range: '-0.5%～+7.1%', second: '+4.7%', swing: '38%～45%（中間 41%）' },
+  guard: { expected: { annual: '+0.4%', drawdown: '-76%', ...LONG_TERM_MARKET }, currentList: '+6.0%、-60%', range: '-2.4%～+2.8%', second: '+3.0%', swing: '30%～45%（中間 38%）' },
 };
 
 /** 總覽頁上面的提醒：下面的卡片和「選哪個策略」是策略作者寫的 */
