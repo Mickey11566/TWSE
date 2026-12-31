@@ -27,6 +27,9 @@ export class ReportSectionComponent {
   /** 代號 → 名稱，用來補上報表沒寫的股票名稱 */
   stocks = input<Map<string, StockInfo>>(new Map());
 
+  /** 重點說明放在圖示說明上面，才會第一眼看到 */
+  readonly keyNote = computed(() => this.section().blocks.flatMap((b) => (b.kind === 'text' && b.isKey ? [b.runs] : [])).at(0));
+  readonly blocks = computed(() => this.section().blocks.filter((b) => b.kind !== 'text' || !b.isKey));
   readonly legends = computed(() => legendsOf(this.section()));
 
   readonly statHints = STAT_HINTS;

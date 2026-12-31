@@ -1,7 +1,8 @@
 import { newestFirst } from './newest-first';
 import { cellText } from './report-parser';
+import { shortDate } from './trading-days';
 import type { PlanData } from '../models/plan.model';
-import type { Report, ReportBlock, ReportSection, ReportTable, TextRun, Tone } from '../models/report.model';
+import type { NextEntry, NoEntryReason, Report, ReportBlock, ReportSection, ReportTable, TextRun, Tone } from '../models/report.model';
 
 /** 執行單多出來的一欄：這檔在回測模擬裡到底有沒有買 */
 export const ACCOUNT_COLUMN = '模擬有沒有買';
@@ -26,6 +27,8 @@ interface Account {
   tone: Tone;
   /** 還抱著的：它自己的停利、停損；和執行單上重新算的不一樣，要看這組 */
   exits?: string;
+  /** 預告要買的 */
+  isNext?: boolean;
 }
 
 /** 報表說明裡的日期，例如「報表日期: 2026-12-21」 */
@@ -42,8 +45,15 @@ export function reportDate(report: Report): string {
  */
 export function clarifyReport(report: Report, source: Report = report, plan: PlanData | null = null): Report {
   const date = reportDate(report);
-  const signals = signalNote(date, isMarketWeak(source), plan?.dataDate?.replaceAll('/', '-') === date ? plan.market : null);
+  const next = reportDate(source) === date ? source.nextEntry : undefined;
+  const market = plan?.dataDate?.replaceAll('/', '-') === date ? plan.market : null;
+  const signals = next ? [previewNote(next), signalNote(date)] : [signalNote(date, marketNote(isMarketWeak(source), market))];
   const accounts = simulatedAccounts(report, date);
+  for (const code of next?.codes ?? []) {
+    // 手上有的也在預告裡：抱滿天數，當天賣掉又買回來；原本的買進資料和停利停損要留著
+    const held = accounts.get(code)?.exits ? accounts.get(code) : undefined;
+    accounts.set(code, { ...held, text: `預計 ${dayOf(next!.date)}${held ? '到期賣出再買回' : '買進'}`, tone: 'up', isNext: true });
+  }
   const hasHoldings = holdingsOf(report) !== null;
   return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection({ ...s, blocks: s.blocks.map(dropClaim) }, date, signals, accounts, hasHoldings))) };
 }
@@ -51,7 +61,7 @@ export function clarifyReport(report: Report, source: Report = report, plan: Pla
 function clarifySection(
   section: ReportSection,
   date: string,
-  signals: ReportBlock,
+  signals: ReportBlock[],
   accounts: Map<string, Account>,
   hasHoldings: boolean,
 ): ReportSection {
@@ -60,14 +70,16 @@ function clarifySection(
     const blocks = section.blocks
       .filter((b) => b.kind !== 'text')
       .map((b) => addAccountColumn(dropColumn(b, '新聞'), accounts, other));
-    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signals, ...blocks] };
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [...signals, ...blocks] };
   }
   if (hasColumn(section, '執行日')) {
     // 「來源：orders_….json」是給工程師看的
     const blocks = section.blocks
       .filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))))
-      .map((b) => (b.kind === 'table' && b.table.head.includes('執行日') ? addAccountColumn(b, accounts, { text: hasHoldings ? '沒有買' : '未確認', tone: '' }) : recentSells(b, date)));
-    return { title: `${section.title}（訊號，還沒成交）`, blocks: [signals, ...blocks] };
+      .map((b) => (b.kind === 'table' && b.table.head.includes('執行日') ? addAccountColumn(b, accounts, { text: hasHoldings ? '沒有買' : '未確認', tone: '' }) : recentSells(b, date)))
+      // 預告已經寫了哪天會不會買，每檔都寫「執行日」會互相矛盾
+      .map((b) => (signals.length > 1 ? dropColumn(b, '執行日') : b));
+    return { title: `${section.title}（訊號，還沒成交）`, blocks: [...signals, ...blocks] };
   }
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
     return { ...section, blocks: [tradeNote(hasHoldings), ...section.blocks] };
@@ -103,11 +115,45 @@ function entryLimit({ close, average, average20 }: PlanData['market']): TextRun[
   return [run('大盤在 20 日線和 60 日線下，照它的規則，下個交易日不會買新的', true), run('。')];
 }
 
-/** 執行單只是評分排名：大盤弱的時候照樣會列綠燈，但策略自己會減碼或不買，所以把現在的狀況直接寫出來 */
-function signalNote(date: string, isWeak: boolean, market0050?: PlanData['market'] | null): ReportBlock {
+/** 2027-01-04 → 01/04（一） */
+const dayOf = (date: string) => shortDate(date.replaceAll('-', '/'));
+
+/** 持股滿了、錢不夠或沒有合格的，當天只要有一檔賣掉就會補買；前一晚不會知道 */
+const REFILL = '當天有持股碰到停利、停損而賣掉時，才可能補買：通常是名單上排前面、還沒持有的，也可能買回剛賣的那檔。';
+const ONLY_IF_SOLD: (NoEntryReason | '')[] = ['full', 'cash', 'none'];
+
+/** 沒有要買的原因 */
+function noEntryText({ reason, nextOpen, mayRecover }: NextEntry): string {
+  const reopen = nextOpen ? `，最快 ${dayOf(nextOpen)}才會再買，那時大盤也要符合條件` : '';
+  switch (reason) {
+    case 'drawdown': return `模擬帳戶離最高點跌超過 10%，照規則每 5 個交易日只開放買一天${reopen}。${mayRecover ? '不過只超過一點點，當天漲回 10% 以內就可能會買。' : ''}`;
+    case 'cooldown': return `之前離最高點跌超過 10%，暫停的天數還沒數完${reopen}。`;
+    case 'losses': return `連續停損太多筆，照規則先暫停${reopen}。`;
+    case 'full': return `持股名額滿了。${REFILL}`;
+    case 'cash': return `有符合條件的股票，但剩下的現金不夠買。${REFILL}`;
+    case 'market': return '大盤在 20 日線和 60 日線下，照規則不買。';
+    case 'vix': return '美股恐慌指數（VIX）在 28～33 之間，照規則不買；今晚美股收盤後如果離開這個範圍，還是可能會買。';
+    default: return `沒有符合條件的股票。${REFILL}`;
+  }
+}
+
+/** 下個交易日預告：會不會買、買哪幾檔，寫在名單最上面 */
+function previewNote(next: NextEntry): ReportBlock {
+  const day = dayOf(next.date);
+  if (!next.codes.length) return { kind: 'text', isKey: true, runs: [run(`下個交易日 ${day}：${ONLY_IF_SOLD.includes(next.reason) ? '有持股賣掉才可能買' : next.mayRecover || next.reason === 'vix' ? '模擬可能不買' : '模擬不會買'}。`, true), run(noEntryText(next)), run('下面的名單只是評分排名。')] };
+  const stocks = next.codes.flatMap((code, i) => [...(i ? [run('、')] : []), { ...run(code, true), code }]);
+  return { kind: 'text', isKey: true, runs: [run(`下個交易日 ${day}：模擬預計開盤買 ${next.codes.length} 檔。`, true), ...stocks, run('。開盤跳空太大、前一晚美股大變動，或當天有持股停利停損時，實際買的可能不同。')] };
+}
+
+/** 報表沒有預告時，用大盤的狀況大概說明會不會買 */
+function marketNote(isWeak: boolean, market0050?: PlanData['market'] | null): TextRun[] {
   const limit = market0050 ? entryLimit(market0050) : [];
   const unknown = isWeak ? [run('現在大盤在季線下，照它的規則會減碼或不買', true), run('。')] : [run('大盤在季線下、開盤跳空太大時，常常不會買。')];
-  const market = limit.length ? limit : unknown;
+  return limit.length ? limit : unknown;
+}
+
+/** 執行單只是評分排名：大盤弱的時候照樣會列綠燈，但策略自己會減碼或不買 */
+function signalNote(date: string, market: TextRun[] = []): ReportBlock {
   return {
     kind: 'text',
     runs: [
@@ -225,11 +271,11 @@ function addAccountColumn(block: ReportBlock, accounts: Map<string, Account>, ot
   const insert = <T>([first, ...rest]: T[], item: T): T[] => [first, item, ...rest];
   const status = block.table.head.indexOf('操作狀態');
   const rows = block.table.rows.map((row) => {
-    const { text, detail, tone, exits } = accounts.get(cellText(row.cells[0])) ?? other;
+    const { text, detail, tone, exits, isNext } = accounts.get(cellText(row.cells[0])) ?? other;
     // 已經抱著的，排名再前面也不會再買；執行單上的停利、停損是重新算的，和手上那筆不同
     const isSelected = status < 0 || cellText(row.cells[status]).includes('🟢');
     const isHeld = !!exits && isSelected;
-    const runs: TextRun[] = [{ text: isHeld ? '已持有，不會再買' : text, tone, bold: tone !== '' }];
+    const runs: TextRun[] = [{ text: isHeld && !isNext ? '已持有，賣掉前不會再買' : text, tone, bold: tone !== '' }];
     for (const line of [detail, isHeld ? exits : undefined]) if (line) runs.push({ text: line, tone: '', bold: false, br: true });
     return { ...row, cells: insert(row.cells, { runs, tone: '' as Tone }) };
   });

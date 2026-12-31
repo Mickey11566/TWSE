@@ -4,6 +4,7 @@
  */
 import type {
   HeatmapRow,
+  NextEntry,
   Report,
   ReportBlock,
   ReportCell,
@@ -45,6 +46,10 @@ export function parseReport(html: string): Report {
       if (el.id === 'equityCurve') {
         const chart = parseEquityCurve(el.textContent);
         if (chart) add({ kind: 'chart', chart }, '');
+        continue;
+      }
+      if (el.id === 'nextEntry') {
+        report.nextEntry = parseNextEntry(el.textContent);
         continue;
       }
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'BUTTON') continue;
@@ -220,6 +225,18 @@ function parseEquityCurve(text: string | null): ReportChart | null {
     return { labels, series: series.map(({ name, values }, i) => ({ name, values, dashed: i > 0 })), log: true };
   } catch {
     return null;
+  }
+}
+
+/** 報表附的「下個交易日預告」（JSON）；格式不對就當作沒有 */
+function parseNextEntry(text: string | null): NextEntry | undefined {
+  try {
+    const entry = JSON.parse(text ?? '') as NextEntry;
+    const isDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day);
+    const isValid = isDay(entry.date) && Array.isArray(entry.codes) && (entry.codes.length > 0 || !!entry.reason) && (entry.nextOpen === null || isDay(entry.nextOpen));
+    return isValid ? entry : undefined;
+  } catch {
+    return undefined;
   }
 }
 
