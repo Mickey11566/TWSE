@@ -67,7 +67,7 @@ describe('clarifyReport', () => {
 
   it('已經抱著的排進名單，寫不會再買，並列出它自己的停利停損；模擬頁也一樣', () => {
     const holdings = '<h2>📦 模擬帳戶目前持股</h2><table><tr><th>股票</th><th>模擬進場日</th><th>進場價</th><th>目前損益</th><th>停利價</th><th>停損價</th></tr><tr><td>1519</td><td>2026-12-10</td><td>600.0</td><td>-1.7%</td><td>729.6</td><td>467.9</td></tr></table>';
-    const held = '已持有，不會再買12/10 買進 -1.7%它的停利 729.6、停損 467.9';
+    const held = '已持有，賣掉前不會再買12/10 買進 -1.7%它的停利 729.6、停損 467.9';
     expect(accountsOf(build(holdings).sections[0])[2]).toBe(held);
     const paper = clarifyReport(parseReport(`<div class="container"><p>報表日期: 2026-12-23</p><h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>1519</td><td>2026-12-24</td></tr><tr><td>2330</td><td>2026-12-24</td></tr></table>${holdings}</div>`));
     expect(accountsOf(paper.sections[0])).toEqual([held, '沒有買']);
@@ -118,6 +118,60 @@ describe('clarifyReport', () => {
     expect(textOf(holdings)).toContain('過去的買賣固定不變，每天只往後加');
     expect(textOf(trades)).toContain('過去的買賣固定不變');
     expect(textOf(trades)).toContain('還抱著的在「模擬帳戶目前持股」');
+  });
+
+  describe('下個交易日預告', () => {
+    const page = (entry: string, date = '2026-12-31') =>
+      parseReport(`<div class="container"><p>報表日期: ${date}</p><h2>🚀 今日 AI 交易執行單</h2>
+        <table><tr><th>股票代號</th><th>操作狀態</th></tr><tr><td>3529</td><td>🟢 #1</td></tr><tr><td>6285</td><td>🟢 #2</td></tr></table>
+        <script type="application/json" id="nextEntry">${entry}</script></div>`);
+    const weak = { dataDate: '2026/12/31', market: { close: 95, average: 100, average20: 90 } } as PlanData;
+    const first = (entry: object) => {
+      const report = page(JSON.stringify(entry));
+      return clarifyReport(report, report, weak).sections[0];
+    };
+
+    it('要買的寫在最上面，名單上也標出來', () => {
+      const section = first({ date: '2027-01-04', codes: ['3529'], reason: '', nextOpen: null });
+      const [top] = section.blocks;
+      expect(top.kind === 'text' && top.isKey).toBe(true);
+      expect(textOf(section)).toContain('下個交易日 01/04（一）：模擬預計開盤買 1 檔。3529。');
+      expect(accountsOf(section)).toEqual(['預計 01/04（一）買進', '未確認']);
+    });
+
+    it('不買的寫原因和最快哪天；不再另外寫「最多買四成」', () => {
+      const text = textOf(first({ date: '2027-01-04', codes: [], reason: 'drawdown', nextOpen: '2027-01-08' }));
+      expect(text).toContain('模擬不會買。模擬帳戶離最高點跌超過 10%，照規則每 5 個交易日只開放買一天，最快 01/08（五）才會再買，那時大盤也要符合條件。');
+      expect(text).not.toContain('四成');
+      expect(textOf(first({ date: '2027-01-04', codes: [], reason: 'market', nextOpen: null }))).toContain('大盤在 20 日線和 60 日線下，照規則不買。');
+      expect(textOf(first({ date: '2027-01-04', codes: [], reason: 'full', nextOpen: null }))).toContain('有持股賣掉才可能買。持股名額滿了。當天有持股碰到停利、停損而賣掉時，才可能補買');
+    });
+
+    it('手上有的到期賣出又買回，留著原本的買進資料', () => {
+      const report = page(JSON.stringify({ date: '2027-01-04', codes: ['3529'], reason: '', nextOpen: null }) + '</script><h2>模擬帳戶目前持股</h2><table><tr><th>股票</th><th>模擬進場日</th><th>進場價</th><th>目前損益</th><th>停利價</th><th>停損價</th></tr><tr><td>3529</td><td>2026-12-01</td><td>100.0</td><td>+1.0%</td><td>120.0</td><td>90.0</td></tr></table><script>');
+      expect(accountsOf(clarifyReport(report).sections[0])[0]).toBe('預計 01/04（一）到期賣出再買回12/01 買進 +1.0%它的停利 120.0、停損 90.0');
+    });
+
+    it('回撤只超過一點點時不說死；已經縮回來的寫暫停還沒數完', () => {
+      const entry = { date: '2027-01-04', codes: [], reason: 'drawdown', nextOpen: '2027-01-08' };
+      expect(textOf(first({ ...entry, mayRecover: true }))).toContain('當天漲回 10% 以內就可能會買');
+      expect(textOf(first({ ...entry, reason: 'cooldown' }))).toContain('之前離最高點跌超過 10%，暫停的天數還沒數完，最快 01/08（五）');
+    });
+
+    it('模擬頁用同一個策略報表的預告；日期不同就不用', () => {
+      const entry = JSON.stringify({ date: '2027-01-04', codes: ['3529'], reason: '', nextOpen: null });
+      const paper = parseReport('<div class="container"><p>資料：2026-12-31</p><h2>今日訊號</h2><table><tr><th>股票</th><th>執行日</th></tr><tr><td>3529</td><td>2027-01-04</td></tr></table></div>');
+      const [section] = clarifyReport(paper, page(entry)).sections;
+      expect(textOf(section)).toContain('模擬預計開盤買 1 檔');
+      expect(section.blocks.some((b) => b.kind === 'table' && b.table.head.includes('執行日'))).toBe(false);
+      expect(textOf(clarifyReport(paper, page(entry, '2026-12-30')).sections[0])).not.toContain('預計');
+    });
+
+    for (const entry of ['', 'null', '{"date":"x","codes":[]}', '{"date":"2027-01-04","codes":[],"reason":"","nextOpen":null}']) it(`格式不對就當作沒有：${entry}`, () => {
+      const report = page(entry);
+      expect(report.nextEntry).toBeUndefined();
+      expect(textOf(clarifyReport(report, report, weak).sections[0])).toContain('最多只買平常的四成');
+    });
   });
 
   it('舊報表沒有持股資料，不亂猜有沒有買', () => {
