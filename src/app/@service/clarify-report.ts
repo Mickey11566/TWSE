@@ -55,7 +55,11 @@ export function clarifyReport(report: Report, source: Report = report, plan: Pla
     accounts.set(code, { ...held, text: `預計 ${dayOf(next!.date)}${held ? '到期賣出再買回' : '買進'}`, tone: 'up', isNext: true });
   }
   const hasHoldings = holdingsOf(report) !== null;
-  return { ...report, sections: report.sections.map((s) => newestFirst(clarifySection({ ...s, blocks: s.blocks.map(dropClaim) }, date, signals, accounts, hasHoldings))) };
+  return { ...report, sections: report.sections.map((s) => {
+    const section = newestFirst(clarifySection({ ...s, blocks: s.blocks.map(dropClaim) }, date, signals, accounts, hasHoldings));
+    // 預告已經寫了哪天會不會買，每檔都寫「執行日」會互相矛盾；排序說明要靠這一欄，所以最後才拿掉
+    return next ? { ...section, blocks: section.blocks.map((b) => dropColumn(b, '執行日')) } : section;
+  }) };
 }
 
 function clarifySection(
@@ -76,9 +80,7 @@ function clarifySection(
     // 「來源：orders_….json」是給工程師看的
     const blocks = section.blocks
       .filter((b) => !(b.kind === 'text' && b.runs.some((r) => r.text.includes('來源：orders'))))
-      .map((b) => (b.kind === 'table' && b.table.head.includes('執行日') ? addAccountColumn(b, accounts, { text: hasHoldings ? '沒有買' : '未確認', tone: '' }) : recentSells(b, date)))
-      // 預告已經寫了哪天會不會買，每檔都寫「執行日」會互相矛盾
-      .map((b) => (signals.length > 1 ? dropColumn(b, '執行日') : b));
+      .map((b) => (b.kind === 'table' && b.table.head.includes('執行日') ? addAccountColumn(b, accounts, { text: hasHoldings ? '沒有買' : '未確認', tone: '' }) : recentSells(b, date)));
     return { title: `${section.title}（訊號，還沒成交）`, blocks: [...signals, ...blocks] };
   }
   if (hasColumn(section, '出場日') && hasColumn(section, '進場日')) {
@@ -119,18 +121,18 @@ function entryLimit({ close, average, average20 }: PlanData['market']): TextRun[
 const dayOf = (date: string) => shortDate(date.replaceAll('-', '/'));
 
 /** 持股滿了、錢不夠或沒有合格的，當天只要有一檔賣掉就會補買；前一晚不會知道 */
-const REFILL = '當天有持股碰到停利、停損而賣掉時，才可能補買：通常是名單上排前面、還沒持有的，也可能買回剛賣的那檔。';
+const REFILL = '當天有持股碰到停利、停損而賣掉時，才可能補買：常常是買回剛賣的那檔，或名單上排前面、還沒持有的。';
 const ONLY_IF_SOLD: (NoEntryReason | '')[] = ['full', 'cash', 'none'];
 
 /** 沒有要買的原因 */
 function noEntryText({ reason, nextOpen, mayRecover }: NextEntry): string {
-  const reopen = nextOpen ? `，最快 ${dayOf(nextOpen)}才會再買，那時大盤也要符合條件` : '';
+  const reopen = nextOpen ? `；照目前狀況估計，${dayOf(nextOpen)}才會開放，那天大盤也要符合條件` : '';
   switch (reason) {
     case 'drawdown': return `模擬帳戶離最高點跌超過 10%，照規則每 5 個交易日只開放買一天${reopen}。${mayRecover ? '不過只超過一點點，當天漲回 10% 以內就可能會買。' : ''}`;
     case 'cooldown': return `之前離最高點跌超過 10%，暫停的天數還沒數完${reopen}。`;
     case 'losses': return `連續停損太多筆，照規則先暫停${reopen}。`;
     case 'full': return `持股名額滿了。${REFILL}`;
-    case 'cash': return `有符合條件的股票，但剩下的現金不夠買。${REFILL}`;
+    case 'cash': return `有符合條件的股票，但剩下的現金不夠買。${REFILL}開盤價或 VIX 變動時，也可能剛好夠買。`;
     case 'market': return '大盤在 20 日線和 60 日線下，照規則不買。';
     case 'vix': return '美股恐慌指數（VIX）在 28～33 之間，照規則不買；今晚美股收盤後如果離開這個範圍，還是可能會買。';
     default: return `沒有符合條件的股票。${REFILL}`;
@@ -189,7 +191,7 @@ function dropColumn(block: ReportBlock, head: string): ReportBlock {
   if (block.kind !== 'table' || column < 0) return block;
   const drop = <T>(items: T[]): T[] => items.filter((_, i) => i !== column);
   const rows = block.table.rows.map((row) => ({ ...row, cells: drop(row.cells) }));
-  return { ...block, table: { head: drop(block.table.head), numeric: drop(block.table.numeric), rows } };
+  return { ...block, table: { ...block.table, head: drop(block.table.head), numeric: drop(block.table.numeric), rows } };
 }
 
 function tablesOf(section: ReportSection): ReportTable[] {

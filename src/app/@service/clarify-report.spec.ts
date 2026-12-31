@@ -141,7 +141,7 @@ describe('clarifyReport', () => {
 
     it('不買的寫原因和最快哪天；不再另外寫「最多買四成」', () => {
       const text = textOf(first({ date: '2027-01-04', codes: [], reason: 'drawdown', nextOpen: '2027-01-08' }));
-      expect(text).toContain('模擬不會買。模擬帳戶離最高點跌超過 10%，照規則每 5 個交易日只開放買一天，最快 01/08（五）才會再買，那時大盤也要符合條件。');
+      expect(text).toContain('模擬不會買。模擬帳戶離最高點跌超過 10%，照規則每 5 個交易日只開放買一天；照目前狀況估計，01/08（五）才會開放，那天大盤也要符合條件。');
       expect(text).not.toContain('四成');
       expect(textOf(first({ date: '2027-01-04', codes: [], reason: 'market', nextOpen: null }))).toContain('大盤在 20 日線和 60 日線下，照規則不買。');
       expect(textOf(first({ date: '2027-01-04', codes: [], reason: 'full', nextOpen: null }))).toContain('有持股賣掉才可能買。持股名額滿了。當天有持股碰到停利、停損而賣掉時，才可能補買');
@@ -155,7 +155,7 @@ describe('clarifyReport', () => {
     it('回撤只超過一點點時不說死；已經縮回來的寫暫停還沒數完', () => {
       const entry = { date: '2027-01-04', codes: [], reason: 'drawdown', nextOpen: '2027-01-08' };
       expect(textOf(first({ ...entry, mayRecover: true }))).toContain('當天漲回 10% 以內就可能會買');
-      expect(textOf(first({ ...entry, reason: 'cooldown' }))).toContain('之前離最高點跌超過 10%，暫停的天數還沒數完，最快 01/08（五）');
+      expect(textOf(first({ ...entry, reason: 'cooldown' }))).toContain('之前離最高點跌超過 10%，暫停的天數還沒數完；照目前狀況估計，01/08（五）才會開放');
     });
 
     it('模擬頁用同一個策略報表的預告；日期不同就不用', () => {
@@ -164,6 +164,7 @@ describe('clarifyReport', () => {
       const [section] = clarifyReport(paper, page(entry)).sections;
       expect(textOf(section)).toContain('模擬預計開盤買 1 檔');
       expect(section.blocks.some((b) => b.kind === 'table' && b.table.head.includes('執行日'))).toBe(false);
+      expect(section.blocks.some((b) => b.kind === 'table' && b.table.order?.includes('評分高的在上面'))).toBe(true);
       expect(textOf(clarifyReport(paper, page(entry, '2026-12-30')).sections[0])).not.toContain('預計');
     });
 
