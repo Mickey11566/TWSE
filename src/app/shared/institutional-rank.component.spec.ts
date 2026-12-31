@@ -3,12 +3,41 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { EARLY_NOTE, FOREIGN_NOTE } from '../@service/chip-label';
 import { INST_DATA_BASE } from '../@service/stock-info.service';
-import { InstitutionalRankComponent, isStock } from './institutional-rank.component';
+import { InstitutionalRankComponent, isStock, rankBigHolders } from './institutional-rank.component';
 import type { Category, InstMeta } from '../models/institutional-rank.model';
 
 describe('法人籌碼排行', () => {
   it('排除 ETF 時，0050 這類 4 碼 ETF 也要排除', () => {
     expect(['2330', '0050', '00632R'].map(isStock)).toEqual([true, false, false]);
+  });
+
+  it('大戶持股：照增減排；沒有以前的資料時照比例排，每週公布所以不會說今天還沒更新', () => {
+    const stock = (code: string, ratio: number, change_1?: number) => ({ code, name: code, market: 'TWSE', ratio, holders: 3, change_1 });
+    const rows = [stock('2330', 84, 0.5), stock('2317', 66, 2), stock('2454', 50, -1), stock('6870', 90)]; // 6870 剛分割，沒有增減
+    const file = { date: '2026-12-31', since: { 1: '2026-12-24' }, rows };
+    expect(rankBigHolders(file, 1, 'up').rows.map((r) => r.code)).toEqual(['2317', '2330']);
+    expect(rankBigHolders(file, 1, 'down').rows.map((r) => r.code)).toEqual(['2454']);
+    expect(rankBigHolders(file, 4, 'up')).toEqual({ rows: [rows[3], rows[0], rows[1], rows[2]], since: '' });
+
+    TestBed.configureTestingModule({ imports: [InstitutionalRankComponent], providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
+    const text = (now: string) => {
+      jasmine.clock().install().mockDate(new Date(now));
+      const fixture = TestBed.createComponent(InstitutionalRankComponent);
+      fixture.componentInstance.category.set('big_holders');
+      fixture.detectChanges();
+      const http = TestBed.inject(HttpTestingController);
+      http.expectOne(`${INST_DATA_BASE}/meta.json`).flush({ date: '2026-12-31', final: false });
+      http.expectOne(`${INST_DATA_BASE}/big_holders.json`).flush(file);
+      fixture.detectChanges();
+      jasmine.clock().uninstall();
+      return (fixture.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+    };
+    const normal = text('2027-01-22T21:00:00+08:00');
+    expect(normal).toContain('+2.00');
+    expect(normal).toContain('增減和 2026-12-24 比');
+    expect(normal).not.toContain('還沒');
+    expect(normal).not.toContain('沒有更新');
+    expect(text('2027-01-25T21:00:00+08:00')).toContain('超過三週沒有更新');
   });
 
   /** 畫面上的文字；meta 給 null 代表抓不到 */

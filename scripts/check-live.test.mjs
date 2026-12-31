@@ -27,6 +27,7 @@ const data = (patch = {}) => ({
   reports: reports(),
   meta: { date: '2026-12-24', final: true, foreign_date: '2026-12-24' },
   stocks: stocks(),
+  bigHolders: { date: '2026-12-18', rows: Array(1950).fill({}) },
   signals: { date: '2026-12-24', inst_final: true },
   chips: chips(['2026/12/11', '2026/12/18']),
   revenue: { 上市電子股: { months: ['2026/10', '2026/11'] } },
@@ -123,6 +124,15 @@ test('抓不到卻當成 0：外資持股整批是 0、標籤整批大賣', () =
 test('籌碼和營收太舊', () => {
   assert.match(findProblems(data({ chips: chips(['2026/12/04']) }))[0], /籌碼只到 2026\/12\/04/);
   assert.match(findProblems(data({ revenue: { 上櫃: { months: ['2026/10'] } } }))[0], /上櫃的營收只到 2026\/10，應該有 2026\/11/);
+});
+
+test('大戶持股超過三週沒更新、讀不到日期或檔數太少', () => {
+  const at = (patch) => findProblems(data({ bigHolders: { ...data().bigHolders, ...patch } }));
+  assert.deepEqual(at({ date: '2026-12-01' }), []); // 春節會停兩週，最多差 23 天
+  assert.deepEqual(at({ date: '2026-11-27' }), ['大戶持股只到 2026-11-27，集保每週都會公布']);
+  assert.equal(at({ date: undefined }).length, 1);
+  assert.match(at({ error: 'ValueError 檔案沒下載完' })[0], /檔案沒下載完/);
+  assert.deepEqual(at({ rows: [] }), ['大戶持股只有 0 檔，不完整']);
 });
 
 test('某一週的籌碼整批是空的', () => {

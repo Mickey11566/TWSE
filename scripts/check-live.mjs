@@ -12,6 +12,7 @@ const BLOCK = 'https://mickey11566.github.io/tw-block-warrant/';
 /** twse-scheduler 每個平日晚上會啟動的更新；wocker 是私人專案，查不到 */
 const ON_TIME = { 法人: 'tw-institutional-stocker', 鉅額權證: 'tw-block-warrant' };
 
+const BIG_MAX_DAYS = 23; // 大戶持股每週公布，春節會停兩週
 const CHIP_MAX_DAYS = 16; // 籌碼每週更新，連假那週最多差 15 天
 /** 近 20 日增減超過 2 個百分點的股票比例：2026 年正常最多 16%，外資持股抓不到被當成 0 時至少 65% */
 const MAX_BIG_CHANGES = 0.35;
@@ -42,7 +43,7 @@ const percent = (value) => `${Math.round(value * 100)}%`;
  * 找出有問題的地方；沒問題就是空陣列
  * 不用假日表：各來源裡最新的日期就是最近的交易日，其他的不能比它舊
  */
-export function findProblems({ market, plan, trades, reports, meta, stocks, signals, chips, revenue, actions, closes, closedDays }) {
+export function findProblems({ market, plan, trades, reports, meta, stocks, bigHolders, signals, chips, revenue, actions, closes, closedDays }) {
   const dates = {
     操作單: plan.dataDate,
     台股雷達: trades.dataDate,
@@ -83,6 +84,11 @@ export function findProblems({ market, plan, trades, reports, meta, stocks, sign
     const big = share(rows, (s) => Math.abs(s.change_20) > 2);
     check(big > MAX_BIG_CHANGES, `${name}有 ${percent(big)} 的股票標成大買或大賣，正常不到 16%`);
   }
+
+  const bigDays = (Date.parse(meta.date) - Date.parse(bigHolders.date)) / 86_400_000;
+  check(!(bigDays <= BIG_MAX_DAYS), `大戶持股只到 ${bigHolders.date}，集保每週都會公布`);
+  check(bigHolders.error, `大戶持股昨晚的檔案有問題，先用舊的：${bigHolders.error}`);
+  check(!(bigHolders.rows?.length >= 1900), `大戶持股只有 ${bigHolders.rows?.length ?? 0} 檔，不完整`);
 
   check(trades.failed > 0, `有 ${trades.failed} 檔電子股抓不到股價，操作單的排名可能少了幾檔`);
   check(plan.isRestrictedUnknown, '處置股名單抓不到，操作單沒辦法標出哪幾檔很難買到');
@@ -175,17 +181,17 @@ const loadRecords = async (name) =>
   Object.fromEntries(await Promise.all(Object.entries(RECORDS).map(async ([label, suffix]) => [label, await load(`${SITE}data/${name}${suffix}.json`)])));
 
 async function main() {
-  const [market, plan, trades, actions, closedDays, reports, meta, stocks, signals, chips, revenue, closes] = await Promise.all([
+  const [market, plan, trades, actions, closedDays, reports, meta, stocks, bigHolders, signals, chips, revenue, closes] = await Promise.all([
     marketDay(),
     ...['data/plan.json', 'data/triple-trades.json', 'data/actions.json', 'data/closed-days.json'].map((f) => load(SITE + f)),
     Promise.all(Object.entries(REPORTS).map(async ([name, [file]]) => [name, await load(`${SITE}quant/${file}.html`)])).then(Object.fromEntries),
-    ...['meta.json', 'stock_three_inst_latest.json'].map((f) => load(INST + f)),
+    ...['meta.json', 'stock_three_inst_latest.json', 'big_holders.json'].map((f) => load(INST + f)),
     load(`${BLOCK}signals.json`),
     ...['chips', 'revenue'].map(loadRecords),
     Promise.all(CLOSES_FILES.map((f) => load(`${SITE}data/${f}`))).then(joinCloses),
   ]);
   const problems = [
-    ...findProblems({ market, plan, trades, reports, meta, stocks, signals, chips, revenue, actions, closes, closedDays }),
+    ...findProblems({ market, plan, trades, reports, meta, stocks, bigHolders, signals, chips, revenue, actions, closes, closedDays }),
     ...(await findDifferences(meta.date, { getText: load, getJson: load })), // 逐檔和官方比對
     ...(await findLate()),
   ];
