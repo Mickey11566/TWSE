@@ -16,7 +16,7 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ReportSectionComponent } from '../../shared/report-section.component';
 import { StaleNoteComponent } from '../../shared/stale-note.component';
 import { SignalCompareComponent } from './signal-compare.component';
-import { LONG_TERM, OVERVIEW_NOTE, PAST_MARKET_YEARS } from './strategies';
+import { OVERVIEW_NOTE, PAST_MARKET_YEARS, SWING } from './strategies';
 import { StrategyCardsComponent } from './strategy-cards.component';
 import { StrategyScoreComponent } from './strategy-score.component';
 import type { PlanData } from '../../models/plan.model';
@@ -160,12 +160,12 @@ export class QuantComponent {
         map((r) => ({ score: scoreOf(r, strategy), date: reportDate(r) })),
         catchError(() => of({ score: null, date: '' })),
       );
-    const keys = Object.keys(LONG_TERM) as StrategyKey[];
+    const keys = Object.keys(SWING) as StrategyKey[];
     return forkJoin(keys.map(read)).pipe(
       map((results) =>
         report.cards.flatMap(({ href, tag, desc }) => {
           const tab = TABS.find((t) => t.file === href && t.strategy);
-          // 「最穩健」和它自己的成績不符（三個裡回撤最大），改寫它真的做的事
+          // 「最穩健」和它自己的成績不符（2008～2026 年三個裡回撤最大），改寫它真的做的事
           return tab ? [{ key: tab.key, tag: tag.replace(/^Paper · /, '模擬 ').replace('最穩健', '較分散、不加碼'), desc: desc.replace('最穩健·', ''), ...results[keys.indexOf(tab.strategy!)] }] : [];
         }),
       ),

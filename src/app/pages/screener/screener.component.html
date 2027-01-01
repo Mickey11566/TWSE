@@ -59,10 +59,9 @@
       }
       <section class="grid gap-4 sm:grid-cols-2" [class]="simulatedScore() ? 'lg:grid-cols-[3fr_1fr]' : 'lg:grid-cols-4'">
         @if (simulatedScore(); as s) {
-          <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-3" [expected]="expected.score" [simulated]="s.score" [from]="s.from">
+          <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-3" [simulated]="s.score" [from]="s.from">
             <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-body">
-              <li><b>以後大概</b>：規則是看過 2008～2026 年才挑的，直接拿那段成績會太高。所以規則和數字都隨機挑 {{ expected.sets }} 組，取中間值，最多買 {{ portfolioSlots }} 檔。只看 2008～2021 年（沒有近幾年的大漲）是 {{ expected.withoutBoom.annual }}、{{ expected.withoutBoom.drawdown }}，同期 0050 是 {{ expected.withoutBoom.marketAnnual }}、{{ expected.withoutBoom.marketDrawdown }}。</li>
-              <li><b>{{ s.from }} 起模擬</b>：算到 {{ s.to }}，剛好遇到電子股大漲，所以特別高。最大回撤是用月底的淨值算的，每天算會再大一點。</li>
+              <li><b>{{ s.from }} 起的回測</b>：算到 {{ s.to }}，最多買 {{ portfolioSlots }} 檔。剛好遇到電子股大漲，所以特別高。最大回撤是用月底的淨值算的，每天算會再大一點。</li>
             </ul>
           </app-score-card>
         }

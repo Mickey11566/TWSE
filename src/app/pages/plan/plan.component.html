@@ -160,11 +160,10 @@
       }
 
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[3fr_1fr]">
-        <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-2" [expected]="expectedScore" [simulated]="simulated(d)" [from]="d.startDate.slice(0, 7)">
+        <app-score-card class="sm:col-span-2 lg:col-span-1 lg:row-span-2" [simulated]="simulated(d)" [from]="d.startDate.slice(0, 7)">
           <ul class="mt-3 list-disc space-y-0.5 pl-4 text-xs leading-relaxed text-body">
-            <li><b>以後大概</b>：規則是看過 2008～2026 年才挑的，直接拿那段成績會太高。所以規則和數字都隨機挑 {{ expected.sets }} 組，取中間值。只看 2008～2021 年（沒有近幾年的大漲）是 {{ expected.withoutBoom.annual }}、{{ expected.withoutBoom.drawdown }}，同期 0050 是 {{ expected.withoutBoom.marketAnnual }}、{{ expected.withoutBoom.marketDrawdown }}。</li>
             <li>
-              <b>{{ d.startDate.slice(0, 7) }} 起模擬</b>：剛好遇到電子股大漲，所以特別高。@if (bestYear(); as best) { 光 {{ best.year }} 年就{{ best.total < 0 ? "賠" : "賺" }} {{ best.total < 0 ? -best.total : (best.total | number: "1.0-0") }}%。 }
+              <b>{{ d.startDate.slice(0, 7) }} 起的回測</b>：剛好遇到電子股大漲，所以特別高。@if (bestYear(); as best) { 光 {{ best.year }} 年就{{ best.total < 0 ? "賠" : "賺" }} {{ best.total < 0 ? -best.total : (best.total | number: "1.0-0") }}%。 }
               @if (d.stats.best; as best) { 其中{{ best.name }}一檔影響很大，不買它剩 {{ signed(best.annualWithout) }}{{ best.annualWithout | number: "1.1-1" }}%。 }
             </li>
           </ul>
@@ -563,7 +562,7 @@
             <li>{{ worst.years }} 年裡有 <b>{{ worst.losingYears }} 年賠錢</b>；最差的連續 12 個月是 {{ worst.worst12Months }}。</li>
             <li>最多<b>連賠 {{ worst.losingStreak }} 筆</b>，單日最多跌 {{ worst.worstDay }}，單筆最多賠 {{ worst.worstTrade }}。</li>
             <li>總資金從最高點<b>跌超過 {{ rules.checkDrawdownPercent }}%，先停下來</b>檢查規則是不是失效了；回測最差是 {{ worst.worstDrawdown }}。</li>
-            <li><b>以後大概會遇到什麼</b>：把過去每天的漲跌，60 天一段隨機重排 2 萬次（年化先調低到 {{ expected.annual }}），任一年賠錢的機率約 20%；5 年內回撤超過 20% 的機率約 53%，超過 30% 約 10%；10 年內最大的回撤，中間值是 -24%。</li>
+            <li><b>還可能遇到什麼</b>：把過去每天的漲跌，60 天一段隨機重排 2 萬次（年化先調低到 {{ expected.annual }}），任一年賠錢的機率約 20%；5 年內回撤超過 20% 的機率約 53%，超過 30% 約 10%；10 年內最大的回撤，中間值是 -24%。</li>
           </ul>
         </details>
 
@@ -655,7 +654,7 @@
             <li>大盤在季線附近來回時，會晚一點買到，也可能剛買就停損。</li>
             <li>沒有算股利的所得稅和二代健保補充保費，實際會少一點。</li>
             <li>規則是看過歷史資料後選的，成績偏樂觀。</li>
-            <li>成績只算現在還上市的公司，但影響不大：把 2008 年以後下市的 71 檔電子股補進來重算，年化少約 1.2%、回撤多約 0.6%，沒有一檔抱到倒閉。上面的「以後大概」已經算進去了。</li>
+            <li>成績只算現在還上市的公司，但影響不大：把 2008 年以後下市的 71 檔電子股補進來重算，年化少約 1.2%、回撤多約 0.6%，沒有一檔抱到倒閉。「長期驗證成績」裡估計以後用的 {{ expected.annual }} 已經算進去了。</li>
           </ul>
         </details>
         <p class="mt-3 text-2xs text-muted">以上依回測結果整理，不是投資建議。</p>

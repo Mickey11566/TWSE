@@ -5,7 +5,6 @@ import { catchError, of } from 'rxjs';
 import { monthlyStats, reportMonthlyReturns, strategyStats } from '../../@service/portfolio';
 import { ReportService } from '../../@service/report.service';
 import { CollapsibleComponent } from '../../shared/collapsible.component';
-import { LONG_TERM } from '../quant/strategies';
 import type { TradeSide } from '../../models/backtest.model';
 import type { CompareStrategyRow, StrategyCompareData, StrategyKey } from '../../models/portfolio.model';
 
@@ -77,7 +76,7 @@ export class StrategyCompareComponent {
     });
     return [
       row('0050 買進持有', '含股利，未扣成本', this.data().market),
-      ...(surge ? [row('SURGE PRO', `只作多；名單是 2026 年才挑的，成績偏高。2008～2026 年只有約 ${LONG_TERM['surge-pro'].expected.annual}`, surge)] : []),
+      ...(surge ? [row('SURGE PRO', '只作多；名單是 2026 年才挑的，成績偏高', surge)] : []),
     ];
   });
 

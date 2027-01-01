@@ -48,9 +48,9 @@ describe('QuantComponent', () => {
   for (const tab of ['surge-pro', 'surge', 'guard', 'paper-surge-pro', 'paper-guard']) {
     it(`${tab}：最上面都是同一張成績卡，接著是每月報酬`, () => {
       const text = render(tab);
-      expect(text).toContain('以後大概2008～2026年估的2019/04起模擬近幾年的回測平均年化報酬');
-      expect(text).toContain('同期0050+13.1%+25.6%');
-      const order = ['成績：要估計以後', '年全年0050', tab.startsWith('paper') ? '策略摘要（全期）策略年化報酬率' : '績效總覽年化報酬率'].map((word) => text.indexOf(word));
+      expect(text).toContain('成績：2019/04起的回測策略同期0050平均年化報酬');
+      expect(text).toContain('成績偏高的原因：可以買的股票是2026年才挑的');
+      const order = ['成績：2019/04起的回測', '年全年0050', tab.startsWith('paper') ? '策略摘要（全期）策略年化報酬率' : '績效總覽年化報酬率'].map((word) => text.indexOf(word));
       expect(order.every((at, i) => at > 0 && at > (order[i - 1] ?? 0))).toBeTrue();
       expect(text).toContain('2019-7.0%+20.5%');
     });
@@ -61,7 +61,7 @@ describe('QuantComponent', () => {
     TestBed.resetTestingModule();
     texts.push(render('guard', true, (requests) => requests.forEach((r) => r.error(new ProgressEvent('error')))));
     for (const text of texts) {
-      expect(text).toContain('成績：要估計以後');
+      expect(text).toContain('成績：2019/04起的回測');
       expect(text).toContain('2019-7.0%+20.5%');
     }
   });
@@ -69,13 +69,13 @@ describe('QuantComponent', () => {
   it('模擬頁讀不到策略報表時，照樣顯示自己有的', () => {
     const text = render('paper-guard', false);
     expect(text).toContain('策略摘要（全期）');
-    expect(text).not.toContain('成績：要估計以後');
+    expect(text).not.toContain('成績：2019/04起的回測');
   });
 
-  it('總覽：每張卡片都有以後大概和近幾年模擬，最後一張是 0050', () => {
+  it('總覽：每張卡片都寫從哪個月起的回測，最後一張是 0050', () => {
     const text = render('overview');
-    expect(text).toContain('SURGEPRO·追最高報酬說明一以後大概2019/04起模擬年化報酬+2.3%+46.0%最大回撤-70%-26.0%');
-    expect(text).toContain('模擬GUARD說明二以後大概2019/04起模擬年化報酬');
-    expect(text).toContain('年化報酬+13.1%+25.6%最大回撤-52%-33.8%');
+    expect(text).toContain('SURGEPRO·追最高報酬說明一2019/04起的回測年化報酬+46.0%最大回撤-26.0%');
+    expect(text).toContain('模擬GUARD說明二2019/04起的回測年化報酬');
+    expect(text).toContain('2019/04起的回測年化報酬+25.6%最大回撤-33.8%');
   });
 });

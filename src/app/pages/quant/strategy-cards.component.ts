@@ -1,11 +1,9 @@
 import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { LONG_TERM } from './strategies';
-import { LONG_TERM_MARKET } from '../../shared/score-card.component';
 import type { StrategyCard } from '../../models/quant.model';
 
-/** 總覽頁的卡片：每一張都是「以後大概」和「近幾年模擬」兩欄，最後一張是 0050，方便比較 */
+/** 總覽頁的卡片：每一張都寫從哪個月開始的回測成績，最後一張是 0050，方便比較 */
 @Component({
   selector: 'app-strategy-cards',
   standalone: true,
@@ -17,36 +15,31 @@ import type { StrategyCard } from '../../models/quant.model';
       <a [routerLink]="['/quant', card.key]" class="flex flex-col rounded-xl border border-[#e8dedd] bg-white p-4.5 shadow-xs transition-colors hover:border-[#4a1c1c]">
         <h2 class="text-base font-bold text-[#8f2d1e]">{{ card.tag }}</h2>
         <p class="mt-2 text-xs leading-relaxed text-muted">{{ card.desc }}</p>
-        <ng-container *ngTemplateOutlet="scores; context: { $implicit: card.columns }" />
+        <ng-container *ngTemplateOutlet="scores; context: { $implicit: card.result }" />
       </a>
     }
-    @if (market(); as columns) {
+    @if (market(); as result) {
       <article class="flex flex-col rounded-xl border border-dashed border-[#d9c3bf] bg-white p-4.5">
         <h2 class="text-base font-bold text-body">0050 · 比較標準</h2>
-        <p class="mt-2 text-xs leading-relaxed text-muted">買進以後一直抱著，含股利。策略的「以後大概」比它低，代表不如直接買 0050。</p>
-        <ng-container *ngTemplateOutlet="scores; context: { $implicit: columns }" />
+        <p class="mt-2 text-xs leading-relaxed text-muted">買進以後一直抱著，含股利。策略的年化比它低，代表不如直接買 0050。</p>
+        <ng-container *ngTemplateOutlet="scores; context: { $implicit: result }" />
       </article>
     }
-    <ng-template #scores let-columns>
-      @if (columns.length) {
-        <table class="mt-auto w-full text-right">
-          <thead class="text-2xs text-muted">
-            <tr>
-              <th class="pt-4"></th>
-              @for (c of columns; track c.name; let first = $first) { <th class="px-2 pt-4 pb-1 font-semibold" [class.text-[#4a1c1c]]="first">{{ c.name }}</th> }
-            </tr>
-          </thead>
-          <tbody class="font-mono">
-            <tr>
-              <th class="text-left font-sans text-2xs font-normal text-muted">年化報酬</th>
-              @for (c of columns; track c.name; let first = $first) { <td class="px-2 text-lg font-bold" [class.bg-[#fdf4f2]]="first" [class.price-up]="first && c.annual.startsWith('+')">{{ c.annual }}</td> }
-            </tr>
-            <tr>
-              <th class="text-left font-sans text-2xs font-normal text-muted">最大回撤</th>
-              @for (c of columns; track c.name; let first = $first) { <td class="px-2 text-lg font-bold" [class.bg-[#fdf4f2]]="first">{{ c.drawdown }}</td> }
-            </tr>
-          </tbody>
-        </table>
+    <ng-template #scores let-result>
+      @if (result) {
+        <div class="mt-auto pt-4">
+          <p class="text-2xs font-semibold text-[#4a1c1c]">{{ result.from }} 起的回測</p>
+          <dl class="mt-1 flex gap-6 font-mono">
+            <div>
+              <dt class="font-sans text-2xs text-muted">年化報酬</dt>
+              <dd class="text-2xl font-bold" [class.price-up]="result.annual.startsWith('+')">{{ result.annual }}</dd>
+            </div>
+            <div>
+              <dt class="font-sans text-2xs text-muted">最大回撤</dt>
+              <dd class="text-2xl font-bold">{{ result.drawdown }}</dd>
+            </div>
+          </dl>
+        </div>
       }
     </ng-template>
   `,
@@ -55,19 +48,12 @@ export class StrategyCardsComponent {
   cards = input.required<StrategyCard[]>();
 
   readonly rows = computed(() =>
-    this.cards().map((card) => {
-      const { score } = card;
-      const columns = score ? [{ name: '以後大概', ...LONG_TERM[score.strategy].expected }, { name: `${score.from} 起模擬`, ...score.simulated }] : [];
-      return { ...card, columns };
-    }),
+    this.cards().map((card) => ({ ...card, result: card.score && { from: card.score.from, ...card.score.simulated } })),
   );
 
   readonly market = computed(() => {
     const score = this.cards().find((c) => c.score)?.score;
     if (!score) return null;
-    return [
-      { name: '以後大概', annual: LONG_TERM_MARKET.marketAnnual, drawdown: LONG_TERM_MARKET.marketDrawdown },
-      { name: `${score.from} 起`, annual: score.simulated.marketAnnual, drawdown: score.simulated.marketDrawdown },
-    ];
+    return { from: score.from, annual: score.simulated.marketAnnual, drawdown: score.simulated.marketDrawdown };
   });
 }

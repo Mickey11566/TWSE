@@ -53,11 +53,11 @@ describe('PlanComponent', () => {
     expect(text).toContain('其中大賺的一檔影響很大，不買它剩+20.0%');
   });
 
-  it('以後大概的成績和這幾年的模擬分開寫，說得出為什麼差很多', () => {
+  it('成績卡寫從哪個月起的回測和同期 0050，說得出為什麼特別高', () => {
     const months = [{ month: '2021/12', equity: 1.1, market: 1.05 }, { month: '2022/01', equity: 2.2, market: 1.155 }];
     const text = render({ ...plan, months });
-    expect(text).toContain('以後大概2008～2026年估的2021/01起模擬近幾年的回測平均年化報酬+18%+30.0%同期0050+13.1%+20.0%最大回撤-25%-17.0%同期0050-52%-34.0%');
-    expect(text).toContain('只看2008～2021年（沒有近幾年的大漲）是+14%、-23%，同期0050是+10%、-52%');
+    expect(text).toContain('成績：2021/01起的回測策略同期0050平均年化報酬+30.0%+20.0%最大回撤-17.0%-34.0%');
+    expect(text).not.toContain('以後大概');
     expect(text).toContain('剛好遇到電子股大漲，所以特別高。光2022年就賺100%。');
     expect(text).toContain('每月報酬2021/01起模擬');
     expect(text).toContain('2022+100.0%+10.0%+100.0%2021+10.0%+5.0%+10.0%');

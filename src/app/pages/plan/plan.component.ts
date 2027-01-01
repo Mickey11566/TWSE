@@ -35,7 +35,7 @@ const LONG_TERM = [
 /**
  * 估計以後的成績用這組：定案的規則是看過這段歷史才挑的，直接拿來用會太高。
  * 規則要不要用、數字用多少都隨機挑，取 sets 組的中間值；2026/12/27 由沒看過這套程式的審查者獨立算的（18.4%、-24.7%）
- * numbersOnly 只隨機調整數字；allRandom 連最基本的三條（大盤季線、個股月線、離一年高點近）也隨機；reviewer 是審查者照定案規則算的；withoutBoom 只看 2008～2021 年，沒有 2022 年以後的大漲
+ * numbersOnly 只隨機調整數字；allRandom 連最基本的三條（大盤季線、個股月線、離一年高點近）也隨機；reviewer 是審查者照定案規則算的
  */
 const EXPECTED = {
   annual: '+18%',
@@ -44,7 +44,6 @@ const EXPECTED = {
   numbersOnly: '+21%、-20%',
   allRandom: '+14%、-35%',
   reviewer: '+26.6%、-17.3%',
-  withoutBoom: { annual: '+14%', drawdown: '-23%', marketAnnual: '+10%', marketDrawdown: '-52%' } satisfies Score,
 };
 
 /** 下單晚了、漏了，會差多少；算法和 plan-text.ts 的 RULE_VALUES 一樣，改規則時要一起重算 */
@@ -93,7 +92,6 @@ export class PlanComponent {
   readonly unitPercent = 100 / PLAN_RULES.slots;
   readonly longTerm = LONG_TERM;
   readonly expected = EXPECTED;
-  readonly expectedScore: Score = { annual: EXPECTED.annual, drawdown: EXPECTED.drawdown, ...LONG_TERM_MARKET };
   readonly ruleValues = biggestFirst(Object.values(RULE_VALUES));
   readonly lateValues = biggestFirst(LATE_VALUES);
   readonly impulseValues = biggestFirst(Object.values(IMPULSE_VALUES));
